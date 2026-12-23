@@ -1,0 +1,44 @@
+GUIA RÁPIDO — TORMENTA 20 MUNDO ABERTO
+=======================================
+
+COMO COMEÇA
+Cole o prompt completo num chat novo. A IA monta o kit e guia a criação do
+personagem (conceito, raça, classe, origem, devoção, atributos, perícias,
+poderes, equipamento inicial). Depois você é jogado em Arton com uma cena
+viva e 3 ganchos. Liberdade total: siga qualquer rumo ou invente o seu.
+
+O KIT (montado sozinho, sem configurar nada)
+- Mapa Interativo de Arton: lugares clicáveis, sua posição, rotas e dias de
+  viagem, alfinetes e o Mural de Missões com 38 cartazes pegáveis.
+  Marcações estilo GPS: de longe agrupam com contagem; ampliando o zoom
+  (ou tocando num agrupamento) elas se separam e os nomes aparecem.
+- Painel de Personagens: ficha sua e dos aliados, inventário, árvore de
+  habilidades completa, Wiki de Itens (só consulta) e Diário da Campanha
+  (conquistas, bestiário, missões, batalhas e NPCs). Item, PV, PM e XP só
+  mudam pela história, pelas mãos do mestre — nada grátis pela tela.
+- Campo de Batalha: combate tático em grade (1 quadro = 1,5 m, tamanho
+  variado até 100x100 conforme a cena), cenário do lugar da luta, sprites
+  chibi animados com retrato e cut-in de especial para todo mundo.
+  Você só controla seu personagem; aliados e inimigos agem pelo mestre
+  (autocontrole de aliados pode ser desligado nas configurações do campo).
+
+COMBATE
+- Iniciativa, mover uma vez, uma ação, reação. Cobertura, elevação,
+  flanquear, terreno difícil e linha de visão valem de verdade.
+- Contra-ataque: inimigo adjacente errou corpo a corpo ou saiu da sua
+  adjacência, você pode gastar a reação (1x por rodada) e revidar.
+- Sprite vira só andando/atacando/curando/interagindo/Esperar, em 4
+  direções, e fica travado na direção final.
+- Aliado caído sangra: Constituição CD 15 no turno dele, Primeiros
+  Socorros (Cura CD 15) ou cura estabiliza. Ajude antes que morra.
+- Descanso não é turno parado: é noite de 8h em estalagem/local seguro
+  ou com saco de dormir/barraca.
+
+COMANDOS NO CHAT
+/ficha /status /inventario /mapa /missoes /npcs /reputacao /resumo
+/regras /salvar
+
+XP E NÍVEL
+XP = ND x 1.000 dividido pelo número de personagens do grupo.
+Nível 2 = 1.000, nível 3 = 3.000, nível 4 = 6.000. Ao subir, você escolhe
+os poderes; atributo só sobe com Aumento de Atributo.

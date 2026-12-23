@@ -1,0 +1,19 @@
+MODELO PARA SALVAR/CONTINUAR A CAMPANHA
+========================================
+(Peça /salvar no chat e cole o resultado aqui, ou preencha à mão.
+Para continuar depois: cole o prompt completo + este bloco preenchido.)
+
+PERSONAGEM: nome / raça / classe / origem / devoção / nível / XP
+ATRIBUTOS: FOR DES CON INT SAB CAR
+PV / PM / DEFESA / DESLOCAMENTO / INICIATIVA / FORT REF VON
+PERÍCIAS TREINADAS:
+PODERES E MAGIAS:
+EQUIPAMENTO E TO:
+ALIADOS (ficha resumida de cada um):
+LOCAL ATUAL / DATA E HORA NA CAMPANHA:
+MISSÕES ATIVAS / CONCLUÍDAS / FAVORES:
+NPCS IMPORTANTES E RELAÇÃO:
+REPUTAÇÃO POR REGIÃO/FACÇÃO:
+LUGARES CONHECIDOS NO MAPA:
+REGRAS DA CASA REGISTRADAS:
+ÚLTIMA CENA (o que estava acontecendo):

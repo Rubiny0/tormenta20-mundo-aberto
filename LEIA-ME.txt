@@ -1,0 +1,23 @@
+TORMENTA 20 — ARTON MUNDO ABERTO (kit pronto para jogar)
+==========================================================
+
+Você não precisa configurar nem ajustar nada. É só isto:
+
+1) Abra um chat novo com a sua IA (Muse ou outra que crie espaços/páginas).
+2) Cole o conteúdo inteiro do arquivo "1-PROMPT-COMPLETO.txt" como primeira mensagem.
+3) A IA monta sozinha o kit (mapa interativo de Arton com mural de missões,
+   painel de personagens e campo de batalha) e já começa a criação do seu
+   personagem. Você só cria o personagem e joga livre em Arton.
+
+O que vem no pacote:
+- 1-PROMPT-COMPLETO.txt .... o prompt mestre completo (cole e jogue)
+- 2-GUIA-RAPIDO.txt ........ comandos e como funciona cada parte do kit
+- 3-MODELO-SALVAR.txt ...... modelo para guardar/continuar a campanha
+
+Regras da mesa já embutidas: severidade total com os livros de Tormenta 20
+(Livro Básico vence conflitos), mundo aberto sem roteiro, missões de mural,
+combate tático em grade com sprites animados, contra-ataque como reação,
+aliado caído/sangrando, descanso só dormindo a noite em estalagem ou com
+saco de dormir/barraca, XP = ND x 1.000 dividido pelo grupo.
+
+Bom jogo — Arton é seu.
