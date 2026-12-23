@@ -1,0 +1,2600 @@
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+}
+
+:root {
+  color-scheme: light dark;
+  /* Fundo da página no azul-petróleo do mapa: a área segura inferior do
+     celular (abaixo do campo) se funde com a batalha, sem faixa bege. */
+  --bg: #0a1620;
+  --surface: #faf5ea;
+  --text: #262119;
+  --dim: #665d4e;
+  --border: rgba(68, 54, 34, 0.28);
+  --accent: #9a5b13;
+  --on-accent: #fff8ef;
+  --radius: 10px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+html, body { background: #0a1620; overflow-x: clip; }
+/* O tabuleiro é uma camada fixa recortada e a HUD flutua dentro da tela:
+   nada aqui rola a página de lado, nem token/tile vazando da borda. */
+.campo { overflow-x: clip; }
+
+/* Identidade do HTML original: pergaminho, tinta e selos de cera. */
+.campo {
+  --bg: #efe8d8;
+  --panel: #f6f0e2;
+  --card: #faf5ea;
+  --fg: #262119;
+  --muted: #665d4e;
+  --ln: rgba(68, 54, 34, 0.28);
+  --grid-line: rgba(96, 79, 54, 0.26);
+  --chao: #e7dcbf;
+  --chao-alt: #dfd3b8;
+  --mv: rgba(243, 212, 120, 0.85);
+  --at: rgba(232, 139, 126, 0.8);
+  --parede: #c9b48c;
+  --dificil: rgba(150, 130, 95, 0.45);
+  --accent: #9a5b13;
+  --verde: #3f7d4e;
+  --vermelho: #b84a39;
+  /* Fundo da tela = mesmo azul-petróleo do mapa: a área segura inferior
+     do celular se funde com o campo, sem faixa bege vazia embaixo. */
+  background: #0a1620;
+  /* O mapa é fixo em tela cheia (desenha atrás da barra inferior do app,
+     sem faixa escura vazia embaixo dos controles); HUD, casas tocáveis e
+     encaixe do mapa todo vivem na área útil do OneScreen, acima da barra. */
+  color: var(--fg);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+.campo.escuro {
+  --bg: #1c1b19;
+  --panel: #262421;
+  --card: #2e2b27;
+  --fg: #eeeae2;
+  --muted: #b5aea2;
+  --ln: rgba(255, 255, 255, 0.16);
+  --grid-line: rgba(238, 234, 226, 0.15);
+  --chao: #35301f;
+  --chao-alt: #3d3726;
+  --mv: rgba(190, 150, 50, 0.75);
+  --at: rgba(160, 70, 58, 0.85);
+  --parede: #171410;
+  --dificil: rgba(120, 105, 75, 0.4);
+  --accent: #f59e0b;
+  --verde: #5da873;
+  --vermelho: #d96a57;
+}
+
+.campo .serifada {
+  font-family: Alegreya, Georgia, "Times New Roman", serif;
+}
+
+.campo button {
+  font: inherit;
+  color: inherit;
+}
+
+.campo .botao {
+  min-height: 42px;
+  padding: 6px 10px;
+  font-weight: 550;
+  border-radius: 7px;
+  border: 1px solid var(--ln);
+  background: var(--card);
+  cursor: pointer;
+  box-shadow: inset 0 -2px 0 var(--ln);
+  transition: background 0.15s ease, transform 0.08s ease, border-color 0.15s ease;
+}
+
+.campo .botao:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.campo .botao:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.campo .botao.ativo {
+  background: var(--mv);
+  border-color: var(--accent);
+  color: #241d14;
+  font-weight: 700;
+}
+
+.campo.escuro .botao.ativo {
+  color: #1c1b19;
+}
+
+.campo .botao.pronto {
+  background: var(--verde);
+  border-color: var(--verde);
+  color: #fff;
+  font-weight: 800;
+}
+
+.campo .botao.pequeno {
+  min-height: 34px;
+  padding: 3px 9px;
+  font-size: 12px;
+  flex: 0 0 auto;
+}
+
+.campo .cartao {
+  background: var(--card);
+  border: 1px solid var(--ln);
+  border-radius: 10px;
+}
+
+.campo .celula {
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--grid-line);
+  background: var(--chao);
+  position: relative;
+  cursor: pointer;
+  font-size: 19px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.campo .celula.alt {
+  background: var(--chao-alt);
+}
+
+.campo .celula.parede {
+  background: var(--parede);
+  cursor: default;
+}
+
+.campo .celula.dificil {
+  background-image: radial-gradient(circle, var(--dificil) 55%, transparent 56%);
+  background-size: 14px 14px;
+}
+
+.campo .celula.movimento {
+  box-shadow: inset 0 0 0 44px var(--mv);
+}
+
+.campo .celula.alvo {
+  box-shadow: inset 0 0 0 3px var(--vermelho), inset 0 0 0 44px var(--at);
+}
+
+.campo .celula.area {
+  box-shadow: inset 0 0 0 3px var(--verde), inset 0 0 0 44px rgba(63, 125, 78, 0.4);
+}
+
+.campo .celula.destino {
+  box-shadow: inset 0 0 0 3px var(--accent);
+}
+
+.campo .celula .coord {
+  position: absolute;
+  left: 2px;
+  top: 1px;
+  font-size: 8px;
+  color: var(--muted);
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+.campo .token {
+  position: absolute;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  background: #f5efe2;
+  border: 3px solid #3c6ea5;
+  box-sizing: border-box;
+  box-shadow: 0 2px 5px rgba(24, 18, 11, 0.4), inset 0 0 0 1px rgba(255, 255, 255, 0.7);
+  z-index: 5;
+  pointer-events: none;
+  transition: left 0.22s ease, top 0.22s ease;
+}
+
+.campo .token.inimigo {
+  border-color: #b84a39;
+  background: #f6ebe6;
+}
+
+.campo .token.selecionado {
+  outline: 3px solid #d99b16;
+  outline-offset: 1px;
+  z-index: 8;
+}
+
+.campo .token.vez {
+  animation: pulso-vez 1.4s ease-in-out infinite;
+}
+
+.campo .token.caido {
+  filter: grayscale(0.9);
+  opacity: 0.65;
+}
+
+@keyframes pulso-vez {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(217, 155, 22, 0.75), 0 2px 5px rgba(24, 18, 11, 0.4); }
+  50% { box-shadow: 0 0 0 7px rgba(217, 155, 22, 0), 0 2px 5px rgba(24, 18, 11, 0.4); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .campo .token.vez {
+    animation: none;
+  }
+  .campo .token {
+    transition: none;
+  }
+}
+
+.campo .token .arte {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.campo .token .arte svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.campo .token .pv-badge {
+  position: absolute;
+  top: -9px;
+  right: -11px;
+  min-width: 19px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #8f2d22;
+  color: #fff8ef;
+  border: 1.5px solid #fff5e4;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+  z-index: 2;
+}
+
+.campo .token .nome-tag {
+  position: absolute;
+  top: 38px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 650;
+  color: #241d14;
+  background: rgba(250, 244, 232, 0.94);
+  border: 1px solid rgba(72, 56, 36, 0.4);
+  border-radius: 5px;
+  padding: 0 5px;
+  line-height: 1.4;
+  z-index: 2;
+}
+
+.campo .chip {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  margin: 2px 3px 0 0;
+}
+
+.campo .chip.condicao {
+  background: rgba(184, 74, 57, 0.15);
+  border-color: rgba(184, 74, 57, 0.4);
+}
+
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2rem;
+  }
+}
+
+/* --- Acréscimos do mundo aberto sobre a cópia fiel -------------------------
+   Mesmo padrão visual do original em todos os cenários: muda só o conteúdo
+   do terreno (perigo, água, objetos), a iluminação e a trava de controle. */
+
+.campo .celula.perigo {
+  background-color: rgba(184, 74, 57, 0.28);
+  box-shadow: inset 0 0 0 2px rgba(184, 74, 57, 0.55);
+}
+.campo .celula.agua {
+  background-color: rgba(60, 110, 165, 0.3);
+}
+.campo .celula.objeto {
+  background-color: rgba(154, 91, 19, 0.16);
+}
+.campo.escuro .celula.perigo { background-color: rgba(217, 106, 87, 0.3); }
+.campo.escuro .celula.agua { background-color: rgba(111, 168, 220, 0.28); }
+.campo.escuro .celula.objeto { background-color: rgba(245, 158, 11, 0.14); }
+
+/* Token de aliado (verde) e neutro (cinza-terra); herói azul, inimigo
+   vermelho, como no original. Cadeado marca quem é do mestre. */
+.campo .token.aliado {
+  border-color: #3f7d4e;
+  background: #eef4e9;
+}
+.campo .token.neutro {
+  border-color: #8a7a5c;
+  background: #f2ecdd;
+}
+.campo .token .cadeado {
+  position: absolute;
+  bottom: -7px;
+  right: -9px;
+  width: 17px;
+  height: 17px;
+  border-radius: 999px;
+  background: #faf5ea;
+  border: 1.5px solid rgba(72, 56, 36, 0.55);
+  font-size: 10px;
+  line-height: 15px;
+  text-align: center;
+  z-index: 3;
+}
+
+/* Iluminação do local sobre o tabuleiro (luz fraca / escuridão), com o
+   clarão centrado no personagem principal. */
+.campo .iluminacao {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+
+/* Faixa grande de turno geral: "⚔️ TURNO N" ao fim do turno de todos. */
+.campo .faixa-turno {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(28, 22, 14, 0.45);
+  cursor: pointer;
+  border: 0;
+  padding: 16px;
+}
+.campo .faixa-turno .placa {
+  font-family: Alegreya, Georgia, "Times New Roman", serif;
+  font-weight: 800;
+  font-size: clamp(40px, 11vw, 84px);
+  letter-spacing: 0.04em;
+  color: #fff7e6;
+  background: linear-gradient(180deg, #9a5b13, #7c470d);
+  border: 3px solid #f3d478;
+  border-radius: 14px;
+  padding: 14px 42px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5), inset 0 -4px 0 rgba(0, 0, 0, 0.25);
+  animation: faixa-turno-in 0.55s ease-out both;
+}
+@keyframes faixa-turno-in {
+  0% { opacity: 0; transform: scale(0.86) translateY(14px); }
+  12% { opacity: 1; transform: scale(1.03) translateY(0); }
+  20%, 100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .campo .faixa-turno .placa { animation: none; }
+}
+
+/* --- Tileset CraftPix por cenário + câmera até 100×100 -------------------
+   Cada casa é um recorte real das folhas CraftPix do jogador ou um tile
+   irmão no mesmo estilo (atlas assets/tileset-craftpix.webp): piso, parede
+   e objeto do cenário, com objetos altos vazando para a casa acima. O
+   fundo do tabuleiro repete o piso CraftPix do cenário
+   para o "ver mapa todo" de grades grandes, sem milhares de nós no DOM.
+   A grade tática e os destaques ficam por cima, sempre legíveis. */
+
+.campo .celula {
+  /* Objetos altos (árvore, estátua, mastro) vazam para a casa acima. */
+  overflow: visible;
+  background: transparent;
+}
+.campo .celula .tile-arte {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.campo .celula .tile-arte svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.campo .celula::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  box-shadow: inset 0 0 0 1px rgba(38, 32, 22, 0.085);
+}
+.campo .celula.movimento::after {
+  background: rgba(243, 212, 120, 0.5);
+  box-shadow: inset 0 0 0 2px rgba(154, 91, 19, 0.6);
+}
+.campo .celula.alvo::after {
+  background: rgba(232, 139, 126, 0.5);
+  box-shadow: inset 0 0 0 3px var(--vermelho);
+}
+.campo .celula.area::after {
+  background: rgba(63, 125, 78, 0.38);
+  box-shadow: inset 0 0 0 3px var(--verde);
+}
+.campo .celula.destino::after {
+  box-shadow: inset 0 0 0 3px var(--accent);
+}
+.campo .celula .coord {
+  z-index: 3;
+  background: rgba(250, 244, 232, 0.8);
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+/* Piso CraftPix repetido: só o tile de piso do cenário (recorte de uma
+   célula do atlas, assets/piso-*.webp), alinhado casa a casa. Repetir o
+   atlas inteiro mostrava árvores/paredes de outras células como "outra
+   imagem" atrás das casas e no zoom out máximo. */
+.campo .tabuleiro-fundo {
+  position: absolute;
+  left: 0;
+  top: 0;
+  background-color: #5e9e3a;
+  /* background-image (grade + tile de piso do cenário) vem inline do App;
+     aqui ficam tamanho/repetição e a cor de base de cada cenário. */
+  background-size: 44px 44px, 44px 44px, 44px 44px;
+  background-position: 0 0, 0 0, 0 0;
+  background-repeat: repeat, repeat, repeat;
+  image-rendering: pixelated;
+}
+.campo .tabuleiro-fundo.cenario-vazio { background-color: #dec89c; }
+.campo .tabuleiro-fundo.cenario-taverna { background-color: #b08250; }
+.campo .tabuleiro-fundo.cenario-floresta { background-color: #5e9e3a; }
+.campo .tabuleiro-fundo.cenario-cripta { background-color: #7a746c; }
+.campo .tabuleiro-fundo.cenario-rua { background-color: #a09688; }
+.campo .tabuleiro-fundo.cenario-estrada { background-color: #5e9e3a; }
+.campo .tabuleiro-fundo.cenario-navio { background-color: #96683e; }
+.campo .tabuleiro-fundo.cenario-caverna { background-color: #6e665e; }
+.campo .tabuleiro-fundo.cenario-templo { background-color: #ded0b2; }
+.campo .tabuleiro-fundo.cenario-pantano { background-color: #6e6042; }
+.campo .tabuleiro-fundo.cenario-neve { background-color: #f0f7fa; }
+.campo .tabuleiro-fundo.cenario-campo { background-color: #5e9e3a; }
+.campo .tabuleiro-fundo.cenario-deserto { background-color: #ecd29c; }
+.campo .tabuleiro-fundo.cenario-praia { background-color: #f4e0b2; }
+.campo .tabuleiro-fundo.cenario-ruinas { background-color: #4a763a; }
+.campo.escuro .tabuleiro-fundo::after {
+  content: ""; position: absolute; inset: 0;
+  background: rgba(8, 10, 18, 0.3); pointer-events: none;
+}
+
+/* Token escondido / fora de cena */
+.campo .token.escondido {
+  opacity: 0.55;
+  border-style: dashed;
+}
+.campo .token.fora {
+  filter: grayscale(0.85);
+  opacity: 0.45;
+}
+.campo .token .arte {
+  border-radius: 50%;
+}
+
+/* Chips informativos do topo só em tela grande (sem rolagem lateral). */
+.campo .chip-so-tela-grande { display: none; }
+@media (min-width: 768px) {
+  .campo .chip-so-tela-grande { display: inline-block; }
+}
+
+/* --- HUD tática limpa e dinâmica (referência FFT) -------------------------
+   Mapa em tela cheia, HUD sobreposta: linha do tempo vertical à esquerda,
+   instrução no topo centro, altura/terreno no topo direito, cartões da vez
+   e do alvo nos cantos inferiores, menus compactos e rodapé discreto.
+   Painéis escuros translúcidos com texto claro, como na imagem. */
+
+.campo .token.aliado { border-color: #2f6fd0; background: #e6effa; }
+.campo .celula.movimento::after {
+  background: rgba(245, 140, 30, 0.52);
+  box-shadow: inset 0 0 0 2px rgba(214, 105, 10, 0.75);
+}
+.campo .celula.alvo::after {
+  background: rgba(224, 60, 40, 0.5);
+  box-shadow: inset 0 0 0 3px #c22e1c;
+}
+
+.campo .hud-topo-esq {
+  position: absolute; left: 8px; top: 8px; z-index: 20; max-width: 34vw;
+  color: #f4ecd9; text-shadow: 0 1px 3px rgba(0,0,0,.85), 0 0 10px rgba(0,0,0,.5);
+  pointer-events: none;
+}
+.campo .hud-cena {
+  font-family: Alegreya, Georgia, serif; font-weight: 800; font-size: 15px;
+  line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.campo .hud-cena-sub { font-size: 11px; opacity: .92; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.campo .hud-instrucao {
+  position: absolute; left: 50%; top: 10px; transform: translateX(-50%);
+  z-index: 21; max-width: min(560px, 52vw); text-align: center;
+  background: rgba(10, 14, 26, 0.78); color: #fff7e6;
+  border: 1px solid rgba(243, 212, 120, 0.55); border-radius: 999px;
+  padding: 6px 16px; font-size: 13.5px; font-weight: 600; line-height: 1.25;
+  box-shadow: 0 4px 16px rgba(0,0,0,.45); pointer-events: none;
+}
+
+.campo .hud-topo-dir {
+  position: absolute; right: 10px; top: 8px; z-index: 20; text-align: right;
+  color: #f4ecd9; text-shadow: 0 1px 3px rgba(0,0,0,.85), 0 0 10px rgba(0,0,0,.5);
+  pointer-events: none; max-width: 30vw;
+}
+.campo .hud-altura { display: flex; align-items: baseline; justify-content: flex-end; gap: 7px; line-height: 1; }
+.campo .hud-altura span { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; opacity: .9; }
+.campo .hud-altura strong {
+  font-family: Alegreya, Georgia, serif; font-size: 34px; font-weight: 800; color: #ffd968;
+}
+.campo .hud-terreno { font-size: 12px; font-weight: 650; margin-top: 2px; }
+.campo .hud-terreno-sub { font-size: 11px; opacity: .9; }
+
+.campo .hud-tempo {
+  position: absolute; left: 8px; top: 64px; z-index: 20;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 5px;
+  max-height: calc(100% - 300px); overflow-y: auto; padding: 2px;
+  scrollbar-width: none;
+}
+.campo .hud-tempo::-webkit-scrollbar { display: none; }
+.campo .hud-tempo-titulo {
+  font-size: 10px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase;
+  color: #f4ecd9; text-shadow: 0 1px 3px rgba(0,0,0,.9);
+}
+.campo .hud-tempo-item {
+  position: relative; display: flex; align-items: center; gap: 5px;
+  background: transparent; border: 0; padding: 0; cursor: pointer; min-height: 0;
+}
+.campo .hud-tempo-num {
+  width: 16px; text-align: right; font-size: 13px; font-weight: 800; color: #ffd968;
+  text-shadow: 0 1px 3px rgba(0,0,0,.95);
+}
+.campo .hud-tempo-retrato {
+  width: 36px; height: 36px; border-radius: 7px; overflow: hidden; flex: 0 0 auto;
+  border: 2.5px solid #4a90d9; background: #10182c;
+  box-shadow: 0 2px 8px rgba(0,0,0,.55);
+}
+.campo .hud-tempo-item.vez .hud-tempo-retrato {
+  width: 54px; height: 54px; border-color: #ffd968; border-width: 3px;
+  box-shadow: 0 0 0 2px rgba(255,217,104,.45), 0 4px 14px rgba(0,0,0,.6);
+}
+.campo .hud-tempo-item.sel .hud-tempo-retrato { outline: 2px solid #fff7e6; outline-offset: 1px; }
+.campo .hud-tempo-nome {
+  background: rgba(10,14,26,.82); color: #fff7e6; border: 1px solid rgba(243,212,120,.5);
+  border-radius: 6px; padding: 2px 8px; font-size: 12px; font-weight: 700;
+  max-width: 34vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.campo .hud-tempo-cond {
+  position: absolute; right: -5px; top: -5px; min-width: 16px; height: 16px;
+  border-radius: 999px; background: #b84a39; color: #fff; border: 1.5px solid #fff5e4;
+  font-size: 10px; font-weight: 800; line-height: 13px; text-align: center; z-index: 2;
+}
+.campo .hud-tempo-cadeado { font-size: 11px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.9)); }
+
+.campo .hud-base {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 22;
+  display: flex; flex-direction: column; align-items: center; gap: 5px;
+  padding: 0 8px calc(6px + env(safe-area-inset-bottom, 0px));
+  pointer-events: none;
+}
+.campo .hud-base > * { pointer-events: auto; }
+.campo .hud-mensagem, .campo .hud-ultima {
+  max-width: min(640px, 92vw); text-align: center; font-size: 12.5px; line-height: 1.3;
+  background: rgba(10,14,26,.78); color: #fff7e6; border-radius: 8px; padding: 4px 12px;
+  border: 1px solid rgba(255,247,230,.25);
+}
+.campo .hud-mensagem { color: #ffd968; font-weight: 650; }
+.campo .hud-mensagem.erro { color: #ff9a8a; }
+.campo .hud-ultima { opacity: .92; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.campo .hud-acoes {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; max-width: 96vw;
+}
+.campo .hud-botao {
+  min-height: 38px; padding: 5px 12px; border-radius: 8px; cursor: pointer;
+  background: linear-gradient(180deg, rgba(26,36,60,.92), rgba(12,18,34,.92));
+  color: #f4ecd9; border: 1px solid rgba(160,190,235,.55);
+  font-size: 13.5px; font-weight: 650; box-shadow: 0 3px 10px rgba(0,0,0,.45);
+}
+.campo .hud-botao:active:not(:disabled) { transform: translateY(1px); }
+.campo .hud-botao:disabled { opacity: .42; cursor: not-allowed; }
+.campo .hud-botao.ativo {
+  background: linear-gradient(180deg, #f0a832, #c97a12); color: #241503;
+  border-color: #ffd968; font-weight: 800;
+}
+.campo .hud-botao.destaque { border-color: #ffd968; color: #ffd968; }
+.campo .hud-botao.fim { border-color: rgba(255,217,104,.8); color: #ffd968; font-weight: 800; }
+.campo .hud-botao.pronto {
+  background: linear-gradient(180deg, #4c9a5f, #2f7d44); color: #fff; border-color: #8fd6a2; font-weight: 800;
+}
+.campo .hud-botao.largo { width: 100%; text-align: left; font-weight: 550; }
+
+.campo .hud-submenu, .campo .hud-confirmar {
+  width: min(560px, 94vw); max-height: 34vh; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 5px;
+  background: rgba(10,14,26,.88); color: #f4ecd9;
+  border: 1px solid rgba(160,190,235,.5); border-radius: 12px; padding: 8px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.55); font-size: 13.5px;
+}
+.campo .hud-confirmar p { font-family: Alegreya, Georgia, serif; font-size: 15.5px; line-height: 1.35; }
+
+.campo .hud-cartoes {
+  width: 100%; display: flex; justify-content: space-between; align-items: flex-end; gap: 8px;
+  pointer-events: none;
+}
+.campo .hud-cartao-esq, .campo .hud-cartao-dir { pointer-events: auto; min-width: 0; }
+.campo .hud-cartao {
+  display: flex; gap: 9px; align-items: stretch;
+  width: min(330px, 47vw);
+  background: linear-gradient(180deg, rgba(16,24,44,.88), rgba(8,12,24,.9));
+  color: #f4ecd9; border: 1.5px solid rgba(120,180,240,.75); border-radius: 12px;
+  padding: 7px 10px 7px 7px; box-shadow: 0 8px 24px rgba(0,0,0,.55);
+}
+.campo .hud-retrato {
+  position: relative; width: 64px; min-height: 76px; flex: 0 0 auto;
+  border-radius: 9px; overflow: hidden; background: #10182c;
+  border: 1.5px solid rgba(255,247,230,.5);
+}
+.campo .hud-retrato > span:first-child { position: absolute; inset: 0; }
+.campo .hud-selo {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; text-align: center;
+  font-size: 10px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase;
+  padding: 1px 0; color: #fff;
+}
+.campo .hud-selo.aliado { background: rgba(47,111,208,.92); }
+.campo .hud-selo.inimigo { background: rgba(184,58,40,.92); }
+.campo .hud-nome {
+  font-family: Alegreya, Georgia, serif; font-size: 17px; font-weight: 800; line-height: 1.15;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.campo .hud-nivel { font-size: 12px; font-weight: 700; color: #ffd968; white-space: nowrap; }
+.campo .hud-classe {
+  display: block; font-size: 11.5px; opacity: .88; line-height: 1.25;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.campo .hud-barra-linha { display: flex; align-items: center; gap: 6px; margin-top: 3px; }
+.campo .hud-barra-rotulo { font-size: 11px; font-weight: 800; width: 20px; }
+.campo .hud-barra {
+  flex: 1; height: 8px; border-radius: 4px; overflow: hidden;
+  background: rgba(255,255,255,.18); border: 1px solid rgba(0,0,0,.5);
+}
+.campo .hud-barra-cheio { display: block; height: 100%; transition: width .3s ease; }
+.campo .hud-barra-cheio.pv { background: linear-gradient(90deg, #57c46a, #2f9e4f); }
+.campo .hud-barra-cheio.pm { background: linear-gradient(90deg, #5ab0e8, #2f7fd0); }
+.campo .hud-barra-num { font-size: 12.5px; font-weight: 750; min-width: 52px; text-align: right; }
+.campo .hud-stats { display: block; font-size: 11.5px; opacity: .92; margin-top: 3px; line-height: 1.3; }
+.campo .hud-condicoes { display: block; margin-top: 3px; }
+.campo .hud-condicao {
+  display: inline-block; font-size: 10.5px; font-weight: 700; margin: 1px 3px 0 0;
+  background: rgba(184,74,57,.35); border: 1px solid rgba(232,139,126,.7);
+  border-radius: 999px; padding: 0 7px; line-height: 1.5;
+}
+
+.campo .hud-rodape {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; max-width: 98vw;
+}
+.campo .hud-rodape-botao {
+  min-height: 30px; padding: 3px 9px; border-radius: 7px; cursor: pointer;
+  background: rgba(10,14,26,.72); color: #e8eefc;
+  border: 1px solid rgba(160,190,235,.4); font-size: 12px; font-weight: 600;
+}
+.campo .hud-rodape-botao:disabled { opacity: .4; cursor: not-allowed; }
+.campo .hud-rodape-botao.ativo { background: rgba(240,168,50,.9); color: #241503; border-color: #ffd968; }
+
+.campo .hud-log {
+  position: absolute; left: 76px; bottom: 190px; z-index: 23;
+  width: min(420px, calc(100vw - 92px));
+  background: rgba(10,14,26,.9); color: #f4ecd9;
+  border: 1px solid rgba(160,190,235,.5); border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.55);
+}
+.campo .hud-log-corpo {
+  max-height: 30vh; overflow-y: auto; padding: 8px 12px;
+  font-family: Alegreya, Georgia, serif; font-size: 14.5px; line-height: 1.4;
+}
+
+.campo .hud-painel {
+  position: absolute; z-index: 24; overflow-y: auto;
+  background: rgba(10,14,26,.93); color: #f4ecd9;
+  border: 1px solid rgba(160,190,235,.55); border-radius: 14px;
+  padding: 12px 14px; box-shadow: 0 12px 32px rgba(0,0,0,.6);
+  font-size: 13.5px; line-height: 1.45;
+}
+.campo .hud-painel p { margin-top: 5px; }
+.campo .hud-ficha {
+  right: 8px; top: 96px; width: min(400px, calc(100vw - 92px));
+  max-height: calc(100% - 300px);
+}
+.campo .hud-mapa {
+  left: 50%; top: 64px; transform: translateX(-50%);
+  width: min(560px, 94vw); max-height: calc(100% - 280px);
+}
+.campo .hud-ficha-retrato {
+  width: 52px; height: 52px; border-radius: 10px; overflow: hidden; flex: 0 0 auto;
+  border: 2.5px solid #4a90d9; background: #10182c;
+}
+.campo .hud-suave { opacity: .85; }
+.campo .hud-painel select.hud-botao { color: #f4ecd9; }
+.campo .hud-painel select.hud-botao option { color: #141a2c; }
+
+@media (max-width: 640px) {
+  .campo .hud-topo-esq { max-width: 44vw; }
+  .campo .hud-cena { font-size: 13px; }
+  .campo .hud-instrucao { max-width: 94vw; width: max-content; font-size: 12px; padding: 5px 12px; top: 66px; }
+  .campo .hud-topo-dir { max-width: 48vw; }
+  .campo .hud-terreno-sub { display: none; }
+  .campo .hud-acoes, .campo .hud-rodape {
+    flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start;
+    max-width: 100%; padding: 2px; scrollbar-width: none;
+  }
+  .campo .hud-acoes::-webkit-scrollbar, .campo .hud-rodape::-webkit-scrollbar { display: none; }
+  .campo .hud-acoes > *, .campo .hud-rodape > * { flex: 0 0 auto; }
+  .campo .hud-altura strong { font-size: 26px; }
+  .campo .hud-terreno { font-size: 11px; }
+  .campo .hud-tempo { top: 100px; max-height: calc(100% - 380px); }
+  .campo .hud-tempo-retrato { width: 30px; height: 30px; }
+  .campo .hud-tempo-item.vez .hud-tempo-retrato { width: 44px; height: 44px; }
+  .campo .hud-tempo-num { font-size: 11.5px; width: 13px; }
+  .campo .hud-cartao { width: 47vw; padding: 6px 8px 6px 6px; gap: 7px; }
+  .campo .hud-retrato { width: 46px; min-height: 60px; }
+  .campo .hud-nome { font-size: 14.5px; }
+  .campo .hud-barra-num { min-width: 44px; font-size: 11.5px; }
+  .campo .hud-stats { font-size: 10.5px; }
+  .campo .hud-botao { min-height: 36px; padding: 4px 9px; font-size: 12.5px; }
+  .campo .hud-log { left: 62px; bottom: 215px; width: calc(100vw - 74px); }
+  .campo .hud-ficha { top: 84px; width: calc(100vw - 78px); max-height: calc(100% - 320px); }
+}
+
+/* --- Apresentação cinematográfica das ações com rolagem ------------------
+   Zoom centralizando atacante e alvo, vinheta escurecendo o resto, dado
+   rolando sobre quem rola, impacto/miss/cura sobre o alvo e cut-in de
+   habilidade especial estilo Grand Chase/Elsword com flash. */
+
+.campo .cine-vinheta {
+  position: absolute; inset: 0; z-index: 14; pointer-events: none;
+  background: radial-gradient(ellipse 62% 52% at 50% 46%, transparent 42%, rgba(4, 6, 16, 0.42) 78%, rgba(2, 3, 10, 0.72) 100%);
+  animation: cine-vinheta-in 0.45s ease both;
+}
+@keyframes cine-vinheta-in { from { opacity: 0; } to { opacity: 1; } }
+
+.campo .cine-pular {
+  position: absolute; inset: 0; z-index: 16; background: transparent;
+  border: 0; padding: 0; cursor: pointer; min-height: 0;
+}
+
+.campo .cine-sobre {
+  position: absolute; z-index: 30; transform: translate(-50%, -100%);
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  pointer-events: none; margin-top: -26px; width: max-content; max-width: 92vw;
+}
+
+/* Dado d20 girando/pulando e parando no resultado */
+.campo .cine-dado {
+  width: 76px; height: 76px; display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(145deg, #fdf6e3, #e8d9ae 55%, #c9ae6d);
+  clip-path: polygon(50% 0%, 93% 25%, 93% 75%, 50% 100%, 7% 75%, 7% 25%);
+  filter: drop-shadow(0 6px 14px rgba(0,0,0,.65)) drop-shadow(0 0 10px rgba(243,212,120,.55));
+}
+.campo .cine-dado.girando { animation: cine-dado-giro 0.62s ease-out both; }
+.campo .cine-dado.parou { animation: cine-dado-parada 0.38s ease-out both; }
+.campo .cine-dado.critico {
+  background: linear-gradient(145deg, #fff3b0, #ffd968 55%, #e09a12);
+  filter: drop-shadow(0 6px 16px rgba(0,0,0,.65)) drop-shadow(0 0 22px rgba(255,201,40,.95));
+}
+.campo .cine-dado.falha {
+  background: linear-gradient(145deg, #f3c1b8, #d96a57 55%, #8f2d22);
+  filter: drop-shadow(0 6px 16px rgba(0,0,0,.65)) drop-shadow(0 0 18px rgba(217,60,40,.85));
+}
+.campo .cine-dado-num {
+  font-family: Alegreya, Georgia, serif; font-size: 38px; font-weight: 800;
+  color: #2a1e08; line-height: 1; text-shadow: 0 1px 0 rgba(255,255,255,.6);
+}
+.campo .cine-dado.falha .cine-dado-num { color: #fff7e6; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+@keyframes cine-dado-giro {
+  0% { transform: translateY(-46px) rotate(-160deg) scale(.7); }
+  35% { transform: translateY(6px) rotate(60deg) scale(1.05); }
+  60% { transform: translateY(-18px) rotate(150deg) scale(.95); }
+  82% { transform: translateY(3px) rotate(215deg) scale(1.02); }
+  100% { transform: translateY(0) rotate(360deg) scale(1); }
+}
+@keyframes cine-dado-parada {
+  0% { transform: scale(1.28); }
+  55% { transform: scale(.94); }
+  100% { transform: scale(1.08); }
+}
+
+.campo .cine-conta {
+  background: rgba(10,14,26,.88); color: #fff7e6; border: 1px solid rgba(243,212,120,.65);
+  border-radius: 999px; padding: 3px 14px; font-size: 16px; font-weight: 750;
+  font-variant-numeric: tabular-nums; box-shadow: 0 4px 16px rgba(0,0,0,.55);
+  /* A conta só aparece quando o dado para, sem revelar o resultado antes. */
+  animation: cine-sobe 0.3s ease 0.58s both; white-space: nowrap;
+}
+.campo .cine-conta.critico { color: #ffd968; border-color: #ffd968; font-size: 17.5px; }
+.campo .cine-conta.falha { color: #ff9a8a; border-color: rgba(232,120,100,.8); }
+.campo .cine-titulo-acao {
+  color: #f4ecd9; font-family: Alegreya, Georgia, serif; font-weight: 700; font-size: 14px;
+  text-shadow: 0 1px 4px rgba(0,0,0,.95), 0 0 12px rgba(0,0,0,.7);
+}
+
+/* Resultado sobre o alvo */
+.campo .cine-resultado {
+  font-family: Alegreya, Georgia, serif; font-weight: 800; font-size: 30px; line-height: 1.1;
+  color: #ff6b57; text-shadow: 0 2px 0 #5c1408, 0 4px 14px rgba(0,0,0,.8);
+  animation: cine-dano-sobe 1s ease-out both; white-space: nowrap;
+}
+.campo .cine-resultado.critico { color: #ffd968; font-size: 42px; text-shadow: 0 2px 0 #7c470d, 0 0 24px rgba(255,201,40,.8), 0 4px 14px rgba(0,0,0,.8); }
+.campo .cine-resultado.esquivou, .campo .cine-resultado.defendeu {
+  color: #cfe4ff; font-size: 25px; text-shadow: 0 2px 0 #16324f, 0 4px 14px rgba(0,0,0,.8);
+}
+.campo .cine-resultado.cura { color: #6fe38a; text-shadow: 0 2px 0 #14532a, 0 4px 14px rgba(0,0,0,.8); }
+.campo .cine-resultado.condicao, .campo .cine-resultado.nada {
+  color: #f3d478; font-size: 24px; text-shadow: 0 2px 0 #4a3208, 0 4px 14px rgba(0,0,0,.8);
+}
+@keyframes cine-dano-sobe {
+  0% { opacity: 0; transform: translateY(16px) scale(.6); }
+  18% { opacity: 1; transform: translateY(0) scale(1.18); }
+  32% { transform: translateY(-4px) scale(1); }
+  78% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-34px) scale(1); }
+}
+@keyframes cine-sobe {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Dados de dano/cura em chips sobre o alvo */
+.campo .cine-dados-dano { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.campo .cine-grupo-dano { display: inline-flex; align-items: center; gap: 3px; }
+.campo .cine-dadinho {
+  min-width: 26px; height: 26px; padding: 0 4px; display: inline-flex;
+  align-items: center; justify-content: center; border-radius: 6px;
+  background: linear-gradient(145deg, #fdf6e3, #e0cd96); color: #2a1e08;
+  border: 1.5px solid #9a5b13; font-weight: 800; font-size: 15px;
+  box-shadow: 0 3px 8px rgba(0,0,0,.55); animation: cine-dadinho-in .35s ease both;
+}
+.campo .cine-grupo-rotulo {
+  color: #fff7e6; font-size: 12.5px; font-weight: 700;
+  text-shadow: 0 1px 4px rgba(0,0,0,.95);
+}
+@keyframes cine-dadinho-in {
+  from { opacity: 0; transform: translateY(-14px) rotate(-24deg); }
+  to { opacity: 1; transform: translateY(0) rotate(0); }
+}
+
+/* Impacto: cortes de espada / explosão de magia sobre o token do alvo */
+.campo .cine-impacto {
+  position: absolute; left: 50%; top: 100%; width: 110px; height: 110px;
+  transform: translate(-50%, -18%); pointer-events: none;
+}
+.campo .cine-corte {
+  position: absolute; left: 50%; top: 50%; width: 130px; height: 7px; border-radius: 999px;
+  background: linear-gradient(90deg, transparent, #fff 30%, #bfe3ff 55%, transparent);
+  filter: drop-shadow(0 0 8px rgba(140,200,255,.95));
+}
+.campo .cine-corte.um { transform: translate(-50%,-50%) rotate(-38deg); animation: cine-corte-in .45s ease-out both; }
+.campo .cine-corte.dois { transform: translate(-50%,-50%) rotate(24deg); animation: cine-corte-in .45s .12s ease-out both; }
+.campo .cine-impacto.magia .cine-corte {
+  background: linear-gradient(90deg, transparent, #fff 30%, #d8b4fe 55%, transparent);
+  filter: drop-shadow(0 0 10px rgba(168,85,247,.95));
+}
+.campo .cine-impacto.projetil .cine-corte.dois { display: none; }
+.campo .cine-impacto.critico .cine-corte { height: 11px; width: 160px; }
+@keyframes cine-corte-in {
+  0% { opacity: 0; scale: .3 1; }
+  30% { opacity: 1; }
+  100% { opacity: 0; scale: 1.25 1; }
+}
+.campo .cine-explosao {
+  position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; border-radius: 50%;
+  transform: translate(-50%,-50%);
+  background: radial-gradient(circle, #fff 0%, rgba(255,217,104,.9) 35%, rgba(240,140,30,.55) 62%, transparent 72%);
+  animation: cine-explosao-in .55s ease-out both;
+}
+.campo .cine-impacto.magia .cine-explosao {
+  background: radial-gradient(circle, #fff 0%, rgba(216,180,254,.95) 35%, rgba(147,51,234,.55) 62%, transparent 72%);
+}
+@keyframes cine-explosao-in {
+  0% { opacity: 0; scale: .4; }
+  25% { opacity: 1; }
+  100% { opacity: 0; scale: 3.4; }
+}
+.campo .cine-cura-brilho {
+  color: #6fe38a; font-size: 22px; font-weight: 800; letter-spacing: .3em;
+  text-shadow: 0 0 14px rgba(80,220,120,.9); animation: cine-dano-sobe 1s ease-out both;
+}
+
+/* Token do alvo durante o resultado */
+.campo .token.atingido { animation: cine-token-treme .5s ease both; z-index: 9; }
+.campo .token.atingido .arte { filter: brightness(2.1) saturate(.4); }
+.campo .token.esquiva { animation: cine-token-esquiva .65s ease both; z-index: 9; }
+.campo .token.curado { animation: cine-token-cura .8s ease both; z-index: 9; }
+@keyframes cine-token-treme {
+  0%, 100% { translate: 0 0; }
+  15% { translate: -6px 2px; }
+  35% { translate: 6px -2px; }
+  55% { translate: -4px 1px; }
+  75% { translate: 3px 0; }
+}
+@keyframes cine-token-esquiva {
+  0%, 100% { translate: 0 0; }
+  30% { translate: 16px -6px; }
+  55% { translate: 13px -3px; }
+}
+@keyframes cine-token-cura {
+  0%, 100% { filter: none; }
+  40% { filter: drop-shadow(0 0 12px rgba(80,220,120,.95)) brightness(1.35); }
+}
+
+/* Cut-in de habilidade especial: personagem entrando pelo canto, faixa
+   diagonal com o nome da habilidade (Grand Chase/Elsword) */
+.campo .cine-cutin {
+  position: absolute; top: 0; bottom: 0; z-index: 40; width: min(72vw, 430px);
+  pointer-events: none; overflow: visible;
+}
+.campo .cine-cutin.esquerda { left: 0; animation: cine-cutin-esq 1.05s cubic-bezier(.16,.9,.24,1) both; }
+.campo .cine-cutin.direita { right: 0; animation: cine-cutin-dir 1.05s cubic-bezier(.16,.9,.24,1) both; }
+@keyframes cine-cutin-esq {
+  0% { transform: translateX(-108%) skewX(-4deg); opacity: 0; }
+  16% { transform: translateX(0) skewX(0); opacity: 1; }
+  82% { transform: translateX(0); opacity: 1; }
+  100% { transform: translateX(-14%); opacity: 0; }
+}
+@keyframes cine-cutin-dir {
+  0% { transform: translateX(108%) skewX(4deg); opacity: 0; }
+  16% { transform: translateX(0) skewX(0); opacity: 1; }
+  82% { transform: translateX(0); opacity: 1; }
+  100% { transform: translateX(14%); opacity: 0; }
+}
+.campo .cine-cutin-arte {
+  position: absolute; inset: 0; display: block; overflow: hidden;
+  clip-path: polygon(0 0, 100% 0, 78% 100%, 0 100%);
+  filter: drop-shadow(10px 0 24px rgba(0,0,0,.65));
+}
+.campo .cine-cutin.direita .cine-cutin-arte {
+  clip-path: polygon(22% 0, 100% 0, 100% 100%, 0 100%);
+  filter: drop-shadow(-10px 0 24px rgba(0,0,0,.65));
+}
+.campo .cine-cutin-arte img {
+  width: 100%; height: 100%; object-fit: cover; object-position: 50% 12%; display: block;
+}
+.campo .cine-cutin-retrato { position: absolute; inset: 0; display: block; background: #0a1020; }
+.campo .cine-cutin-retrato > span:first-child { position: absolute; inset: 0; }
+.campo .cine-velocidade {
+  position: absolute; inset: 0; pointer-events: none;
+  background: repeating-linear-gradient(115deg, transparent 0 26px, rgba(160,210,255,.20) 26px 30px, transparent 30px 58px);
+  animation: cine-velocidade-move .5s linear infinite;
+}
+@keyframes cine-velocidade-move {
+  from { background-position: 0 0; }
+  to { background-position: -120px 0; }
+}
+.campo .cine-cutin-faixa {
+  position: absolute; left: 0; right: -6vw; bottom: 17%; z-index: 2;
+  display: flex; flex-direction: column; gap: 1px;
+  padding: 8px 22px 10px 18px; transform: skewX(-12deg);
+  background: linear-gradient(90deg, rgba(8,12,28,.94), rgba(28,42,84,.88) 70%, transparent);
+  border-top: 2.5px solid #ffd968; border-bottom: 2.5px solid #ffd968;
+  box-shadow: 0 8px 26px rgba(0,0,0,.6);
+}
+.campo .cine-cutin.direita .cine-cutin-faixa {
+  left: -6vw; right: 0; align-items: flex-end; text-align: right;
+  background: linear-gradient(270deg, rgba(8,12,28,.94), rgba(84,28,28,.88) 70%, transparent);
+}
+.campo .cine-cutin-nome {
+  color: #cfe4ff; font-size: 13px; font-weight: 750; letter-spacing: .14em; text-transform: uppercase;
+}
+.campo .cine-cutin-habilidade {
+  font-family: Alegreya, Georgia, serif; color: #fff7e6; font-size: clamp(26px, 6.4vw, 40px);
+  font-weight: 800; line-height: 1.05; text-shadow: 0 2px 0 rgba(0,0,0,.55), 0 0 18px rgba(120,190,255,.65);
+}
+.campo .cine-flash {
+  position: absolute; inset: 0; z-index: 45; pointer-events: none; background: #fff;
+  animation: cine-flash-in .18s ease-out both;
+}
+@keyframes cine-flash-in { from { opacity: .92; } to { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .campo .cine-vinheta, .campo .cine-dado, .campo .cine-conta, .campo .cine-resultado,
+  .campo .cine-corte, .campo .cine-explosao, .campo .cine-cutin, .campo .cine-flash,
+  .campo .token.atingido, .campo .token.esquiva, .campo .token.curado {
+    animation: none;
+  }
+}
+
+/* --- HUD unificada com o Painel de Personagens (menu de JRPG) -------------
+   Mesma fonte fina e mesmas cores do painel: fundo azul-petróleo escuro
+   degradê, texto claro fino, destaques ciano, faixas roxas/azuis
+   translúcidas, losangos como motivo, linhas finas divisórias e barras
+   finas PV verde / PM ciano. Vale para toda a HUD (linha do tempo,
+   instrução, altura/terreno, cartões, menus, registro, rodapé, faixa
+   TURNO N, dado/conta/dano e cut-ins). Tabuleiro, tilesets, tokens e
+   mecânicas não mudam. */
+
+.campo {
+  --hud-bg: #08141d;
+  --hud-surface: #0e2231;
+  --hud-alt: #14303f;
+  --hud-text: #e9f4f6;
+  --hud-dim: #9dbdc7;
+  --hud-border: rgba(96, 178, 205, 0.42);
+  --hud-ciano: #17b6d9;
+  --hud-ciano-claro: #35d0e6;
+  --hud-gelo: #7fd8e8;
+  --hud-roxo: #6d5bd0;
+  --hud-pv: #2ee66b;
+  --hud-pm: #22c3e6;
+  --hud-font: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif;
+}
+.campo [class*="hud-"], .campo [class*="cine-"], .campo .faixa-turno {
+  font-family: var(--hud-font);
+  font-weight: 350;
+  letter-spacing: 0.01em;
+}
+
+/* Painel translúcido de cantos cortados, como as caixas do painel */
+.campo .hud-cartao, .campo .hud-submenu, .campo .hud-confirmar,
+.campo .hud-log, .campo .hud-painel, .campo .hud-topo-esq, .campo .hud-topo-dir {
+  background: linear-gradient(160deg, rgba(20, 48, 63, 0.8), rgba(8, 20, 29, 0.9));
+  border: 1px solid var(--hud-border);
+  color: var(--hud-text);
+  clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+  box-shadow: inset 0 0 0 1px rgba(3, 16, 24, 0.65), inset 0 0 34px rgba(23, 182, 217, 0.06), 0 6px 22px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(6px);
+}
+
+/* Topo: cena/rodada e altura/terreno discretos, hierarquia clara */
+.campo .hud-topo-esq, .campo .hud-topo-dir {
+  padding: 6px 12px 7px; text-shadow: none; pointer-events: none;
+}
+.campo .hud-cena { font-family: var(--hud-font); font-weight: 600; font-size: 14px; color: #eafcff; }
+.campo .hud-cena-sub { color: var(--hud-dim); font-size: 11px; margin-top: 1px; }
+.campo .hud-altura span { color: var(--hud-dim); letter-spacing: 0.14em; }
+.campo .hud-altura strong {
+  font-family: var(--hud-font); font-weight: 300; font-size: 32px;
+  color: var(--hud-ciano-claro); text-shadow: 0 0 14px rgba(23, 182, 217, 0.55);
+  font-variant-numeric: tabular-nums;
+}
+.campo .hud-terreno { color: var(--hud-text); font-weight: 550; }
+.campo .hud-terreno-sub { color: var(--hud-dim); }
+
+/* Instrução contextual: faixa ciano translúcida com losangos nas pontas */
+.campo .hud-instrucao {
+  background: linear-gradient(90deg, rgba(109, 91, 208, 0.32), rgba(8, 32, 44, 0.88) 22%, rgba(8, 32, 44, 0.88) 78%, rgba(23, 182, 217, 0.32));
+  border: 0; border-radius: 0;
+  clip-path: polygon(16px 0, calc(100% - 16px) 0, 100% 50%, calc(100% - 16px) 100%, 16px 100%, 0 50%);
+  color: #eafcff; font-weight: 550; padding: 7px 30px;
+  box-shadow: inset 0 -2px 0 rgba(53, 208, 230, 0.65), inset 0 2px 0 rgba(53, 208, 230, 0.35);
+  backdrop-filter: blur(6px);
+}
+
+/* Linha do tempo: retratos com borda do lado, mini-barra de PV e faixa
+   ciano no nome de quem está na vez; tamanho transiciona suave. */
+.campo .hud-tempo-titulo { color: var(--hud-dim); letter-spacing: 0.16em; text-shadow: 0 1px 4px rgba(3, 10, 18, 0.9); }
+.campo .hud-tempo-item { transition: opacity 0.3s ease; }
+.campo .hud-tempo-num { color: var(--hud-dim); font-weight: 600; font-variant-numeric: tabular-nums; }
+.campo .hud-tempo-item.vez .hud-tempo-num { color: var(--hud-ciano-claro); }
+.campo .hud-tempo-col { display: flex; flex-direction: column; gap: 2px; }
+.campo .hud-tempo-retrato {
+  border: 2px solid var(--hud-ciano); background: var(--hud-bg); border-radius: 4px;
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+  transition: width 0.35s ease, height 0.35s ease, border-color 0.3s ease, box-shadow 0.3s ease;
+}
+.campo .hud-tempo-item.inimigo .hud-tempo-retrato { border-color: rgba(224, 85, 69, 0.9); }
+.campo .hud-tempo-item.neutro .hud-tempo-retrato { border-color: rgba(157, 189, 199, 0.7); }
+.campo .hud-tempo-item.vez .hud-tempo-retrato {
+  border-color: var(--hud-gelo);
+  box-shadow: 0 0 0 1px rgba(127, 216, 232, 0.6), 0 0 16px rgba(23, 182, 217, 0.65);
+}
+.campo .hud-tempo-item.sel .hud-tempo-retrato { outline: 2px solid #eafcff; outline-offset: 1px; }
+.campo .hud-tempo-pv {
+  display: block; height: 3px; border-radius: 2px; overflow: hidden;
+  background: rgba(3, 16, 24, 0.75); box-shadow: inset 0 0 0 1px rgba(96, 178, 205, 0.35);
+}
+.campo .hud-tempo-pv > span {
+  display: block; height: 100%; background: var(--hud-pv);
+  transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.4s ease;
+}
+.campo .hud-tempo-pv > span.baixo { background: #f5c542; }
+.campo .hud-tempo-pv > span.critico { background: #e05545; }
+.campo .hud-tempo-nome {
+  background: linear-gradient(90deg, rgba(23, 182, 217, 0.85), rgba(23, 182, 217, 0.25) 82%, transparent);
+  border: 0; border-radius: 0; color: #eafcff; font-weight: 600;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 9px) 100%, 0 100%);
+  padding: 3px 16px 3px 9px; text-shadow: 0 1px 6px rgba(3, 34, 44, 0.65);
+}
+.campo .hud-tempo-cond { background: #c93a4e; border-color: rgba(190, 240, 250, 0.85); }
+.campo .hud-tempo-cadeado { font-size: 10px; opacity: 0.95; }
+
+/* Cartões da vez e do alvo: losango de nível como no painel, barras finas */
+@keyframes hud-entra { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.campo .hud-cartao { animation: hud-entra 0.32s ease-out; border-color: var(--hud-border); }
+.campo .hud-cartao.da-vez {
+  border-color: rgba(127, 216, 232, 0.85);
+  box-shadow: inset 0 0 0 1px rgba(3, 16, 24, 0.65), inset 0 0 34px rgba(23, 182, 217, 0.1), 0 0 18px rgba(23, 182, 217, 0.35), 0 6px 22px rgba(0, 0, 0, 0.45);
+}
+.campo .hud-cartao.inimigo { border-color: rgba(224, 85, 69, 0.6); }
+.campo .hud-retrato {
+  border: 1px solid rgba(127, 216, 232, 0.65); border-radius: 4px; background: var(--hud-bg);
+  overflow: visible;
+}
+.campo .hud-retrato > span:first-child { border-radius: 3px; overflow: hidden; }
+.campo .hud-cartao.inimigo .hud-retrato { border-color: rgba(224, 85, 69, 0.75); }
+.campo .hud-losango-nivel {
+  position: absolute; right: -9px; top: -7px; z-index: 3;
+  width: 24px; height: 24px; display: flex; align-items: center; justify-content: center;
+  transform: rotate(45deg);
+  border: 1.5px solid rgba(190, 240, 250, 0.85);
+  background: linear-gradient(145deg, rgba(23, 182, 217, 0.55), rgba(8, 32, 44, 0.94) 65%);
+  box-shadow: 0 0 14px rgba(23, 182, 217, 0.4), inset 0 0 10px rgba(23, 182, 217, 0.35);
+}
+.campo .hud-losango-nivel > span {
+  transform: rotate(-45deg); color: #eafcff; font-size: 13px; font-weight: 650;
+  font-variant-numeric: tabular-nums; text-shadow: 0 1px 4px rgba(3, 34, 44, 0.8);
+}
+.campo .hud-cartao.inimigo .hud-losango-nivel {
+  border-color: rgba(255, 205, 195, 0.85);
+  background: linear-gradient(145deg, rgba(201, 58, 78, 0.6), rgba(44, 10, 14, 0.94) 65%);
+  box-shadow: 0 0 14px rgba(201, 58, 78, 0.4), inset 0 0 10px rgba(201, 58, 78, 0.35);
+}
+.campo .hud-selo { letter-spacing: 0.07em; font-weight: 650; font-size: 9px; white-space: nowrap; }
+.campo .hud-selo.aliado { background: linear-gradient(90deg, rgba(23, 182, 217, 0.9), rgba(20, 48, 63, 0.9)); }
+.campo .hud-selo.inimigo { background: linear-gradient(90deg, rgba(201, 58, 78, 0.92), rgba(63, 20, 28, 0.9)); }
+.campo .hud-nome { font-family: var(--hud-font); font-weight: 600; font-size: 16.5px; color: #eafcff; padding-left: 5px; }
+.campo .hud-classe { color: var(--hud-dim); font-size: 11.5px; }
+.campo .hud-barra-linha { margin-top: 4px; }
+.campo .hud-barra-rotulo { color: var(--hud-dim); font-weight: 650; letter-spacing: 0.06em; }
+.campo .hud-barra { height: 5px; border: 0; border-radius: 3px; background: rgba(233, 244, 246, 0.14); }
+.campo .hud-barra-cheio { transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.4s ease; }
+.campo .hud-barra-cheio.pv { background: linear-gradient(90deg, var(--hud-pv), #17c98a); }
+.campo .hud-barra-cheio.pv.baixo { background: linear-gradient(90deg, #f5c542, #e09a12); }
+.campo .hud-barra-cheio.pv.critico { background: linear-gradient(90deg, #e05545, #c93a4e); animation: hud-pulso-critico 1.1s ease-in-out infinite; }
+@keyframes hud-pulso-critico { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.55); } }
+.campo .hud-barra-cheio.pm { background: linear-gradient(90deg, var(--hud-pm), var(--hud-ciano)); }
+.campo .hud-barra-num { color: var(--hud-gelo); font-weight: 600; font-variant-numeric: tabular-nums; }
+.campo .hud-stats {
+  color: var(--hud-dim); border-top: 1px solid rgba(96, 178, 205, 0.22);
+  padding-top: 4px; margin-top: 5px; font-variant-numeric: tabular-nums;
+}
+.campo .hud-condicao {
+  background: rgba(109, 91, 208, 0.3); border-color: rgba(180, 140, 232, 0.65);
+  color: #e3dcff; font-weight: 600;
+}
+.campo .hud-estado {
+  display: inline-block; font-size: 10.5px; font-weight: 600; margin: 1px 3px 0 0;
+  border: 1px solid rgba(96, 178, 205, 0.5); border-radius: 999px; padding: 0 7px;
+  line-height: 1.5; color: var(--hud-dim);
+}
+.campo .hud-estado.feito {
+  background: rgba(23, 182, 217, 0.3); border-color: var(--hud-ciano-claro); color: #eafcff;
+}
+.campo .hud-estado.mestre {
+  background: rgba(109, 91, 208, 0.3); border-color: rgba(180, 140, 232, 0.65); color: #e3dcff;
+}
+
+/* Menus de ação: faixa roxa/azul translúcida; selecionado acende em ciano,
+   como o item de menu do painel. Alvos de toque grandes. */
+.campo .hud-botao {
+  min-height: 44px; padding: 6px 14px; border-radius: 0;
+  background: linear-gradient(90deg, rgba(52, 42, 96, 0.94), rgba(14, 34, 49, 0.96) 72%);
+  border: 1px solid var(--hud-border); color: #cfe6ec; font-weight: 550;
+  clip-path: polygon(9px 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%, 0 9px);
+  box-shadow: inset 0 0 18px rgba(23, 182, 217, 0.05), 0 3px 10px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(6px);
+  transition: background 140ms ease, color 140ms ease, opacity 140ms ease;
+}
+.campo .hud-botao:hover:not(:disabled), .campo .hud-botao:focus-visible {
+  background: linear-gradient(90deg, rgba(23, 120, 160, 0.95), rgba(14, 34, 49, 0.96) 75%);
+  color: #ffffff; outline: none;
+}
+.campo .hud-botao.ativo {
+  background: linear-gradient(90deg, rgba(23, 160, 200, 0.97), rgba(10, 84, 112, 0.97) 82%);
+  border-color: var(--hud-gelo); color: #eafcff; font-weight: 650;
+  text-shadow: 0 1px 6px rgba(3, 34, 44, 0.65);
+  box-shadow: 0 0 16px rgba(23, 182, 217, 0.45);
+}
+.campo .hud-botao.destaque { border-color: var(--hud-gelo); color: var(--hud-gelo); }
+.campo .hud-botao.fim {
+  border-color: rgba(53, 208, 230, 0.8); color: var(--hud-ciano-claro); font-weight: 650;
+  background: linear-gradient(90deg, rgba(10, 74, 96, 0.96), rgba(52, 42, 96, 0.96) 80%);
+}
+.campo .hud-botao.pronto {
+  background: linear-gradient(90deg, rgba(46, 230, 107, 0.75), rgba(20, 90, 60, 0.8) 82%);
+  border-color: rgba(140, 240, 180, 0.8); color: #eafff1; font-weight: 650;
+}
+.campo .hud-botao.feito { color: #b9d6de; }
+.campo .hud-botao:disabled { opacity: 0.78; }
+.campo .hud-botao.largo { text-align: left; font-weight: 450; line-height: 1.35; }
+.campo .hud-submenu, .campo .hud-confirmar { padding: 10px; gap: 6px; }
+.campo .hud-confirmar p { font-family: var(--hud-font); font-weight: 450; font-size: 15.5px; color: var(--hud-text); }
+
+/* Mensagens, última linha do registro e rodapé discreto */
+.campo .hud-mensagem, .campo .hud-ultima {
+  background: linear-gradient(160deg, rgba(20, 48, 63, 0.82), rgba(8, 20, 29, 0.9));
+  border: 1px solid var(--hud-border); border-radius: 0; color: var(--hud-text);
+  clip-path: polygon(9px 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%, 0 9px);
+  backdrop-filter: blur(6px); padding: 5px 14px;
+}
+.campo .hud-mensagem { color: var(--hud-ciano-claro); font-weight: 600; }
+.campo .hud-mensagem.erro { color: #ff9a8a; border-color: rgba(224, 85, 69, 0.65); }
+.campo .hud-ultima { color: var(--hud-dim); }
+.campo .hud-rodape-botao {
+  min-height: 36px; padding: 4px 11px; border-radius: 0;
+  background: linear-gradient(160deg, rgba(20, 48, 63, 0.72), rgba(8, 20, 29, 0.85));
+  border: 1px solid rgba(96, 178, 205, 0.35); color: #cfe6ec; font-weight: 500;
+  clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
+  backdrop-filter: blur(6px);
+  transition: background 140ms ease, color 140ms ease;
+}
+.campo .hud-rodape-botao.ativo {
+  background: linear-gradient(90deg, rgba(23, 182, 217, 0.85), rgba(23, 182, 217, 0.3) 85%);
+  color: #eafcff; border-color: var(--hud-gelo);
+}
+
+/* Registro e painéis (ficha/mapa): texto fino, divisórias finas */
+.campo .hud-log-corpo {
+  font-family: var(--hud-font); font-weight: 350; font-size: 13.5px; line-height: 1.55;
+  color: var(--hud-text); padding: 10px 14px;
+}
+.campo .hud-log-corpo p { border-bottom: 1px solid rgba(96, 178, 205, 0.14); padding: 2px 0; }
+.campo .hud-log-corpo p:last-child { border-bottom: 0; }
+.campo .hud-painel { color: var(--hud-text); }
+.campo .hud-suave { color: var(--hud-dim); opacity: 1; }
+.campo .hud-ficha-retrato { border: 2px solid var(--hud-ciano); border-radius: 4px; background: var(--hud-bg); }
+.campo .hud-ficha-retrato.inimigo { border-color: rgba(224, 85, 69, 0.9); }
+.campo .hud-painel select.hud-botao { color: #cfe6ec; }
+.campo .hud-painel select.hud-botao option { background: var(--hud-surface); color: var(--hud-text); }
+
+/* Faixa TURNO N: placa azul-petróleo com losangos e letra fina espaçada */
+.campo .faixa-turno {
+  background: radial-gradient(ellipse at 50% 46%, rgba(23, 182, 217, 0.14), rgba(3, 10, 18, 0.55) 72%);
+}
+.campo .faixa-turno .placa {
+  display: inline-flex; align-items: center; gap: 22px;
+  font-family: var(--hud-font); font-weight: 300;
+  font-size: clamp(38px, 10vw, 76px); letter-spacing: 0.18em; text-indent: 0.18em;
+  color: #eafcff;
+  background: linear-gradient(160deg, rgba(20, 48, 63, 0.94), rgba(8, 20, 29, 0.96));
+  border: 1px solid rgba(127, 216, 232, 0.8); border-radius: 0;
+  clip-path: polygon(20px 0, 100% 0, 100% calc(100% - 20px), calc(100% - 20px) 100%, 0 100%, 0 20px);
+  padding: 16px 46px;
+  box-shadow: inset 0 0 42px rgba(23, 182, 217, 0.14), 0 0 34px rgba(23, 182, 217, 0.35), 0 14px 44px rgba(0, 0, 0, 0.55);
+  text-shadow: 0 0 22px rgba(53, 208, 230, 0.65);
+}
+.campo .placa-losango {
+  width: 15px; height: 15px; flex: 0 0 auto; transform: rotate(45deg);
+  border: 1.5px solid rgba(190, 240, 250, 0.9);
+  background: linear-gradient(145deg, rgba(23, 182, 217, 0.65), rgba(8, 32, 44, 0.94) 65%);
+  box-shadow: 0 0 14px rgba(23, 182, 217, 0.55);
+}
+
+/* Apresentação cinematográfica na mesma pele: vinheta azul-petróleo,
+   dado/conta/dano e cut-ins em ciano/roxo com fonte fina */
+.campo .cine-vinheta {
+  background: radial-gradient(ellipse 62% 52% at 50% 46%, transparent 42%, rgba(4, 16, 26, 0.45) 78%, rgba(2, 8, 16, 0.75) 100%);
+}
+.campo .cine-dado {
+  background: linear-gradient(145deg, #1d4258, #0e2231 55%, #08141d);
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.65)) drop-shadow(0 0 12px rgba(23, 182, 217, 0.55));
+}
+.campo .cine-dado.critico {
+  background: linear-gradient(145deg, #a8ecfa, #35d0e6 55%, #17b6d9);
+  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.65)) drop-shadow(0 0 24px rgba(53, 208, 230, 0.95));
+}
+.campo .cine-dado.falha {
+  background: linear-gradient(145deg, #f0a294, #c93a4e 55%, #6d1626);
+  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.65)) drop-shadow(0 0 18px rgba(201, 58, 78, 0.85));
+}
+.campo .cine-dado-num {
+  font-family: var(--hud-font); font-weight: 600; color: #eafcff;
+  text-shadow: 0 0 12px rgba(53, 208, 230, 0.8); font-variant-numeric: tabular-nums;
+}
+.campo .cine-dado.critico .cine-dado-num { color: #03222c; text-shadow: none; }
+.campo .cine-conta {
+  background: linear-gradient(160deg, rgba(20, 48, 63, 0.92), rgba(8, 20, 29, 0.94));
+  border: 1px solid rgba(127, 216, 232, 0.7); color: #eafcff; font-weight: 600;
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+  border-radius: 0; padding: 4px 18px;
+}
+.campo .cine-conta.critico { color: var(--hud-ciano-claro); border-color: var(--hud-ciano-claro); }
+.campo .cine-conta.falha { color: #ff9a8a; border-color: rgba(224, 85, 69, 0.8); }
+.campo .cine-titulo-acao {
+  font-family: var(--hud-font); font-weight: 550; color: var(--hud-gelo); letter-spacing: 0.06em;
+  text-shadow: 0 1px 4px rgba(3, 10, 18, 0.95), 0 0 12px rgba(23, 182, 217, 0.5);
+}
+.campo .cine-resultado {
+  font-family: var(--hud-font); font-weight: 650; color: #ff7a66;
+  text-shadow: 0 2px 0 rgba(70, 14, 8, 0.9), 0 4px 16px rgba(0, 0, 0, 0.8);
+  font-variant-numeric: tabular-nums;
+}
+.campo .cine-resultado.critico {
+  color: var(--hud-ciano-claro);
+  text-shadow: 0 2px 0 rgba(3, 34, 44, 0.9), 0 0 26px rgba(53, 208, 230, 0.9), 0 4px 16px rgba(0, 0, 0, 0.8);
+}
+.campo .cine-resultado.esquivou, .campo .cine-resultado.defendeu {
+  color: var(--hud-gelo); text-shadow: 0 2px 0 rgba(3, 34, 44, 0.9), 0 4px 16px rgba(0, 0, 0, 0.8);
+}
+.campo .cine-resultado.cura { color: var(--hud-pv); text-shadow: 0 2px 0 rgba(8, 50, 28, 0.9), 0 0 18px rgba(46, 230, 107, 0.55), 0 4px 16px rgba(0, 0, 0, 0.8); }
+.campo .cine-resultado.condicao, .campo .cine-resultado.nada {
+  color: #c9b8ff; text-shadow: 0 2px 0 rgba(32, 22, 70, 0.9), 0 0 18px rgba(109, 91, 208, 0.65), 0 4px 16px rgba(0, 0, 0, 0.8);
+}
+.campo .cine-dadinho {
+  background: linear-gradient(145deg, #1d4258, #08141d); color: #eafcff;
+  border: 1.5px solid rgba(127, 216, 232, 0.8); font-weight: 650; border-radius: 4px;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.55), 0 0 10px rgba(23, 182, 217, 0.4);
+  font-variant-numeric: tabular-nums;
+}
+.campo .cine-grupo-rotulo { color: var(--hud-dim); font-weight: 600; }
+.campo .cine-corte {
+  background: linear-gradient(90deg, transparent, #ffffff 30%, #7fd8e8 55%, transparent);
+  filter: drop-shadow(0 0 8px rgba(53, 208, 230, 0.95));
+}
+.campo .cine-impacto.magia .cine-corte {
+  background: linear-gradient(90deg, transparent, #ffffff 30%, #c9b8ff 55%, transparent);
+  filter: drop-shadow(0 0 10px rgba(109, 91, 208, 0.95));
+}
+.campo .cine-explosao {
+  background: radial-gradient(circle, #ffffff 0%, rgba(127, 216, 232, 0.9) 35%, rgba(23, 182, 217, 0.55) 62%, transparent 72%);
+}
+.campo .cine-impacto.magia .cine-explosao {
+  background: radial-gradient(circle, #ffffff 0%, rgba(201, 184, 255, 0.95) 35%, rgba(109, 91, 208, 0.55) 62%, transparent 72%);
+}
+.campo .cine-cura-brilho { color: var(--hud-pv); text-shadow: 0 0 14px rgba(46, 230, 107, 0.9); }
+.campo .cine-velocidade {
+  background: repeating-linear-gradient(115deg, transparent 0 26px, rgba(127, 216, 232, 0.22) 26px 30px, transparent 30px 58px);
+}
+.campo .cine-cutin-faixa {
+  background: linear-gradient(90deg, rgba(8, 20, 29, 0.95), rgba(20, 48, 63, 0.88) 55%, rgba(109, 91, 208, 0.35) 82%, transparent);
+  border-top: 2px solid var(--hud-ciano-claro); border-bottom: 2px solid var(--hud-ciano-claro);
+}
+.campo .cine-cutin.direita .cine-cutin-faixa {
+  background: linear-gradient(270deg, rgba(8, 20, 29, 0.95), rgba(63, 20, 40, 0.88) 55%, rgba(109, 91, 208, 0.35) 82%, transparent);
+  border-top-color: rgba(255, 154, 138, 0.9); border-bottom-color: rgba(255, 154, 138, 0.9);
+}
+.campo .cine-cutin-nome { color: var(--hud-ciano-claro); font-weight: 650; letter-spacing: 0.22em; }
+.campo .cine-cutin.direita .cine-cutin-nome { color: #ff9a8a; }
+.campo .cine-cutin-habilidade {
+  font-family: var(--hud-font); font-weight: 300; letter-spacing: 0.03em; color: #eafcff;
+  text-shadow: 0 2px 0 rgba(3, 16, 24, 0.7), 0 0 20px rgba(53, 208, 230, 0.7);
+}
+.campo .cine-cutin-retrato { background: var(--hud-bg); }
+
+/* Celular: mesma pele, alvos grandes e nada poluindo o mapa */
+@media (max-width: 640px) {
+  .campo .hud-topo-esq, .campo .hud-topo-dir { padding: 5px 10px 6px; }
+  .campo .hud-cena { font-size: 12.5px; }
+  .campo .hud-altura strong { font-size: 24px; }
+  .campo .hud-instrucao { padding: 6px 24px; }
+  .campo .hud-botao { min-height: 42px; padding: 5px 11px; }
+  .campo .hud-rodape-botao { min-height: 34px; }
+  .campo .hud-losango-nivel { width: 23px; height: 23px; right: -7px; top: -6px; }
+  .campo .hud-losango-nivel > span { font-size: 11.5px; }
+  .campo .hud-nome { font-size: 14.5px; }
+  .campo .faixa-turno .placa { gap: 14px; padding: 12px 28px; }
+  .campo .placa-losango { width: 11px; height: 11px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .campo .hud-cartao, .campo .hud-barra-cheio.pv.critico { animation: none; }
+  .campo .hud-tempo-retrato, .campo .hud-tempo-pv > span, .campo .hud-barra-cheio { transition: none; }
+}
+
+/* --- Tokens como sprites animados chibi pixel-art -------------------------
+   Personagem cabeçudo de pé sobre a casa, sombra no chão e anel do lado
+   nos pés (azul principal, verde aliado, vermelho inimigo, terra neutro).
+   Folha 4×5: idle, andando, ataque, golpeado e caído. Selo de PV,
+   etiqueta com o nome e cadeado do mestre mantidos. */
+
+.campo .token {
+  width: 70px;
+  height: 76px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+  transition: left 0.22s ease, top 0.22s ease;
+}
+.campo .token::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 40px;
+  height: 13px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  border: 2px solid #2f6fd0;
+  background: radial-gradient(ellipse at center, rgba(10, 20, 30, 0.28) 0%, rgba(10, 20, 30, 0.1) 62%, transparent 72%);
+  box-sizing: border-box;
+  z-index: 0;
+}
+.campo .token.aliado,
+.campo .token.inimigo,
+.campo .token.neutro {
+  border: 0;
+  background: transparent;
+}
+.campo .token.aliado::before { border-color: #2f9e6b; }
+.campo .token.inimigo::before { border-color: #d63c2a; }
+.campo .token.neutro::before { border-color: #a98a5c; }
+.campo .token.selecionado { outline: none; z-index: 8; }
+.campo .token.selecionado::before {
+  width: 47px;
+  border-color: #f5c542;
+  box-shadow: 0 0 0 2px rgba(245, 197, 66, 0.45), 0 0 14px rgba(245, 197, 66, 0.65);
+}
+.campo .token.vez { animation: none; z-index: 7; }
+.campo .token.vez::before { animation: sprite-anel-vez 1.4s ease-in-out infinite; }
+@keyframes sprite-anel-vez {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(53, 208, 230, 0.75); }
+  50% { box-shadow: 0 0 0 7px rgba(53, 208, 230, 0); }
+}
+.campo .token.caido { filter: none; opacity: 1; }
+.campo .token.caido::before { border-color: #8a8a8a; border-style: dashed; }
+.campo .token.escondido { opacity: 0.55; }
+.campo .token.fora { filter: grayscale(0.75); opacity: 0.5; }
+.campo .token .arte {
+  position: absolute;
+  inset: 0;
+  border-radius: 0;
+  overflow: visible;
+  z-index: 1;
+}
+.campo .token .pv-badge { top: 0; right: 2px; z-index: 3; }
+.campo .token .cadeado { bottom: 13px; right: 0; z-index: 3; }
+.campo .token .nome-tag { top: 74px; z-index: 3; }
+
+.campo .sprite-token { position: absolute; inset: 0; display: block; }
+.campo .sprite-sombra {
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  width: 38px;
+  height: 10px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(8, 14, 20, 0.42) 0%, rgba(8, 14, 20, 0.16) 58%, transparent 72%);
+  filter: blur(1px);
+}
+.campo .sprite-quadro {
+  position: absolute;
+  left: 0;
+  bottom: 4px;
+  width: 70px;
+  height: 70px;
+  background-repeat: no-repeat;
+  background-position-x: 0%;
+  image-rendering: pixelated;
+  transform-origin: center bottom;
+  pointer-events: none;
+}
+.campo .sprite-quadro.animando {
+  animation: sprite-quadros var(--sprite-duracao, 1s) var(--sprite-iteracoes, infinite) forwards;
+}
+@keyframes sprite-quadros {
+  from { background-position-x: 0%; }
+  to {
+    background-position-x: calc(100% * var(--sprite-quadros, 4) / (var(--sprite-quadros, 4) - 1));
+  }
+}
+/* Flash do golpe sobre o sprite (antes era sobre o retrato circular). */
+.campo .token.atingido .sprite-quadro { filter: brightness(2.1) saturate(0.4); }
+.campo .token.esquiva { animation-name: sprite-token-esquiva; }
+@keyframes sprite-token-esquiva {
+  0%, 100% { translate: 0 0; }
+  30% { translate: var(--esquiva-x, 16px) -6px; }
+  55% { translate: calc(var(--esquiva-x, 16px) * 0.8) -3px; }
+}
+
+/* Chibi derivado (sem folha enviada): mesmos estados via transformações. */
+.campo .sprite-derivado { background: none; }
+.campo .sprite-chibi { overflow: visible; }
+.campo .sprite-chibi .sprite-corpo {
+  transform-box: view-box;
+  transform-origin: 36px 64px;
+}
+.campo .sprite-chibi .sprite-perna,
+.campo .sprite-chibi .sprite-braco-arma {
+  transform-box: fill-box;
+  transform-origin: 50% 8%;
+}
+.campo .sprite-token:not(.sem-animacao) .sprite-chibi.estado-idle .sprite-corpo {
+  animation: chibi-idle 1.15s ease-in-out infinite;
+}
+@keyframes chibi-idle {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-1.6px); }
+}
+.campo .sprite-token:not(.sem-animacao) .sprite-chibi.estado-andando .sprite-corpo {
+  animation: chibi-andando-corpo 0.24s ease-in-out infinite alternate;
+}
+@keyframes chibi-andando-corpo {
+  from { transform: translateY(0) rotate(-1.5deg); }
+  to { transform: translateY(-2.4px) rotate(1.5deg); }
+}
+.campo .sprite-token:not(.sem-animacao) .sprite-chibi.estado-andando .perna-esq {
+  animation: chibi-perna 0.48s ease-in-out infinite;
+}
+.campo .sprite-token:not(.sem-animacao) .sprite-chibi.estado-andando .perna-dir {
+  animation: chibi-perna 0.48s ease-in-out -0.24s infinite;
+}
+@keyframes chibi-perna {
+  0%, 100% { transform: rotate(17deg); }
+  50% { transform: rotate(-17deg); }
+}
+.campo .sprite-chibi.estado-preparando .sprite-corpo { transform: translateX(-3px) rotate(-3deg); }
+.campo .sprite-chibi.estado-preparando .sprite-braco-arma { transform: rotate(-32deg); }
+.campo .sprite-token:not(.sem-animacao) .sprite-chibi.estado-ataque .sprite-corpo {
+  animation: chibi-ataque-corpo 0.72s ease-out 1 forwards;
+}
+@keyframes chibi-ataque-corpo {
+  0% { transform: translateX(-3px) rotate(-3deg); }
+  38% { transform: translateX(7px) rotate(4deg); }
+  100% { transform: translateX(0) rotate(0); }
+}
+.campo .sprite-token:not(.sem-animacao) .sprite-chibi.estado-ataque .sprite-braco-arma {
+  animation: chibi-ataque-braco 0.72s ease-out 1 forwards;
+}
+@keyframes chibi-ataque-braco {
+  0% { transform: rotate(-38deg); }
+  38% { transform: rotate(30deg); }
+  100% { transform: rotate(0); }
+}
+.campo .sprite-token:not(.sem-animacao) .sprite-chibi.estado-golpeado .sprite-corpo {
+  animation: chibi-golpeado 0.72s ease-out 1 forwards;
+}
+@keyframes chibi-golpeado {
+  0% { transform: translateX(0) rotate(0); }
+  22% { transform: translateX(-8px) rotate(-8deg); }
+  55% { transform: translateX(-5px) rotate(-5deg); }
+  100% { transform: translateX(0) rotate(0); }
+}
+.campo .sprite-chibi.estado-caido .sprite-corpo {
+  transform: rotate(-84deg) translateY(2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .campo .token { transition: none; }
+  .campo .token.vez::before,
+  .campo .sprite-quadro.animando,
+  .campo .sprite-chibi .sprite-corpo,
+  .campo .sprite-chibi .sprite-perna,
+  .campo .sprite-chibi .sprite-braco-arma {
+    animation: none;
+  }
+}
+
+/* --- HUD UI flat + ícones pixel-art (folhas enviadas pelo jogador) -------
+   Spritesheet_UI_Flat: painéis arredondados com contorno escuro, faixa
+   inferior laranja, botões azuis chapados com sombra dura (ativo laranja,
+   confirmar verde, cancelar avermelhado) e barras PV/PM segmentadas.
+   Spritesheet_UI_Flat_Animated: cantos ornamentais recortados e
+   recoloridos para ciano/laranja nos painéis. Full_Spritesheet: ícones
+   pixel-art de ações, armas, habilidades, itens, armaduras e condições
+   (atlas transparente em icones.tsx). Fonte e cores continuam as do
+   Painel de Personagens (azul-petróleo/ciano); tabuleiro, tilesets,
+   sprites chibi, mecânicas, trava e animações intactos. */
+
+.campo .hud-icone {
+  display: inline-block; flex: 0 0 auto; vertical-align: middle;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.55));
+}
+
+/* Painéis flat com cantos da folha animada e faixa laranja inferior */
+.campo .hud-cartao, .campo .hud-submenu, .campo .hud-confirmar,
+.campo .hud-log, .campo .hud-painel, .campo .hud-topo-esq, .campo .hud-topo-dir {
+  clip-path: none;
+  border: 2px solid #04121c;
+  border-radius: 12px;
+  background:
+    url("./assets/canto-hud-tl.png") 3px 3px / 24px 24px no-repeat,
+    url("./assets/canto-hud-tr.png") calc(100% - 3px) 3px / 24px 24px no-repeat,
+    url("./assets/canto-hud-bl.png") 3px calc(100% - 3px) / 24px 24px no-repeat,
+    url("./assets/canto-hud-br.png") calc(100% - 3px) calc(100% - 3px) / 24px 24px no-repeat,
+    linear-gradient(180deg, transparent calc(100% - 5px), rgba(245, 158, 11, 0.9) calc(100% - 5px)),
+    linear-gradient(160deg, rgba(20, 48, 63, 0.92), rgba(8, 20, 29, 0.95));
+  box-shadow:
+    inset 0 0 0 2px rgba(53, 208, 230, 0.35),
+    inset 0 2px 0 rgba(255, 255, 255, 0.12),
+    0 4px 0 rgba(4, 18, 28, 0.85),
+    0 10px 24px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(6px);
+}
+.campo .hud-cartao.da-vez {
+  box-shadow:
+    inset 0 0 0 2px rgba(127, 216, 232, 0.8),
+    inset 0 2px 0 rgba(255, 255, 255, 0.16),
+    0 4px 0 rgba(4, 18, 28, 0.85),
+    0 0 20px rgba(23, 182, 217, 0.45),
+    0 10px 24px rgba(0, 0, 0, 0.5);
+}
+.campo .hud-cartao.inimigo {
+  background:
+    url("./assets/canto-hud-tl.png") 3px 3px / 24px 24px no-repeat,
+    url("./assets/canto-hud-tr.png") calc(100% - 3px) 3px / 24px 24px no-repeat,
+    url("./assets/canto-hud-bl.png") 3px calc(100% - 3px) / 24px 24px no-repeat,
+    url("./assets/canto-hud-br.png") calc(100% - 3px) calc(100% - 3px) / 24px 24px no-repeat,
+    linear-gradient(180deg, transparent calc(100% - 5px), rgba(224, 85, 69, 0.9) calc(100% - 5px)),
+    linear-gradient(160deg, rgba(52, 28, 36, 0.92), rgba(24, 10, 16, 0.95));
+}
+.campo .hud-cena { display: flex; align-items: center; gap: 6px; }
+.campo .hud-instrucao {
+  clip-path: none; border: 2px solid #04121c; border-radius: 999px;
+  background: linear-gradient(180deg, rgba(27, 110, 168, 0.95), rgba(14, 58, 86, 0.95));
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.25), inset 0 -3px 0 rgba(0, 0, 0, 0.3), 0 3px 0 rgba(4, 18, 28, 0.85), 0 8px 18px rgba(0, 0, 0, 0.45);
+}
+
+/* Linha do tempo: retratos em moldura flat, vez em laranja */
+.campo .hud-tempo-retrato {
+  clip-path: none; border: 2px solid #04121c; border-radius: 10px;
+  box-shadow: inset 0 0 0 2px rgba(53, 208, 230, 0.55), 0 3px 0 rgba(4, 18, 28, 0.8), 0 6px 14px rgba(0, 0, 0, 0.5);
+}
+.campo .hud-tempo-item.vez .hud-tempo-retrato {
+  box-shadow: inset 0 0 0 2px rgba(255, 176, 46, 0.95), 0 3px 0 rgba(4, 18, 28, 0.8), 0 0 16px rgba(245, 158, 11, 0.55);
+}
+.campo .hud-tempo-pv {
+  height: 6px; border: 1.5px solid #04121c; border-radius: 4px; background: #071824;
+}
+.campo .hud-tempo-pv > span {
+  background:
+    repeating-linear-gradient(90deg, transparent 0 7px, rgba(4, 18, 28, 0.45) 7px 8.5px),
+    linear-gradient(180deg, #57e884, #22b84f);
+}
+.campo .hud-tempo-nome {
+  clip-path: none; border: 2px solid #04121c; border-radius: 8px;
+  background: linear-gradient(180deg, #ffb02e, #f59e0b); color: #2a1602;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.4), 0 3px 0 rgba(4, 18, 28, 0.8);
+  text-shadow: none;
+}
+.campo .hud-tempo-cadeado { display: inline-flex; }
+
+/* Barras PV/PM segmentadas no estilo das barras da folha UI flat */
+.campo .hud-barra-linha { gap: 5px; }
+.campo .hud-barra-rotulo { width: auto; }
+.campo .hud-barra {
+  height: 11px; border: 2px solid #04121c; border-radius: 6px;
+  background: linear-gradient(180deg, #0a2436, #071824);
+  box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.65);
+}
+.campo .hud-barra-cheio {
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45), inset 0 -3px 0 rgba(0, 0, 0, 0.28);
+}
+.campo .hud-barra-cheio.pv {
+  background:
+    repeating-linear-gradient(90deg, transparent 0 9px, rgba(4, 18, 28, 0.4) 9px 11px),
+    linear-gradient(180deg, #57e884, #22b84f);
+}
+.campo .hud-barra-cheio.pv.baixo {
+  background:
+    repeating-linear-gradient(90deg, transparent 0 9px, rgba(4, 18, 28, 0.4) 9px 11px),
+    linear-gradient(180deg, #ffc94d, #f59e0b);
+}
+.campo .hud-barra-cheio.pv.critico {
+  background:
+    repeating-linear-gradient(90deg, transparent 0 9px, rgba(4, 18, 28, 0.4) 9px 11px),
+    linear-gradient(180deg, #ff8a70, #e05545);
+}
+.campo .hud-barra-cheio.pm {
+  background:
+    repeating-linear-gradient(90deg, transparent 0 9px, rgba(4, 18, 28, 0.4) 9px 11px),
+    linear-gradient(180deg, #4dc3f5, #1e8fd0);
+}
+.campo .hud-stats { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.campo .hud-condicao, .campo .hud-estado {
+  display: inline-flex; align-items: center; gap: 4px;
+  border: 1.5px solid #04121c; border-radius: 999px; padding: 1px 8px 1px 5px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 2px 0 rgba(4, 18, 28, 0.7);
+}
+.campo .hud-condicao { background: linear-gradient(180deg, rgba(109, 91, 208, 0.75), rgba(74, 58, 160, 0.8)); }
+.campo .hud-estado { background: linear-gradient(180deg, rgba(27, 80, 110, 0.9), rgba(14, 48, 70, 0.9)); color: #cfe6ec; }
+.campo .hud-estado.feito { background: linear-gradient(180deg, #2fbf71, #1e9e57); color: #eafff1; }
+.campo .hud-estado.mestre { background: linear-gradient(180deg, rgba(109, 91, 208, 0.85), rgba(74, 58, 160, 0.9)); color: #e3dcff; }
+
+/* Botões flat: azul chapado com sombra dura; ativo/fim laranja */
+.campo .hud-botao {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  clip-path: none; border: 2px solid #04121c; border-radius: 10px;
+  background: linear-gradient(180deg, #1b6ea8, #0f4d78);
+  color: #eafcff;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -4px 0 rgba(0, 0, 0, 0.32),
+    0 3px 0 #04121c,
+    0 7px 16px rgba(0, 0, 0, 0.45);
+  text-shadow: 0 1px 2px rgba(3, 34, 44, 0.7);
+  transition: transform 90ms ease, box-shadow 90ms ease, background 140ms ease, color 140ms ease;
+}
+.campo .hud-botao:hover:not(:disabled), .campo .hud-botao:focus-visible {
+  background: linear-gradient(180deg, #2390d4, #14608f); color: #ffffff;
+}
+.campo .hud-botao:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.32),
+    0 1px 0 #04121c,
+    0 4px 10px rgba(0, 0, 0, 0.45);
+}
+.campo .hud-botao.ativo {
+  background: linear-gradient(180deg, #ffb02e, #f59e0b);
+  color: #2a1602; font-weight: 700; text-shadow: none;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.5),
+    inset 0 -4px 0 rgba(146, 64, 4, 0.45),
+    0 3px 0 #04121c,
+    0 0 16px rgba(245, 158, 11, 0.5);
+}
+.campo .hud-botao.fim {
+  background: linear-gradient(180deg, #ff9a3c, #f0760b); color: #2a1602; text-shadow: none;
+}
+.campo .hud-botao.pronto {
+  background: linear-gradient(180deg, #35c96a, #1e9e57); color: #eafff1; text-shadow: 0 1px 2px rgba(8, 50, 28, 0.7);
+}
+.campo .hud-botao.cancelar {
+  background: linear-gradient(180deg, #7a4a52, #5c343e); color: #ffe9e4;
+}
+.campo .hud-botao.destaque {
+  background: linear-gradient(180deg, #17b6d9, #0e7fa0); color: #eafcff;
+}
+.campo .hud-botao.feito { color: #b9d6de; }
+.campo .hud-botao:disabled { opacity: 0.55; filter: saturate(0.55); }
+.campo .hud-botao.largo {
+  justify-content: flex-start; text-align: left; gap: 10px;
+  padding: 7px 11px; min-height: 52px;
+}
+
+/* Slot de ícone de habilidade/item/arma/armadura, como casa de inventário */
+.campo .hud-item-icone {
+  width: 42px; height: 42px; flex: 0 0 auto;
+  display: grid; place-items: center;
+  border: 2px solid #04121c; border-radius: 9px;
+  background:
+    radial-gradient(circle at 50% 38%, rgba(53, 208, 230, 0.28), transparent 68%),
+    linear-gradient(180deg, #14384e, #0a2233);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.18), inset 0 -3px 0 rgba(0, 0, 0, 0.4), 0 2px 0 rgba(4, 18, 28, 0.8);
+}
+.campo .hud-botao.ativo .hud-item-icone {
+  background:
+    radial-gradient(circle at 50% 38%, rgba(255, 255, 255, 0.45), transparent 68%),
+    linear-gradient(180deg, #ffe1a3, #ffb02e);
+}
+.campo .hud-item-texto { flex: 1; min-width: 0; }
+.campo .hud-item-texto strong { font-weight: 650; }
+.campo .hud-item-texto small {
+  display: block; font-size: 12px; line-height: 1.3; opacity: 0.88; font-weight: 400;
+}
+.campo .hud-custo-pm, .campo .hud-qtd {
+  display: inline-block; margin-left: 7px; padding: 0 7px;
+  border: 1.5px solid #04121c; border-radius: 999px;
+  font-size: 11px; font-weight: 700; line-height: 1.55; vertical-align: 1px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.campo .hud-custo-pm { background: linear-gradient(180deg, #4dc3f5, #1e8fd0); color: #eafcff; }
+.campo .hud-qtd { background: linear-gradient(180deg, #ffb02e, #f59e0b); color: #2a1602; }
+.campo .hud-linha-icone { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.campo .hud-linha-icone:has(.hud-item-icone) { flex-wrap: nowrap; }
+.campo .hud-linha-icone > span { min-width: 0; }
+
+/* Mensagens, rodapé, registro e painéis na mesma pele flat */
+.campo .hud-mensagem, .campo .hud-ultima {
+  clip-path: none; border: 2px solid #04121c; border-radius: 10px;
+  background: linear-gradient(180deg, rgba(20, 56, 78, 0.94), rgba(10, 32, 46, 0.94));
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.16), inset 0 -3px 0 rgba(245, 158, 11, 0.75), 0 3px 0 rgba(4, 18, 28, 0.8);
+}
+.campo .hud-rodape-botao {
+  display: inline-flex; align-items: center; gap: 5px;
+  clip-path: none; border: 2px solid #04121c; border-radius: 9px;
+  background: linear-gradient(180deg, rgba(27, 80, 110, 0.92), rgba(14, 48, 70, 0.92));
+  color: #eafcff;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.2), inset 0 -3px 0 rgba(0, 0, 0, 0.3), 0 2px 0 #04121c;
+}
+.campo .hud-rodape-botao:active:not(:disabled) { transform: translateY(1px); }
+.campo .hud-rodape-botao.ativo {
+  background: linear-gradient(180deg, #ffb02e, #f59e0b); color: #2a1602; text-shadow: none;
+}
+.campo .hud-ficha-retrato { border: 2px solid #04121c; border-radius: 10px; box-shadow: inset 0 0 0 2px rgba(53, 208, 230, 0.55); }
+.campo .hud-retrato { border: 2px solid #04121c; border-radius: 10px; box-shadow: inset 0 0 0 2px rgba(53, 208, 230, 0.45); }
+.campo .hud-painel select.hud-botao { color: #eafcff; }
+
+/* Faixa TURNO N e conta do dado em placa flat */
+.campo .faixa-turno .placa {
+  clip-path: none; border: 3px solid #04121c; border-radius: 16px;
+  background:
+    linear-gradient(180deg, transparent calc(100% - 7px), rgba(245, 158, 11, 0.95) calc(100% - 7px)),
+    linear-gradient(180deg, #1b6ea8, #0c3550);
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.3), inset 0 0 0 2px rgba(53, 208, 230, 0.4), 0 6px 0 rgba(4, 18, 28, 0.9), 0 18px 44px rgba(0, 0, 0, 0.6);
+}
+.campo .cine-conta {
+  clip-path: none; border: 2px solid #04121c; border-radius: 10px;
+  background: linear-gradient(180deg, rgba(27, 110, 168, 0.95), rgba(12, 53, 80, 0.95));
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.25), inset 0 -3px 0 rgba(245, 158, 11, 0.8), 0 3px 0 rgba(4, 18, 28, 0.85);
+}
+.campo .cine-dadinho { border: 2px solid #04121c; border-radius: 7px; }
+
+@media (max-width: 640px) {
+  .campo .hud-item-icone { width: 38px; height: 38px; }
+  .campo .hud-botao.largo { min-height: 48px; padding: 6px 9px; }
+  .campo .hud-cartao, .campo .hud-submenu, .campo .hud-confirmar,
+  .campo .hud-log, .campo .hud-painel, .campo .hud-topo-esq, .campo .hud-topo-dir {
+    background-size: 18px 18px, 18px 18px, 18px 18px, 18px 18px, 100% 100%, 100% 100%;
+  }
+}
+
+/* Overlay de fim de combate e tela vazia na mesma pele flat */
+.campo .hud-fim, .campo .hud-vazio {
+  background:
+    radial-gradient(ellipse 70% 55% at 50% 42%, rgba(23, 182, 217, 0.22), transparent 70%),
+    linear-gradient(180deg, #0e2231, #08141d);
+  color: var(--hud-text);
+  font-family: var(--hud-font);
+}
+.campo .hud-fim-painel {
+  max-width: min(520px, 92vw);
+  padding: 22px 24px 24px;
+  border: 2px solid #04121c; border-radius: 16px;
+  background:
+    url("./assets/canto-hud-tl.png") 4px 4px / 28px 28px no-repeat,
+    url("./assets/canto-hud-tr.png") calc(100% - 4px) 4px / 28px 28px no-repeat,
+    url("./assets/canto-hud-bl.png") 4px calc(100% - 4px) / 28px 28px no-repeat,
+    url("./assets/canto-hud-br.png") calc(100% - 4px) calc(100% - 4px) / 28px 28px no-repeat,
+    linear-gradient(180deg, transparent calc(100% - 6px), rgba(245, 158, 11, 0.95) calc(100% - 6px)),
+    linear-gradient(160deg, rgba(20, 48, 63, 0.96), rgba(8, 20, 29, 0.98));
+  box-shadow:
+    inset 0 0 0 2px rgba(53, 208, 230, 0.4),
+    inset 0 2px 0 rgba(255, 255, 255, 0.14),
+    0 6px 0 rgba(4, 18, 28, 0.9),
+    0 22px 50px rgba(0, 0, 0, 0.6);
+}
+.campo .hud-fim-titulo {
+  display: flex; align-items: center; justify-content: center; gap: 9px;
+  font-family: var(--hud-font); font-weight: 600; font-size: 24px; color: #eafcff;
+  letter-spacing: 0.02em;
+}
+.campo .hud-fim-resultado {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  margin-top: 8px; font-size: 20px; font-weight: 650; color: #ffb02e;
+}
+
+/* Cantos menores e respiro interno para não cobrir o texto dos painéis */
+.campo .hud-cartao, .campo .hud-submenu, .campo .hud-confirmar,
+.campo .hud-log, .campo .hud-painel, .campo .hud-topo-esq, .campo .hud-topo-dir {
+  background-size: 17px 17px, 17px 17px, 17px 17px, 17px 17px, 100% 100%, 100% 100%;
+}
+.campo .hud-topo-esq, .campo .hud-topo-dir { padding: 7px 16px 9px; }
+.campo .hud-cartao { padding: 9px 12px 11px 9px; }
+.campo .hud-submenu, .campo .hud-confirmar { padding: 12px; }
+.campo .hud-painel { padding: 14px 16px 16px; }
+.campo .hud-instrucao { display: flex; align-items: center; gap: 6px; justify-content: center; }
+.campo .hud-ultima { display: flex; align-items: center; gap: 6px; justify-content: center; }
+@media (max-width: 640px) {
+  .campo .hud-cartao, .campo .hud-submenu, .campo .hud-confirmar,
+  .campo .hud-log, .campo .hud-painel, .campo .hud-topo-esq, .campo .hud-topo-dir {
+    background-size: 14px 14px, 14px 14px, 14px 14px, 14px 14px, 100% 100%, 100% 100%;
+  }
+  .campo .hud-topo-esq, .campo .hud-topo-dir { padding: 6px 13px 8px; }
+}
+
+/* Barras PV/PM ocupam a largura do cartão também no celular */
+.campo .hud-barra { flex: 1 1 auto; min-width: 34px; }
+.campo .hud-stats { display: block; }
+.campo .hud-stats .hud-icone { vertical-align: -3px; }
+@media (max-width: 640px) {
+  .campo .hud-topo-esq { max-width: 54vw; }
+  .campo .hud-topo-dir { max-width: 42vw; }
+  .campo .hud-cena { white-space: normal; line-height: 1.2; }
+  .campo .hud-cena-sub { white-space: normal; line-height: 1.25; }
+  .campo .hud-terreno { white-space: normal; line-height: 1.25; }
+}
+
+/* Celular: instrução abaixo dos painéis do topo, sem cobrir cena/clima */
+@media (max-width: 640px) {
+  .campo .hud-instrucao { top: 126px; max-width: 92vw; }
+  .campo .hud-classe { white-space: normal; line-height: 1.25; }
+  .campo .hud-barra-num { min-width: 40px; }
+  .campo .hud-tempo { top: 172px; }
+}
+
+/* Celular: número PV/PM inteiro dentro do cartão */
+@media (max-width: 640px) {
+  .campo .hud-cartao { width: 49vw; }
+  .campo .hud-retrato { width: 40px; }
+  .campo .hud-barra { min-width: 24px; }
+  .campo .hud-barra-num { min-width: 36px; font-size: 11px; }
+  .campo .hud-barra-linha { gap: 4px; }
+}
+
+/* --- HUD tática FFT adaptada ao Tormenta 20 (especificação do jogador) ---
+   Mapa protagonista, painéis só com contexto, cursor comanda a informação,
+   prévia antes de confirmar e cancelar voltando um passo. Sem CT/Brave/
+   Faith/signo: a fila é a iniciativa do T20. Arte e cores próprias da HUD
+   flat azul-petróleo/ciano já usada; destaques com padrão além da cor. */
+
+/* Destaques no mapa: movimento azul, alcance vermelho, área amarelo
+   pulsante, ameaça do inimigo hachurada e cursor com borda clara. */
+.campo .celula.movimento::after {
+  background:
+    repeating-linear-gradient(45deg, rgba(53, 144, 230, 0.34) 0 6px, rgba(53, 144, 230, 0.16) 6px 12px);
+  box-shadow: inset 0 0 0 2px rgba(23, 110, 190, 0.85);
+}
+.campo .celula.alcance-acao::after {
+  background: rgba(224, 60, 40, 0.26);
+  box-shadow: inset 0 0 0 1px rgba(194, 46, 28, 0.55);
+}
+.campo .celula.ameaca::after {
+  background:
+    repeating-linear-gradient(-45deg, rgba(194, 46, 28, 0.30) 0 4px, transparent 4px 9px);
+  box-shadow: inset 0 0 0 1px rgba(194, 46, 28, 0.5);
+}
+.campo .celula.alvo::after {
+  background: rgba(224, 60, 40, 0.5);
+  box-shadow: inset 0 0 0 3px #c22e1c;
+}
+.campo .celula.area::after {
+  background:
+    radial-gradient(circle, rgba(255, 201, 40, 0.55) 26%, transparent 30%) 0 0 / 14px 14px,
+    rgba(255, 201, 40, 0.34);
+  box-shadow: inset 0 0 0 3px rgba(214, 158, 10, 0.95);
+  animation: area-pulsa 0.9s ease-in-out infinite alternate;
+}
+@keyframes area-pulsa {
+  from { filter: brightness(0.92); }
+  to { filter: brightness(1.22); }
+}
+.campo .celula.cursor::after {
+  box-shadow: inset 0 0 0 3px #ffffff, inset 0 0 0 5px rgba(23, 182, 217, 0.9);
+}
+.campo .cursor-marcador {
+  position: absolute; width: 44px; height: 44px; z-index: 6;
+  pointer-events: none; display: grid; place-items: start center;
+}
+.campo .cursor-marcador span {
+  color: #ffffff; font-size: 17px; line-height: 1;
+  text-shadow: 0 0 6px rgba(23, 182, 217, 0.95), 0 2px 3px rgba(0,0,0,0.8);
+  animation: cursor-flutua 0.85s ease-in-out infinite alternate;
+}
+@keyframes cursor-flutua {
+  from { transform: translateY(-7px); }
+  to { transform: translateY(-1px); }
+}
+
+/* Menu de comandos lateral + submenu Agir ao lado dele */
+.campo .hud-comandos {
+  position: fixed; right: 8px; top: 50%; transform: translateY(-58%);
+  z-index: 26; display: flex; flex-direction: column; gap: 5px;
+  width: 132px;
+}
+.campo .hud-comandos .hud-botao { width: 100%; justify-content: flex-start; }
+.campo .hud-agir {
+  position: fixed; right: 148px; top: 50%; transform: translateY(-58%);
+  z-index: 26; width: min(300px, 62vw);
+  display: flex; flex-direction: column; gap: 5px;
+  border: 2px solid #04121c; border-radius: 12px; padding: 10px;
+  background: linear-gradient(160deg, rgba(20, 48, 63, 0.94), rgba(8, 20, 29, 0.96));
+  box-shadow: inset 0 0 0 2px rgba(53, 208, 230, 0.35), 0 10px 24px rgba(0,0,0,0.5);
+  color: var(--hud-text); font-family: var(--hud-font);
+}
+.campo .hud-botao:disabled { opacity: 0.48; filter: grayscale(0.75) saturate(0.5); }
+.campo .hud-custo-pm.sem-pm {
+  background: linear-gradient(180deg, #e05545, #b83a2c); color: #fff0ec;
+}
+
+/* Fila de ordem de turnos (8–10 entradas), prévia e rodadas seguintes */
+.campo .hud-tempo { max-height: calc(100% - 260px); }
+.campo .hud-tempo-retrato { width: 30px; height: 30px; }
+.campo .hud-tempo-item.vez .hud-tempo-retrato { width: 46px; height: 46px; }
+.campo .hud-tempo-previa {
+  max-width: 150px; font-size: 10.5px; line-height: 1.25; font-weight: 650;
+  color: #ffe1a3; background: rgba(8, 20, 29, 0.85);
+  border: 1.5px solid rgba(245, 158, 11, 0.8); border-radius: 8px; padding: 3px 7px;
+}
+.campo .hud-tempo-item.proximo-previa .hud-tempo-retrato {
+  outline: 3px solid #ffb02e; outline-offset: 1px;
+}
+.campo .hud-tempo-rodada {
+  font-size: 10px; font-weight: 800; color: #eafcff;
+  background: rgba(8, 20, 29, 0.85); border: 1.5px solid rgba(53,208,230,0.7);
+  border-radius: 999px; padding: 0 6px; line-height: 1.6;
+}
+.campo .hud-tempo-item.neutro .hud-tempo-retrato { box-shadow: inset 0 0 0 2px rgba(46, 230, 107, 0.75), 0 3px 0 rgba(4,18,28,0.8); }
+
+/* Painel da unidade: cor por lado — azul aliado, vermelho inimigo,
+   verde convidado/neutro */
+.campo .hud-cartao.neutro {
+  background:
+    url("./assets/canto-hud-tl.png") 3px 3px / 17px 17px no-repeat,
+    url("./assets/canto-hud-tr.png") calc(100% - 3px) 3px / 17px 17px no-repeat,
+    url("./assets/canto-hud-bl.png") 3px calc(100% - 3px) / 17px 17px no-repeat,
+    url("./assets/canto-hud-br.png") calc(100% - 3px) calc(100% - 3px) / 17px 17px no-repeat,
+    linear-gradient(180deg, transparent calc(100% - 5px), rgba(46, 230, 107, 0.9) calc(100% - 5px)),
+    linear-gradient(160deg, rgba(18, 52, 40, 0.92), rgba(8, 26, 20, 0.95));
+}
+.campo .hud-selo.neutro { background: rgba(30, 158, 87, 0.94); }
+.campo .hud-vs {
+  align-self: center; flex: 0 0 auto; width: 30px; height: 30px;
+  display: grid; place-items: center; border-radius: 50%;
+  background: linear-gradient(180deg, #ffb02e, #f59e0b); color: #2a1602;
+  border: 2px solid #04121c; font-weight: 900; font-size: 17px;
+  box-shadow: 0 3px 0 #04121c, 0 6px 14px rgba(0,0,0,0.5);
+}
+
+/* Prévia da ação: grade de dados + trecho da barra de PV */
+.campo .previa-titulo {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  font-weight: 700; color: #ffe1a3;
+}
+.campo .previa-grade { display: grid; gap: 3px; margin-top: 6px; }
+.campo .previa-linha {
+  display: flex; gap: 10px; justify-content: space-between; align-items: baseline;
+  border-top: 1px solid rgba(96, 178, 205, 0.25); padding-top: 3px;
+}
+.campo .previa-linha dt { color: var(--hud-dim); font-size: 12px; font-weight: 650; flex: 0 0 auto; }
+.campo .previa-linha dd { text-align: right; font-variant-numeric: tabular-nums; }
+.campo .previa-barra-wrap { display: block; margin-top: 8px; }
+.campo .previa-barra-rotulo {
+  display: flex; align-items: center; gap: 5px;
+  font-size: 12.5px; font-weight: 700; color: var(--hud-gelo);
+  font-variant-numeric: tabular-nums;
+}
+.campo .previa-barra {
+  position: relative; display: block; height: 14px; margin-top: 3px;
+  border: 2px solid #04121c; border-radius: 7px; overflow: hidden;
+  background: linear-gradient(180deg, #0a2436, #071824);
+}
+.campo .previa-barra-atual {
+  position: absolute; left: 0; top: 0; bottom: 0;
+  background: linear-gradient(180deg, #57e884, #22b84f);
+}
+.campo .previa-barra-delta { position: absolute; top: 0; bottom: 0; }
+.campo .previa-barra-delta.dano {
+  background: repeating-linear-gradient(45deg, rgba(224, 85, 69, 0.95) 0 5px, rgba(120, 20, 12, 0.95) 5px 10px);
+}
+.campo .previa-barra-delta.cura {
+  background: repeating-linear-gradient(45deg, rgba(127, 255, 170, 0.95) 0 5px, rgba(20, 140, 80, 0.95) 5px 10px);
+}
+.campo .previa-barra-nota { display: block; margin-top: 2px; font-size: 11px; color: var(--hud-dim); }
+
+/* Faixa com o nome da habilidade durante a resolução */
+.campo .hud-faixa-habilidade {
+  position: absolute; left: 50%; top: 58px; transform: translateX(-50%);
+  z-index: 30; display: flex; align-items: center; gap: 8px;
+  max-width: 92vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  padding: 7px 18px; border: 2px solid #04121c; border-radius: 999px;
+  background: linear-gradient(180deg, rgba(27, 110, 168, 0.96), rgba(12, 53, 80, 0.96));
+  box-shadow: inset 0 2px 0 rgba(255,255,255,0.3), inset 0 -3px 0 rgba(245,158,11,0.9), 0 4px 0 rgba(4,18,28,0.9), 0 12px 28px rgba(0,0,0,0.55);
+  color: #ffffff; font-family: var(--hud-font); font-weight: 750; font-size: 16px;
+  pointer-events: none; animation: hud-entra 0.3s ease-out;
+}
+.campo .hud-faixa-habilidade span { color: var(--hud-gelo); font-weight: 550; font-size: 13px; }
+
+/* Condições alternando sobre a unidade + contador de caído */
+.campo .condicoes-token {
+  position: absolute; left: -6px; top: -14px; z-index: 5;
+  width: 22px; height: 22px; pointer-events: none;
+}
+.campo .condicao-token {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  border-radius: 50%; background: rgba(8, 20, 29, 0.88);
+  border: 1.5px solid rgba(127, 216, 232, 0.85);
+  animation-name: condicao-alterna; animation-iteration-count: infinite;
+  opacity: 0;
+}
+@keyframes condicao-alterna {
+  0% { opacity: 0; transform: translateY(3px) scale(0.85); }
+  8%, 92% { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateY(-3px) scale(0.85); }
+}
+.campo .caido-contador {
+  position: absolute; left: 50%; top: -24px; transform: translateX(-50%);
+  z-index: 6; white-space: nowrap; pointer-events: none;
+  background: linear-gradient(180deg, #e05545, #b83a2c); color: #ffffff;
+  border: 2px solid #04121c; border-radius: 999px; padding: 1px 9px;
+  font-size: 14px; font-weight: 900; line-height: 1.35;
+  box-shadow: 0 3px 0 #04121c, 0 6px 14px rgba(0,0,0,0.55);
+  animation: area-pulsa 0.7s ease-in-out infinite alternate;
+}
+
+/* Esperar: quatro setas sobre a unidade (direção final, só visual) */
+.campo .setas-direcao {
+  position: absolute; width: 132px; height: 132px; z-index: 8;
+  display: grid; grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(3, 44px);
+  pointer-events: none;
+}
+.campo .seta-dir {
+  pointer-events: auto; width: 40px; height: 40px; margin: 2px;
+  display: grid; place-items: center; cursor: pointer;
+  border: 2px solid #04121c; border-radius: 12px;
+  background: linear-gradient(180deg, #ffb02e, #f59e0b); color: #2a1602;
+  font-size: 18px; font-weight: 900;
+  box-shadow: inset 0 2px 0 rgba(255,255,255,0.5), 0 3px 0 #04121c, 0 8px 18px rgba(0,0,0,0.5);
+  /* Sem animação flutuante: a seta do Esperar é alvo de toque e precisa
+     ficar firme para a escolha da direção registrar no celular. */
+}
+.campo .seta-dir:active { transform: translateY(2px); }
+.campo .dir-n { grid-area: 1 / 2; }
+.campo .dir-w { grid-area: 2 / 1; }
+.campo .dir-e { grid-area: 2 / 3; }
+.campo .dir-s { grid-area: 3 / 2; }
+
+@media (max-width: 640px) {
+  .campo .hud-comandos { width: 112px; right: 6px; top: 46%; }
+  .campo .hud-comandos .hud-botao { font-size: 12px; padding: 4px 8px; min-height: 36px; }
+  .campo .hud-agir { right: 124px; top: 46%; width: min(260px, 58vw); padding: 8px; }
+  .campo .hud-tempo { top: 172px; max-height: calc(100% - 400px); }
+  .campo .hud-tempo-retrato { width: 26px; height: 26px; }
+  .campo .hud-tempo-item.vez .hud-tempo-retrato { width: 38px; height: 38px; }
+  .campo .hud-faixa-habilidade { top: 164px; font-size: 14px; padding: 6px 14px; }
+  .campo .previa-linha { flex-direction: column; gap: 0; }
+  .campo .previa-linha dd { text-align: left; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .campo .celula.area::after,
+  .campo .cursor-marcador span,
+  .campo .condicao-token,
+  .campo .caido-contador,
+  .campo .seta-dir,
+  .campo .hud-faixa-habilidade { animation: none; }
+  .campo .condicao-token { opacity: 1; }
+}
+
+/* Fila de turnos legível: fundo opaco, afastada da borda, nome em cada entrada */
+.campo .hud-tempo {
+  left: 8px; padding: 7px 8px 8px; border-radius: 12px;
+  border: 2px solid #04121c;
+  background: linear-gradient(160deg, rgba(20,48,63,0.92), rgba(8,20,29,0.94));
+  box-shadow: inset 0 0 0 2px rgba(53,208,230,0.3), 0 4px 0 rgba(4,18,28,0.85), 0 10px 22px rgba(0,0,0,0.5);
+}
+.campo .hud-tempo-titulo { color: var(--hud-gelo); text-shadow: none; }
+.campo .hud-tempo-nome.curto {
+  background: rgba(8,20,29,0.88); color: #eafcff;
+  border: 1.5px solid rgba(53,208,230,0.55); box-shadow: none;
+  font-size: 11px; font-weight: 600; padding: 1px 7px; max-width: 110px;
+}
+@media (max-width: 640px) {
+  .campo .hud-tempo { padding: 5px 6px 6px; }
+  .campo .hud-tempo-nome.curto { max-width: 62px; font-size: 10px; padding: 0 5px; }
+  .campo .hud-tempo-nome { max-width: 76px; font-size: 11px; }
+  /* Painel da unidade compacto no celular: mapa continua protagonista */
+  .campo .hud-cartao { padding: 6px 8px 8px 6px; gap: 6px; }
+  .campo .hud-retrato { width: 34px; min-height: 52px; }
+  .campo .hud-nome { font-size: 13px; }
+  .campo .hud-classe { font-size: 10.5px; }
+  .campo .hud-stats { font-size: 10px; }
+  .campo .hud-condicao, .campo .hud-estado { font-size: 9.5px; padding: 0 6px 0 4px; }
+  .campo .hud-barra { height: 9px; }
+}
+
+/* Celular: fila estreita (retrato + número + PV; nome só na vez) para o
+   mapa continuar protagonista, sem esconder entradas atrás do painel. */
+@media (max-width: 640px) {
+  .campo .hud-tempo { top: 148px; gap: 3px; max-height: calc(100% - 330px); }
+  .campo .hud-tempo-titulo { font-size: 9px; letter-spacing: 0.08em; }
+  .campo .hud-tempo-nome.curto { display: none; }
+  .campo .hud-tempo-retrato { width: 24px; height: 24px; }
+  .campo .hud-tempo-item.vez .hud-tempo-retrato { width: 34px; height: 34px; }
+  .campo .hud-tempo-num { width: 11px; font-size: 10.5px; }
+  .campo .hud-comandos { width: 104px; }
+}
+
+/* =========================================================================
+   HUD MINIMALISTA (celular primeiro): nenhuma janela no meio da tela.
+   Mapa sempre visível e tocável; tudo vive em tiras finas nas bordas —
+   topo com chips discretos, tokens da ordem de turnos soltos na esquerda
+   (sem janela atrás), comandos/cartão/rodapé embaixo e menus, prévia,
+   ficha, registro e mapa como folha inferior baixa e recolhível.
+   ========================================================================= */
+
+/* Topo: chips finos, sem capturar toque */
+.campo .hud-topo-esq, .campo .hud-topo-dir {
+  top: 6px; padding: 4px 10px; border-radius: 999px; pointer-events: none;
+  background: rgba(8, 20, 29, 0.72); backdrop-filter: blur(3px);
+}
+.campo .hud-topo-esq { left: 6px; max-width: 44vw; }
+.campo .hud-topo-dir { right: 6px; max-width: 54vw; }
+.campo .hud-cena { font-size: 12.5px; display: flex; align-items: center; gap: 5px; }
+.campo .hud-terreno { font-size: 11.5px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.campo .hud-instrucao {
+  top: 38px; max-width: 94vw; width: max-content; padding: 4px 14px;
+  font-size: 12px; line-height: 1.3; pointer-events: none;
+  background: rgba(8, 20, 29, 0.72); backdrop-filter: blur(3px);
+}
+.campo .hud-faixa-habilidade { top: 72px; font-size: 13.5px; padding: 5px 14px; }
+
+/* Ordem de turnos: APENAS os tokens, sem janela/caixa atrás */
+.campo .hud-tempo {
+  left: 6px; top: 76px; padding: 0; gap: 2px;
+  background: none; border: 0; box-shadow: none; border-radius: 0;
+  max-height: calc(100% - 250px); overflow-y: auto;
+}
+.campo .hud-tempo-item {
+  min-width: 46px; min-height: 46px; padding: 3px;
+  display: grid; place-items: center; background: transparent; border: 0;
+}
+.campo .hud-tempo-col { align-items: center; gap: 2px; }
+.campo .hud-tempo-retrato {
+  width: 34px; height: 34px; border-radius: 50%; overflow: hidden;
+  border: 2px solid rgba(53, 208, 230, 0.9); background: #08141d;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.6);
+}
+.campo .hud-tempo-item.inimigo .hud-tempo-retrato { border-color: rgba(224, 85, 69, 0.95); }
+.campo .hud-tempo-item.neutro .hud-tempo-retrato { border-color: rgba(46, 230, 107, 0.9); }
+.campo .hud-tempo-item.vez .hud-tempo-retrato {
+  width: 46px; height: 46px; border-color: #ffd968; border-width: 3px;
+  box-shadow: 0 0 0 2px rgba(255,217,104,0.5), 0 4px 14px rgba(0,0,0,0.65);
+}
+.campo .hud-tempo-item.proximo .hud-tempo-retrato { outline: 2px dashed rgba(255,176,46,0.85); outline-offset: 1px; }
+.campo .hud-tempo-item.sel .hud-tempo-retrato { outline: 2px solid #eafcff; outline-offset: 1px; }
+.campo .hud-tempo-pv { width: 30px; height: 4px; border-radius: 2px; overflow: hidden; background: rgba(8,20,29,0.8); }
+.campo .hud-tempo-item.vez .hud-tempo-pv { width: 40px; }
+
+/* Base: faixa compacta embaixo; só os controles capturam toque */
+.campo .hud-base { gap: 4px; padding: 0 6px 6px; pointer-events: none; }
+.campo .hud-base > * { pointer-events: auto; }
+.campo .hud-mensagem {
+  max-width: 94vw; font-size: 12px; padding: 4px 12px; border-radius: 999px;
+  background: rgba(8, 20, 29, 0.82); pointer-events: none;
+}
+
+/* Comandos: fileira de botões grandes ao alcance do polegar */
+.campo .hud-comandos {
+  position: static; transform: none; width: 100%; max-width: 640px;
+  flex-direction: row; flex-wrap: nowrap; overflow-x: auto; gap: 5px;
+  scrollbar-width: none; padding: 1px;
+}
+.campo .hud-comandos::-webkit-scrollbar { display: none; }
+.campo .hud-comandos .hud-botao {
+  width: auto; flex: 1 0 auto; justify-content: center;
+  min-height: 48px; padding: 6px 12px; font-size: 13.5px; border-radius: 12px;
+}
+
+/* Agir / habilidades / bolsa / prévia: folha inferior baixa (máx. ~1/3) */
+.campo .hud-agir, .campo .hud-submenu, .campo .hud-confirmar {
+  position: static; transform: none; width: 100%; max-width: 640px;
+  max-height: 32dvh; overflow-y: auto; padding: 8px; gap: 5px;
+  border-radius: 14px;
+}
+.campo .hud-botao.largo { min-height: 48px; }
+.campo .hud-confirmar p { font-size: 13.5px; line-height: 1.35; }
+.campo .previa-titulo { font-size: 13.5px; }
+.campo .previa-grade { grid-template-columns: 1fr 1fr; gap: 2px 12px; margin-top: 4px; }
+.campo .previa-linha { flex-direction: column; gap: 0; padding-top: 2px; }
+.campo .previa-linha dt { font-size: 10.5px; }
+.campo .previa-linha dd { text-align: left; font-size: 12px; line-height: 1.3; }
+.campo .previa-barra-wrap { margin-top: 5px; }
+.campo .previa-barra { height: 10px; }
+.campo .previa-barra-nota { display: none; }
+.campo .hud-confirmar > div:last-child {
+  position: sticky; bottom: -8px; padding: 6px 0 2px;
+  background: linear-gradient(180deg, transparent, rgba(8,20,29,0.96) 35%);
+}
+.campo .hud-confirmar .hud-botao { min-height: 52px; font-size: 15px; border-radius: 12px; }
+
+/* Unidade: tira fina (retrato pequeno, nome, PV/PM finos, Defesa) */
+.campo .hud-cartoes { width: 100%; max-width: 720px; gap: 5px; }
+.campo .hud-cartao-esq, .campo .hud-cartao-dir { flex: 1 1 0; min-width: 0; }
+.campo .hud-cartao-dir:empty { display: none; }
+.campo .hud-cartao {
+  width: 100%; padding: 5px 9px 6px 5px; gap: 7px; border-radius: 12px;
+  background: linear-gradient(160deg, rgba(14,34,49,0.88), rgba(8,20,29,0.92));
+}
+.campo .hud-retrato {
+  width: 42px; height: 42px; min-height: 42px; border-radius: 50%;
+  align-self: center;
+}
+.campo .hud-cartao.inimigo .hud-retrato { border-color: rgba(224,85,69,0.9); }
+.campo .hud-selo, .campo .hud-losango-nivel, .campo .hud-classe,
+.campo .hud-condicoes { display: none; }
+.campo .hud-nome { font-size: 13.5px; padding-left: 0; }
+.campo .hud-barra-linha { margin-top: 2px; gap: 4px; }
+.campo .hud-barra { height: 5px; }
+.campo .hud-barra-num { min-width: 42px; font-size: 11px; }
+.campo .hud-stats {
+  font-size: 10.5px; margin-top: 2px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.campo .hud-vs { width: 22px; height: 22px; font-size: 13px; }
+
+/* Rodapé: uma fileira rolável de botões pequenos */
+.campo .hud-rodape {
+  flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start;
+  max-width: 100%; scrollbar-width: none; padding: 1px;
+}
+.campo .hud-rodape::-webkit-scrollbar { display: none; }
+.campo .hud-rodape-botao { flex: 0 0 auto; min-height: 40px; padding: 4px 10px; border-radius: 999px; font-size: 12px; }
+
+/* Ficha, registro e mapa: folha inferior sob demanda, fechar óbvio */
+.campo .hud-painel, .campo .hud-log {
+  left: 0; right: 0; bottom: 0; top: auto; transform: none;
+  width: 100%; max-height: 58dvh; overflow-y: auto;
+  border-radius: 16px 16px 0 0; padding: 10px 12px 12px;
+}
+.campo .hud-log-corpo { max-height: none; overflow: visible; padding: 4px 2px; font-size: 13.5px; }
+.campo .hud-folha-cabeca {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  position: sticky; top: -10px; padding: 8px 0 6px; z-index: 2;
+  background: linear-gradient(180deg, rgba(14,34,49,0.98) 75%, transparent);
+}
+.campo .hud-folha-cabeca .hud-botao { min-height: 44px; }
+.campo .hud-ficha-retrato { width: 56px; height: 56px; border-radius: 50%; }
+
+/* Faixa TURNO N: chip pequeno no topo, nunca bloqueia o centro */
+.campo .faixa-turno {
+  inset: auto; left: 50%; top: 72px; transform: translateX(-50%);
+  width: auto; height: auto; padding: 0; background: none;
+}
+.campo .faixa-turno .placa { padding: 5px 20px; font-size: 16px; gap: 10px; border-radius: 999px; }
+
+/* Fim de combate: folha inferior, campo continua visível atrás */
+.campo .hud-fim { justify-content: flex-end; align-items: stretch; padding: 0; background: rgba(4, 12, 20, 0.35); }
+.campo .hud-fim-painel {
+  width: 100%; max-width: 640px; margin: 0 auto; border-radius: 16px 16px 0 0;
+  padding: 16px 16px 20px; text-align: center;
+}
+.campo .hud-vazio .hud-fim-painel { border-radius: 16px; margin: 12px; }
+
+/* Desktop: mesmas tiras, só mais largas e centradas */
+@media (min-width: 641px) {
+  .campo .hud-instrucao { top: 40px; font-size: 12.5px; }
+  .campo .hud-tempo { top: 84px; }
+  .campo .hud-painel, .campo .hud-log { left: auto; width: min(460px, 92vw); border-radius: 16px 0 0 0; }
+  .campo .hud-rodape { justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .campo .faixa-turno .placa { animation: none; }
+}
+
+/* Ajuste fino celular: comandos e rodapé cabem inteiros na largura,
+   barras PV/PM visíveis e retrato da tira realmente pequeno. */
+.campo .hud-comandos { overflow-x: visible; }
+.campo .hud-comandos .hud-botao {
+  flex: 1 1 0; min-width: 0; padding: 6px 4px; font-size: 12.5px;
+  white-space: nowrap; overflow: hidden;
+}
+.campo .hud-rodape { overflow-x: visible; }
+.campo .hud-rodape-botao {
+  flex: 1 1 0; min-width: 0; padding: 4px 2px; font-size: 11.5px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+}
+.campo .hud-barra {
+  height: 9px; border: 1px solid rgba(4,18,28,0.9); border-radius: 5px;
+  overflow: hidden; background: rgba(233,244,246,0.16);
+}
+.campo .hud-barra-cheio { display: block; height: 100%; min-width: 0; }
+.campo .hud-barra-cheio.pv { background: linear-gradient(180deg, #57e884, #22b84f); }
+.campo .hud-barra-cheio.pv.baixo { background: linear-gradient(180deg, #ffd968, #e09a12); }
+.campo .hud-barra-cheio.pv.critico { background: linear-gradient(180deg, #ff8a75, #c93a4e); }
+.campo .hud-barra-cheio.pm { background: linear-gradient(180deg, #4dc3f5, #1e8fd0); }
+.campo .hud-retrato { width: 44px; height: 44px; min-height: 44px; flex: 0 0 44px; }
+
+/* Rótulos inteiros no celular: sem ícone competindo com o texto */
+.campo .hud-rodape { width: min(640px, 100%); }
+@media (max-width: 640px) {
+  .campo .hud-comandos .hud-botao, .campo .hud-rodape-botao { gap: 0; }
+  .campo .hud-comandos .hud-icone, .campo .hud-rodape-botao .hud-icone { display: none; }
+  .campo .hud-comandos .hud-botao { font-size: 12.5px; }
+  .campo .hud-rodape-botao { font-size: 10.5px; letter-spacing: -0.01em; }
+}
+
+/* =========================================================================
+   Otimização da câmera/batalha (celular): o tabuleiro é uma única camada
+   movida por translate3d+scale (GPU). Nada de rolagem nativa, overscroll,
+   pull-to-refresh, seleção de texto ou arrastar imagem ao mover o mapa —
+   e nenhum fundo "fantasma" desalinhando atrás das casas.
+   ========================================================================= */
+.campo .mapa-camera {
+  overscroll-behavior: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  contain: strict;
+}
+.campo .tabuleiro {
+  transform-origin: 0 0;
+  backface-visibility: hidden;
+  /* Camada promovida PERMANENTE: ligar/desligar will-change a cada toque
+     (pointerdown/up) fazia o navegador rasterizar e descartar a camada
+     inteira do tabuleiro a cada gesto — um flash no começo e no fim de
+     cada arrasto. Uma camada só, sempre viva, é o padrão de mapa: o pan
+     vira só o compositor deslocando a textura já pronta. */
+  will-change: transform;
+}
+.campo .mapa-camera.camera-movendo { cursor: grabbing; }
+/* Durante o gesto, TODA animação do tabuleiro pausa (sprites idle/
+   andando, anel da vez, condições alternando, área pulsante com filter,
+   cursor flutuante, chibi derivado): o quadro é só o compositor
+   deslocando a camada, sem repintura competindo com o dedo. Retoma ao
+   soltar, sem reiniciar (play-state, não animation: none). */
+.campo .mapa-camera.camera-movendo .tabuleiro *,
+.campo .mapa-camera.camera-movendo .tabuleiro *::before,
+.campo .mapa-camera.camera-movendo .tabuleiro *::after {
+  animation-play-state: paused !important;
+}
+.campo .mapa-camera.camera-movendo .token { transition: none; }
+/* HUD durante o gesto: sem backdrop-filter repintando sobre o mapa em
+   movimento (no celular já era desligado; vale também no desktop) e sem
+   pulso de barra crítica competindo. */
+.campo.camera-movendo [class*="hud-"] {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.campo.camera-movendo .hud-barra-cheio.pv.critico,
+.campo.camera-movendo .hud-faixa-habilidade {
+  animation-play-state: paused;
+}
+.campo img {
+  -webkit-user-drag: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* Celular/tela de toque: backdrop-filter e sombras grandes sobre o mapa em
+   movimento são o que mais custa repintura — painéis ficam um pouco mais
+   opacos no lugar do blur, com a mesma leitura. */
+@media (pointer: coarse), (max-width: 820px) {
+  .campo [class*="hud-"], .campo .faixa-turno .placa {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .campo .hud-cartao, .campo .hud-submenu, .campo .hud-painel, .campo .hud-log {
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  }
+  .campo .sprite-sombra { filter: none; }
+}
+
+/* Fim de combate é fixo em tela cheia: o painel para acima da barra
+   inferior do app (reserva = maior entre a barra e o inset seguro). */
+.campo .hud-fim {
+  padding-bottom: calc(24px + max(var(--bottom-padding, 0px), var(--twsa-safe-area-inset-bottom, 0px)));
+}
+
+/* --- Aliados caídos, ajuda e descanso -----------------------------------
+   Mesma HUD minimalista: selo de sangrando no token e na linha de turno,
+   info do caído no cartão (quebra linha, nunca corta) e folha inferior
+   de descanso no padrão das outras folhas. */
+.campo .caido-contador.estabilizado {
+  background: linear-gradient(180deg, #2fbf71, #1e9e57);
+  animation: none;
+}
+.campo .hud-caido-info {
+  display: block; margin-top: 2px; font-size: 10.5px; line-height: 1.35;
+  font-weight: 650; color: #ffb3a3; white-space: normal;
+}
+.campo .hud-tempo-sangrando {
+  font-size: 10px; font-weight: 900; line-height: 1.3; color: #ffffff;
+  background: linear-gradient(180deg, #e05545, #b83a2c);
+  border: 1.5px solid #04121c; border-radius: 999px; padding: 0 6px;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.55); white-space: nowrap;
+}
+.campo .hud-tempo-sangrando.estabilizado {
+  background: linear-gradient(180deg, #2fbf71, #1e9e57);
+}
+.campo .hud-descanso { z-index: 27; }
+.campo .hud-descanso-bloco {
+  margin-top: 10px; padding-top: 8px;
+  border-top: 1px solid rgba(96, 178, 205, 0.3);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.campo .hud-descanso-linha {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; flex-wrap: wrap; font-variant-numeric: tabular-nums;
+}
+.campo .hud-descanso-acoes { display: inline-flex; gap: 5px; flex-wrap: wrap; }
+.campo .hud-descanso-opcoes { display: flex; flex-wrap: wrap; gap: 5px; }
+.campo .hud-descanso-opcoes .hud-botao {
+  flex: 1 1 30%; flex-direction: column; gap: 0; min-height: 48px; padding: 5px 6px;
+}
+.campo .hud-descanso-opcoes .hud-botao small { font-size: 10.5px; font-weight: 550; opacity: 0.9; }
+.campo .hud-descanso-check {
+  display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer;
+}
+.campo .hud-descanso-check input { width: 20px; height: 20px; flex: 0 0 auto; }
+.campo .hud-descanso .hud-botao.pronto,
+.campo .hud-descanso .hud-botao.cancelar { min-height: 52px; font-size: 14.5px; }
+
+/* --- Contra-ataque (reação) + direção dos sprites -------------------------
+   Virar é só transform GPU no quadro do sprite (espelho + inclinação
+   norte/sul), com transição curta: selecionar casa/alvo gira o token sem
+   remontar casa, sem arte nova e sem tocar na câmera. A oferta de
+   contra-ataque é folha inferior baixa no padrão da prévia de ação —
+   nunca janela no meio da tela. */
+.campo .sprite-quadro {
+  transition: transform 0.18s ease, filter 0.18s ease;
+}
+/* Norte = de costas (mais escuro), sul = de frente (mais claro): a
+   direção travada lê de relance e nunca parece o estado zero da folha.
+   O flash de golpeado continua vencendo quando o token é atingido. */
+.campo .token:not(.atingido) .sprite-quadro[data-direcao="norte"] {
+  filter: brightness(0.78) saturate(0.82);
+}
+.campo .token:not(.atingido) .sprite-quadro[data-direcao="sul"] {
+  filter: brightness(1.07) saturate(1.05);
+}
+.campo .mapa-camera.camera-movendo .sprite-quadro { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .campo .sprite-quadro { transition: none; }
+}
+/* Selo de reação no cartão e na linha de turno. */
+.campo .hud-estado.reacao-pronta { background: linear-gradient(180deg, rgba(23, 182, 217, 0.9), rgba(14, 110, 140, 0.9)); color: #eafcff; }
+.campo .hud-estado.reacao-usada { background: linear-gradient(180deg, rgba(90, 90, 110, 0.85), rgba(58, 58, 74, 0.9)); color: #cfd4e2; }
+.campo .hud-tempo-reacao {
+  font-size: 10px; font-weight: 900; line-height: 1.3; color: #ffffff;
+  background: linear-gradient(180deg, #5a5a6e, #3a3a4a);
+  border: 1.5px solid #04121c; border-radius: 999px; padding: 0 6px;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.55); white-space: nowrap;
+}
+/* Oferta de contra-ataque: folha baixa, botões grandes ao alcance do
+   polegar, prévia de chance/dano — o mapa continua visível e arrastável. */
+.campo .hud-contra {
+  width: min(560px, 94vw); max-height: 32dvh; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 6px;
+  background: linear-gradient(160deg, rgba(20, 48, 63, 0.92), rgba(8, 20, 29, 0.95));
+  border: 1px solid var(--hud-border, rgba(96, 178, 205, 0.5));
+  color: var(--hud-text, #e9f4f6);
+  clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  padding: 10px; font-size: 14px;
+}
+.campo .hud-contra .previa-titulo { margin: 0; }
+.campo .hud-contra p { margin: 0; line-height: 1.35; }
+.campo .hud-contra .hud-botao { min-height: 52px; font-size: 15px; }
+
+/* Indicador persistente de salvamento: visível até o servidor confirmar,
+   com botão tocável (a faixa de mensagem comum não captura toque). */
+.campo .hud-mensagem.hud-salvar {
+  pointer-events: auto;
+  display: flex; align-items: center; justify-content: center;
+  gap: 8px; flex-wrap: wrap; border-radius: 12px; padding: 6px 10px;
+}
+.campo .hud-mensagem.hud-salvar.erro {
+  border-color: rgba(224, 85, 69, 0.8);
+  background: rgba(60, 16, 12, 0.92);
+}
+.campo .hud-salvar .hud-botao { min-height: 40px; }

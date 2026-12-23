@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1797958727564,
+      "tag": "0001_initial",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1797958727564,
+      "tag": "0002_mapa_arton_estado_jogador",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797960080720,
+      "tag": "0003_alfinete_de_missao_do_mural",
+      "breakpoints": true
+    }
+  ]
+}

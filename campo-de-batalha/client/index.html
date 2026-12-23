@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#0a1620" />
+    <!-- Empty inline icon: stops the browser fetching /favicon.ico, which
+         lives outside the space's routes and fails auth. -->
+    <link rel="icon" href="data:," />
+    <!-- A fonte Alegreya (só rótulos do mapa e nome da habilidade no
+         cut-in) NÃO bloqueia mais a abertura: main.tsx injeta a folha de
+         estilos depois da primeira pintura, com Georgia de reserva até lá.
+         Os preconnect ficam para a conexão já estar quente quando ela pedir. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <title>Campo de Batalha — Mundo Aberto</title>
+    <!-- Primeira pintura imediata: fundo azul-petróleo + esqueleto leve,
+         sem tela branca enquanto JS/CSS/estado carregam. O React substitui
+         este conteúdo ao montar. -->
+    <style>
+      html, body { background: #0a1620; margin: 0; }
+      .campo-esqueleto {
+        min-height: 100dvh; display: flex; flex-direction: column;
+        align-items: center; justify-content: center; gap: 14px;
+        background: radial-gradient(ellipse 90% 60% at 50% 38%, #14303f 0%, #0a1620 70%);
+        color: #cfe9f2; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      }
+      .campo-esqueleto-grade {
+        width: min(78vw, 340px); aspect-ratio: 3 / 2; border-radius: 10px;
+        border: 1px solid rgba(53, 208, 230, 0.35);
+        background:
+          linear-gradient(rgba(53, 208, 230, 0.13) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(53, 208, 230, 0.13) 1px, transparent 1px),
+          linear-gradient(180deg, rgba(20, 48, 63, 0.55), rgba(8, 20, 29, 0.55));
+        background-size: 11.1% 16.6%, 11.1% 16.6%, 100% 100%;
+        animation: campo-esqueleto-pulso 1.4s ease-in-out infinite;
+      }
+      .campo-esqueleto p { margin: 0; font-size: 14px; font-weight: 350; letter-spacing: 0.02em; }
+      @keyframes campo-esqueleto-pulso { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) { .campo-esqueleto-grade { animation: none; } }
+    </style>
+    <script src="./src/main.tsx" type="module"></script>
+  </head>
+  <body>
+    <div data-generated-space-root="">
+      <div class="campo-esqueleto" role="status" aria-label="Preparando o campo de batalha">
+        <div class="campo-esqueleto-grade" aria-hidden="true"></div>
+        <p>Preparando o campo de batalha…</p>
+      </div>
+    </div>
+  </body>
+</html>

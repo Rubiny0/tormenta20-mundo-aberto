@@ -1,0 +1,8 @@
+{
+  "description": "Painel interativo de fichas de personagem de Tormenta 20 para a campanha em mundo aberto, com status, atributos, história, inventário, árvore de habilidades e histórico de conquistas do personagem principal e de seus aliados.",
+  "entry": "client/dist/index.html",
+  "name": "Painel de Personagens — Mundo Aberto",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "painel-de-personagens-mundo-aberto"
+}

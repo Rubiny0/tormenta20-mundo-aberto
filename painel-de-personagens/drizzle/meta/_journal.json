@@ -1,0 +1,13 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1798040386103,
+      "tag": "0001_painel_personagens",
+      "breakpoints": true
+    }
+  ]
+}

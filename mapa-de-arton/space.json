@@ -1,0 +1,8 @@
+{
+  "description": "Mapa interativo do mundo de Arton para uma campanha solo de Tormenta 20 em mundo aberto, com regiões e cidades selecionáveis, posição do personagem, missões, rotas e tempos de viagem.",
+  "entry": "client/dist/index.html",
+  "name": "Mapa Interativo de Arton",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "mapa-interativo-de-arton"
+}

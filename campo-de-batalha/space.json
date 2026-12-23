@@ -1,0 +1,8 @@
+{
+  "description": "Campo de batalha tático de Tormenta 20 em mundo aberto: grade variada conforme a cena (até 100×100), cenários por local, sprites chibi animados, retratos e cut-ins, trava de controle do personagem principal e mecânicas de aliado caído, ajuda, descanso e contra-ataque. Nasce vazio, sem personagens nem campanha.",
+  "entry": "client/dist/index.html",
+  "name": "Campo de Batalha — Mundo Aberto",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "campo-de-batalha-mundo-aberto"
+}

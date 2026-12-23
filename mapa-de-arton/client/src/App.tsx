@@ -1,0 +1,1669 @@
+import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
+import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
+import type { Actions } from "../../server/src/actions";
+import { api, type ApiResponse } from "./api";
+
+const FIELDS = actionFields<typeof Actions>();
+import { MAP_H, MAP_W, PLACES, TRANSPORTS, distanceKm, type Place } from "./data";
+import { BOARD_MISSIONS, type BoardMission, type Difficulty } from "./missions";
+import { MASTER_PROMPT } from "./prompt";
+import mapaArton from "./assets/mapa-arton.jpg";
+import { ICONS, type IconName } from "./sprites";
+
+// Ícone pixel-art das folhas enviadas pelo jogador (itens/armas/armaduras/UI flat)
+function Icon({ name, size = 20, className = "" }: { name: IconName; size?: number; className?: string }) {
+  return <img src={ICONS[name]} alt="" aria-hidden width={size} height={size}
+    className={`pixel inline-block shrink-0 object-contain ${className}`} style={{ width: size, height: size }} />;
+}
+function Corners() {
+  return (<>
+    <Icon name="cornerTl" size={18} className="pointer-events-none absolute left-1 top-1 opacity-90" />
+    <Icon name="cornerTr" size={18} className="pointer-events-none absolute right-1 top-1 opacity-90" />
+    <Icon name="cornerBl" size={18} className="pointer-events-none absolute bottom-1 left-1 opacity-90" />
+    <Icon name="cornerBr" size={18} className="pointer-events-none absolute bottom-1 right-1 opacity-90" />
+  </>);
+}
+const PLACE_ICON: Record<Place["kind"], IconName> = { reino: "crown", cidade: "house", "região": "clover", perigo: "skull" };
+
+type State = ApiResponse<typeof api, "getState">;
+type Pin = State["pins"][number];
+type Mark = State["marks"][number];
+
+const PIN_KINDS = [
+  { id: "missao", label: "Missão", icon: "swordsCross", color: "#c0392b" },
+  { id: "aliado", label: "Aliado", icon: "heartGreen", color: "#3f7a2e" },
+  { id: "inimigo", label: "Inimigo", icon: "skull", color: "#3b2a1a" },
+  { id: "objetivo", label: "Objetivo", icon: "starGold", color: "#b8860b" },
+  { id: "perigo", label: "Perigo", icon: "crossRed", color: "#c2540a" },
+] as const satisfies readonly { id: string; label: string; icon: IconName; color: string }[];
+
+const REGION_COLORS: Record<string, string> = {
+  "Reinado": "#7fb069",
+  "Império de Tauron": "#e0a458",
+  "Liga Independente": "#4cc3d9",
+  "Além do Reinado": "#c39bd3",
+};
+
+type Mode = "explorar" | "posicao" | "alfinete" | "lugar";
+type Tab = "mapa" | "lugares" | "mural" | "missoes" | "rota" | "prompt";
+
+export function App() {
+  const queryClient = useQueryClient();
+  const state = useQuery({ queryKey: ["state"], queryFn: () => api.getState({}) });
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["state"] });
+
+  const [tab, setTab] = useState<Tab>("mapa");
+  const [mode, setMode] = useState<Mode>("explorar");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [fog, setFog] = useState(false);
+  const [search, setSearch] = useState("");
+  const [notice, setNotice] = useState("");
+  const [pendingPoint, setPendingPoint] = useState<{ x: number; y: number } | null>(null);
+  const [routeFrom, setRouteFrom] = useState<string>("");
+  const [routeTo, setRouteTo] = useState<string>("");
+
+  const data = state.data;
+  const marks = useMemo(() => new Map((data?.marks ?? []).map((m) => [m.placeId, m])), [data]);
+  const selected = PLACES.find((p) => p.id === selectedId) ?? null;
+  const currentPlace = PLACES.find((p) => p.id === data?.currentPlaceId) ?? null;
+
+  const mut = <T,>(fn: (v: T) => Promise<unknown>, okMsg: string) => ({
+    mutationFn: fn,
+    onSuccess: () => { setNotice(okMsg); invalidate(); },
+    onError: (e: Error) => setNotice(`Não deu: ${e.message}`),
+  });
+  const setPosition = useMutation(mut((v: { placeId: string | null; x: number; y: number }) => api.setPosition(v), "Posição atualizada no mapa."));
+  const setCharacter = useMutation(mut((name: string) => api.setCharacter({ name }), "Nome do personagem salvo."));
+  const addPin = useMutation(mut((v: Parameters<typeof api.addPin>[0]) => api.addPin(v), "Alfinete fincado no mapa."));
+  const takeMission = useMutation({
+    mutationFn: (m: BoardMission) => {
+      const place = PLACES.find((p) => p.id === m.placeId);
+      return api.addPin({
+        title: m.title, kind: "missao", placeId: m.placeId,
+        x: place?.x ?? 500, y: place?.y ?? 450, boardMissionId: m.id,
+        note: `Missão secundária do mural (cartaz nº ${m.n}, nível ${m.levelMin}–${m.levelMax}, ${m.difficulty.toLowerCase()}). Objetivo: ${m.objective} Recompensa anunciada: ${m.reward}`,
+      });
+    },
+    onSuccess: (_r, m) => { setNotice(`Cartaz pegado: “${m.title}” virou missão ativa e alfinete no mapa. Boa caçada!`); invalidate(); },
+    onError: (e: Error) => setNotice(`Não deu: ${e.message}`),
+  });
+  const addCustom = useMutation(mut((v: Parameters<typeof api.addCustomPlace>[0]) => api.addCustomPlace(v), "Lugar novo descoberto e marcado."));
+
+  function onMapTap(x: number, y: number) {
+    if (mode === "posicao") {
+      setPosition.mutate({ placeId: null, x, y });
+      setMode("explorar");
+    } else if (mode === "alfinete" || mode === "lugar") {
+      setPendingPoint({ x, y });
+    }
+  }
+
+  const allPoints = useMemo(() => {
+    const pts = PLACES.map((p) => ({ id: p.id, name: p.name, x: p.x, y: p.y }));
+    for (const c of data?.customPlaces ?? []) pts.push({ id: `custom-${c.id}`, name: c.name, x: c.x, y: c.y });
+    return pts;
+  }, [data]);
+
+  return (
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
+      <SafeAreaTopScrim backgroundColor="var(--bg)" />
+      <main className="mx-auto max-w-5xl px-3 pb-24">
+        <header className="hud-panel relative mt-3 px-4 pb-3 pt-3 text-center">
+          <Corners />
+          <p className="font-display flex items-center justify-center gap-2 text-[12px] font-semibold tracking-[0.35em] text-[var(--accent)]">
+            <span className="diamond" aria-hidden /> TORMENTA 20 · MUNDO ABERTO <span className="diamond" aria-hidden />
+          </p>
+          <h1 className="font-display flex items-center justify-center gap-2 text-3xl font-bold uppercase tracking-wide">
+            <Icon name="compassBlue" size={30} /> Arton <Icon name="swordGold" size={30} />
+          </h1>
+          <img src={ICONS.uiSliderBlue} alt="" aria-hidden className="pixel mx-auto mt-1 h-2.5 w-44 object-fill opacity-90" />
+          <p className="mt-1 text-[13px] italic leading-snug text-[var(--dim)]">
+            {data?.characterName
+              ? <>{data.characterName}{currentPlace ? <> está em <strong className="not-italic">{currentPlace.name}</strong></> : data?.posX != null ? " está em algum lugar dos ermos" : " ainda não foi jogado no mundo"}</>
+              : "Crie seu personagem, escolha onde ele desperta — e o mundo é seu."}
+          </p>
+        </header>
+
+        {state.isPending && <p className="py-10 text-center italic">Desenrolando o pergaminho…</p>}
+        {state.error && <p className="py-10 text-center text-[var(--danger)]">O mapa não abriu: {String(state.error)}</p>}
+
+        {data && (
+          <>
+            <div className="mb-2 mt-2 grid grid-cols-6 gap-1" role="tablist" aria-label="Seções do mapa">
+              {([["mapa", "Mapa", "compassBlue"], ["lugares", "Lugares", "crown"], ["mural", "Mural", "scroll"], ["missoes", `Missões (${data.pins.filter((p) => p.status === "ativa").length})`, "swordsCross"], ["rota", "Rota", "compassRose"], ["prompt", "Prompt", "bookPurple"]] as [Tab, string, IconName][]).map(([t, label, icon]) => (
+                <button key={t} role="tab" aria-selected={tab === t} aria-label={t === "prompt" ? "Prompt do Mestre" : t === "mural" ? "Mural de Missões" : label} onClick={() => setTab(t)}
+                  className={`hud-btn flex flex-col items-center gap-0.5 rounded-md px-0 py-1.5 font-display text-[10px] font-semibold uppercase tracking-normal sm:text-[12px] ${tab === t ? "bg-[var(--accent)] text-[var(--on-accent)]" : "bg-[var(--surface)] text-[var(--text)]"}`}
+                  style={tab === t ? { backgroundImage: `url(${ICONS.uiPanelCyan})`, backgroundSize: "cover" } : undefined}>
+                  <Icon name={icon} size={22} />
+                  <span className="whitespace-nowrap">{label}</span>
+                </button>
+              ))}
+            </div>
+
+            {notice && <p role="status" className="hud-band mb-2 flex items-center gap-2 px-4 py-2 text-sm italic"><Icon name="uiCheckBox" size={18} />{notice}</p>}
+
+            {tab === "mapa" && (
+              <>
+                <div className="mb-2 flex flex-wrap items-center gap-1.5" aria-label="Ferramentas do mapa">
+                  {([["explorar", "Explorar", "magnifier"], ["posicao", "Posição", "starGold"], ["alfinete", "Alfinete", "sword"], ["lugar", "Descobrir", "diamondBlue"]] as [Mode, string, IconName][]).map(([m, label, icon]) => (
+                    <button key={m} aria-pressed={mode === m}
+                      aria-label={m === "posicao" ? "Marcar minha posição" : m === "alfinete" ? "Fincar alfinete" : m === "lugar" ? "Descobrir lugar" : label}
+                      onClick={() => { setMode(m); setPendingPoint(null); }}
+                      className={`hud-btn flex items-center gap-1.5 rounded-md px-2.5 py-1 font-display text-[13px] font-semibold uppercase ${mode === m ? "bg-[var(--gold)] text-[#2a1d05]" : "bg-[var(--surface)]"}`}
+                      style={mode === m ? { backgroundImage: `url(${ICONS.uiPanelOrange})`, backgroundSize: "cover" } : undefined}>
+                      <Icon name={icon} size={18} />{label}
+                    </button>
+                  ))}
+                  <label className="ml-auto flex items-center gap-1.5 text-[13px]">
+                    <input type="checkbox" checked={fog} onChange={(e) => setFog(e.target.checked)} className="shrink-0 self-center accent-[#14b8d4]" style={{ width: 18, height: 18, minHeight: 18 }} />
+                    Névoa
+                  </label>
+                </div>
+                {mode !== "explorar" && (
+                  <p className="mb-2 text-sm italic text-[var(--gold)]">
+                    {mode === "posicao" && "Toque no mapa onde seu personagem está agora (ou toque num lugar e use “Estou aqui”)."}
+                    {mode === "alfinete" && "Toque no mapa onde quer fincar o alfinete de missão, aliado, inimigo…"}
+                    {mode === "lugar" && "Toque no mapa onde fica o lugar descoberto: aldeia, ruína, masmorra…"}
+                  </p>
+                )}
+                <div className="mb-2">
+                  <CharacterBar name={data.characterName} onSave={(n) => setCharacter.mutate(n)} busy={setCharacter.isPending} />
+                </div>
+                <MapView
+                  data={data} marks={marks} fog={fog} selectedId={selectedId}
+                  onSelect={(id) => setSelectedId(id)} onTap={onMapTap} mode={mode}
+                />
+                <Legend />
+              </>
+            )}
+
+            {tab === "lugares" && (
+              <section aria-label="Lista de lugares">
+                <div className="relative mb-3">
+                  <Icon name="magnifier" size={20} className="absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input aria-label="Buscar lugar" placeholder="Buscar reino, cidade, região…" value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    className="w-full rounded-md border border-[var(--border)] bg-[var(--surface)] py-2 pl-10 pr-3" />
+                </div>
+                {(["Reinado", "Império de Tauron", "Liga Independente", "Além do Reinado"] as const).map((region) => {
+                  const list = PLACES.filter((p) => p.region === region && p.name.toLowerCase().includes(search.toLowerCase()));
+                  if (!list.length) return null;
+                  return (
+                    <div key={region} className="mb-4">
+                      <h2 className="font-display mb-1 flex items-center gap-2 text-lg font-semibold uppercase" style={{ color: REGION_COLORS[region] }}><span className="diamond" aria-hidden />{region}</h2>
+                      <ul className="hud-panel divide-y divide-[var(--border)]">
+                        {list.map((p) => {
+                          const m = marks.get(p.id);
+                          const hidden = fog && !m;
+                          return (
+                            <li key={p.id}>
+                              <button className="flex w-full items-center gap-2 px-3 py-2.5 text-left"
+                                onClick={() => { setSelectedId(p.id); setTab("mapa"); }}>
+                                <Icon name={PLACE_ICON[p.kind]} size={26} />
+                                <span className="flex-1">
+                                  <span className="font-display font-bold">{hidden ? "Terra desconhecida" : p.name}</span>
+                                  {!hidden && <span className="block text-sm italic text-[var(--dim)]">{p.epithet}{p.capital ? ` · capital ${p.capital}` : ""}</span>}
+                                </span>
+                                {data.currentPlaceId === p.id && <span className="flex items-center gap-1 text-sm font-bold text-[var(--gold)]"><Icon name="starGold" size={18} />você</span>}
+                                {m?.status === "visited" && <span className="text-sm text-[var(--dim)]">visitado</span>}
+                                {m?.status === "known" && <span className="text-sm text-[var(--dim)]">por rumor</span>}
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  );
+                })}
+                {data.customPlaces.length > 0 && (
+                  <div className="mb-4">
+                    <h2 className="font-display mb-1 flex items-center gap-2 text-lg font-semibold uppercase"><span className="diamond diamond-gold" aria-hidden />Descobertos por você</h2>
+                    <ul className="hud-panel divide-y divide-[var(--border)]">
+                      {data.customPlaces.map((c) => (
+                        <li key={c.id} className="flex items-center gap-2 px-3 py-2.5">
+                          <Icon name="diamondBlue" size={24} />
+                          <span className="flex-1"><strong className="font-display">{c.name}</strong>
+                            <span className="block text-sm italic text-[var(--dim)]">{c.kind}{c.description ? ` — ${c.description}` : ""}</span></span>
+                          <button aria-label={`Apagar ${c.name}`} className="px-1"
+                            onClick={() => api.deleteCustomPlace({ id: c.id }).then(invalidate)}><Icon name="uiCrossBox" size={20} /></button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {tab === "mural" && <MissionBoard data={data} busy={takeMission.isPending}
+              onTake={(m) => takeMission.mutate(m)} onChanged={invalidate} onNotice={setNotice}
+              onGoPlace={(id) => { setSelectedId(id); setTab("mapa"); }} />}
+            {tab === "prompt" && <PromptTab onNotice={setNotice} />}
+            {tab === "missoes" && <Missions data={data} onChanged={invalidate} onNotice={setNotice}
+              onGoPlace={(id) => { setSelectedId(id); setTab("mapa"); }} />}
+
+            {tab === "rota" && (
+              <RoutePlanner points={allPoints} from={routeFrom} to={routeTo}
+                setFrom={setRouteFrom} setTo={setRouteTo}
+                currentPlaceId={data.currentPlaceId} pos={data.posX != null && data.posY != null ? { x: data.posX, y: data.posY } : null} />
+            )}
+          </>
+        )}
+      </main>
+
+      {selected && data && (
+        <PlaceSheet place={selected} mark={marks.get(selected.id)} fog={fog}
+          isCurrent={data.currentPlaceId === selected.id}
+          pins={data.pins.filter((p) => p.placeId === selected.id)}
+          boardPins={data.pins.filter((p) => p.boardMissionId)}
+          onTakeBoard={(m) => takeMission.mutate(m)} boardBusy={takeMission.isPending}
+          onOpenBoard={() => { setSelectedId(null); setTab("mural"); }}
+          onClose={() => setSelectedId(null)} onChanged={invalidate} onNotice={setNotice}
+          onImHere={() => { setPosition.mutate({ placeId: selected.id, x: selected.x, y: selected.y }); }}
+          onRoute={() => { setRouteFrom(data.currentPlaceId ?? ""); setRouteTo(selected.id); setTab("rota"); setSelectedId(null); }}
+        />
+      )}
+
+      {pendingPoint && mode === "alfinete" && (
+        <PinForm point={pendingPoint} onCancel={() => setPendingPoint(null)}
+          onSave={(title, kind, note) => { addPin.mutate({ title, kind, placeId: null, x: pendingPoint.x, y: pendingPoint.y, note }); setPendingPoint(null); setMode("explorar"); }} />
+      )}
+      {pendingPoint && mode === "lugar" && (
+        <CustomPlaceForm point={pendingPoint} onCancel={() => setPendingPoint(null)}
+          onSave={(name, kind, description) => { addCustom.mutate({ name, kind, x: pendingPoint.x, y: pendingPoint.y, description }); setPendingPoint(null); setMode("explorar"); }} />
+      )}
+    </div>
+  );
+}
+
+function Legend() {
+  return (
+    <div className="hud-panel mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 px-3 py-2 text-xs text-[var(--dim)]" aria-label="Legenda do mapa">
+      <span className="flex items-center gap-1"><Icon name="crown" size={18} />reino</span>
+      <span className="flex items-center gap-1"><Icon name="house" size={18} />cidade</span>
+      <span className="flex items-center gap-1"><Icon name="clover" size={18} />região</span>
+      <span className="flex items-center gap-1"><Icon name="skull" size={18} />área de Tormenta</span>
+      <span className="flex items-center gap-1"><Icon name="starGold" size={18} />sua posição</span>
+      <span className="flex items-center gap-1"><Icon name="swordsCross" size={18} />missão</span>
+      <span className="flex items-center gap-1"><Icon name="heartGreen" size={18} />aliado</span>
+      <span className="flex items-center gap-1"><Icon name="crossRed" size={18} />perigo</span>
+      <span className="italic">Mapa da página 119 de O Mundo de Arton, o livro da mesa — os círculos são os lugares clicáveis; distâncias pela escala gráfica impressa no mapa.</span>
+    </div>
+  );
+}
+
+function CharacterBar({ name, onSave, busy }: { name: string; onSave: (n: string) => void; busy: boolean }) {
+  const [value, setValue] = useState(name);
+  const [editing, setEditing] = useState(!name);
+  if (!editing) {
+    return (
+      <div className="hud-band flex items-center gap-2 px-4 py-1.5 text-sm">
+        <Icon name="robeBlue" size={22} />
+        <span>Personagem: <strong className="font-display text-base uppercase">{name}</strong></span>
+        <button className="underline" onClick={() => { setValue(name); setEditing(true); }}>trocar</button>
+      </div>
+    );
+  }
+  return (
+    <form className="hud-band flex items-center gap-2 px-4 py-1.5" onSubmit={(e) => { e.preventDefault(); onSave(value.trim()); setEditing(false); }}>
+      <Icon name="robeBlue" size={22} />
+      <label htmlFor="char-name" className="shrink-0 font-display text-sm font-semibold uppercase">Personagem</label>
+      <input id="char-name" value={value} onChange={(e) => setValue(e.target.value)} {...FIELDS.setCharacter.name}
+        placeholder="Quem despertou em Arton?" className="min-w-0 flex-1 rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5" />
+      <button type="submit" disabled={busy} className="hud-btn flex shrink-0 items-center gap-1 rounded-md bg-[var(--accent)] px-3 py-1.5 font-display font-semibold uppercase text-[var(--on-accent)]"><Icon name="uiCheck" size={16} />Salvar</button>
+    </form>
+  );
+}
+
+// ── Mapa SVG com pan/zoom e marcações estilo GPS ───────────────────────────
+// Câmera em pixels de tela: view.x/view.y são a translação em px e view.k é
+// px por unidade do mapa (1000×853, o formato da página 119). Assim o mapa
+// acompanha o dedo 1:1 nos dois eixos, independente do formato da caixa.
+//
+// As marcações (lugares, alfinetes, lugares descobertos e posição) NÃO são
+// desenhadas dentro do grupo escalado do mapa: elas vivem em coordenadas de
+// tela, com tamanho quase constante, como num GPS. De longe, marcações
+// próximas viram um agrupamento com contagem (tocar aproxima o zoom nele) e
+// só os rótulos principais aparecem; de perto, cada marcação volta à sua
+// posição real, as que coincidem se abrem em leque com linha-guia até o
+// ponto verdadeiro e os rótulos surgem sem colidir (o de menor prioridade
+// muda de lado ou some).
+type Cam = { x: number; y: number; k: number };
+type CustomPlace = State["customPlaces"][number];
+
+interface MarkerBase {
+  key: string;
+  x: number; y: number; // posição real, em unidades do mapa
+  sx: number; sy: number; // posição real, em px de tela
+  dx: number; dy: number; // onde o ícone é desenhado (pode abrir em leque)
+  priority: number;
+  label: string;
+  half: number; // metade do tamanho do ícone, em px de tela
+}
+type MarkerItem = MarkerBase & (
+  | { type: "place"; place: Place }
+  | { type: "pin"; pin: Pin }
+  | { type: "custom"; custom: CustomPlace }
+  | { type: "position" }
+);
+interface MarkerGroup {
+  key: string;
+  items: MarkerItem[];
+  cx: number; cy: number; // centro em px de tela
+  mapX: number; mapY: number; // centro em unidades do mapa (alvo do zoom)
+  priority: number;
+}
+interface PlacedLabel {
+  key: string; text: string; x: number; y: number;
+  anchor: "middle" | "start" | "end"; fontSize: number; weight: number;
+}
+
+const clampNum = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const shortLabel = (s: string, max = 28) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+
+function MapView({ data, marks, fog, selectedId, onSelect, onTap, mode }: {
+  data: State; marks: Map<string, Mark>; fog: boolean; selectedId: string | null;
+  onSelect: (id: string) => void; onTap: (x: number, y: number) => void; mode: Mode;
+}) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ w: MAP_W, h: MAP_H });
+  const sizeRef = useRef(size);
+  const [view, setView] = useState<Cam>({ x: 0, y: 0, k: 1 });
+  const viewRef = useRef(view);
+  const atFit = useRef(true);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const gesture = useRef<{ startX: number; startY: number; moved: boolean } | null>(null);
+  const suppressClickUntil = useRef(0);
+  const animationRef = useRef<number | null>(null);
+  const [selectedMarkerKey, setSelectedMarkerKey] = useState<string | null>(null);
+
+  const fitCam = (s: { w: number; h: number }): Cam => {
+    const k = Math.min(s.w / MAP_W, s.h / MAP_H);
+    return { k, x: (s.w - MAP_W * k) / 2, y: (s.h - MAP_H * k) / 2 };
+  };
+
+  function clampCam(cam: Cam): Cam {
+    const { w, h } = sizeRef.current;
+    const kFit = Math.min(w / MAP_W, h / MAP_H);
+    const k = Math.min(kFit * 10, Math.max(kFit * 0.9, cam.k));
+    const clampAxis = (pos: number, mapLen: number, viewLen: number) => {
+      if (mapLen <= viewLen) {
+        const center = (viewLen - mapLen) / 2;
+        return Math.min(center + 70, Math.max(center - 70, pos));
+      }
+      return Math.min(70, Math.max(viewLen - mapLen - 70, pos));
+    };
+    return { k, x: clampAxis(cam.x, MAP_W * k, w), y: clampAxis(cam.y, MAP_H * k, h) };
+  }
+
+  function applyCam(cam: Cam) {
+    const next = clampCam(cam);
+    viewRef.current = next;
+    setView(next);
+  }
+
+  function cancelAnimation() {
+    if (animationRef.current != null) {
+      cancelAnimationFrame(animationRef.current);
+      animationRef.current = null;
+    }
+  }
+
+  // Zoom/recentrar/agrupamento deslizam até o destino; arrastar e pinçar
+  // continuam diretos, 1:1 com o dedo, e cancelam qualquer deslize.
+  function animateTo(target: Cam, fit = false) {
+    cancelAnimation();
+    const dest = clampCam(target);
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      atFit.current = fit;
+      viewRef.current = dest;
+      setView(dest);
+      return;
+    }
+    const start = viewRef.current;
+    let started: number | null = null;
+    const duration = 340;
+    const step = (now: number) => {
+      if (started == null) started = now;
+      const t = clampNum((now - started) / duration, 0, 1);
+      const e = 1 - Math.pow(1 - t, 3);
+      applyCam({
+        x: start.x + (dest.x - start.x) * e,
+        y: start.y + (dest.y - start.y) * e,
+        k: start.k + (dest.k - start.k) * e,
+      });
+      if (t < 1) {
+        animationRef.current = requestAnimationFrame(step);
+      } else {
+        animationRef.current = null;
+        atFit.current = fit;
+      }
+    };
+    animationRef.current = requestAnimationFrame(step);
+  }
+
+  useEffect(() => cancelAnimation, []);
+  useEffect(() => { if (mode !== "explorar") setSelectedMarkerKey(null); }, [mode]);
+
+  // Mede a caixa do mapa; enquanto o jogador não mexeu (ou após recentrar),
+  // a câmera fica ajustada ao continente inteiro.
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      const s = { w: el.clientWidth, h: el.clientHeight };
+      if (!s.w || !s.h) return;
+      sizeRef.current = s;
+      setSize(s);
+      if (atFit.current) {
+        const fit = fitCam(s);
+        viewRef.current = fit;
+        setView(fit);
+      } else {
+        applyCam(viewRef.current);
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function toMap(clientX: number, clientY: number) {
+    const rect = wrapRef.current?.getBoundingClientRect();
+    if (!rect) return { x: 500, y: 350 };
+    const v = viewRef.current;
+    return { x: (clientX - rect.left - v.x) / v.k, y: (clientY - rect.top - v.y) / v.k };
+  }
+
+  // Câmera de zoom mantendo fixo o ponto da tela (sx, sy) em px da caixa.
+  function zoomCamAt(sx: number, sy: number, factor: number): Cam {
+    const v = viewRef.current;
+    const { w, h } = sizeRef.current;
+    const kFit = Math.min(w / MAP_W, h / MAP_H);
+    const k = Math.min(kFit * 10, Math.max(kFit * 0.9, v.k * factor));
+    const mapX = (sx - v.x) / v.k;
+    const mapY = (sy - v.y) / v.k;
+    return { k, x: sx - mapX * k, y: sy - mapY * k };
+  }
+
+  function onPointerDown(e: RPointerEvent) {
+    cancelAnimation();
+    try { (e.target as Element).setPointerCapture?.(e.pointerId); } catch { /* captura é só um reforço */ }
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.current.size === 1) {
+      gesture.current = { startX: e.clientX, startY: e.clientY, moved: false };
+    } else if (gesture.current) {
+      gesture.current.moved = true; // pinça nunca é toque
+    }
+  }
+
+  function onPointerMove(e: RPointerEvent) {
+    const prev = pointers.current.get(e.pointerId);
+    if (!prev || !gesture.current) return;
+    const before = [...pointers.current.values()];
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const after = [...pointers.current.values()];
+    const rect = wrapRef.current?.getBoundingClientRect();
+    if (!rect) return;
+
+    if (after.length === 2 && before.length === 2) {
+      // Pinça: zoom + arrasto pelo ponto médio, sem o mapa fugir do dedo.
+      const mid = (pts: { x: number; y: number }[]) => ({
+        x: (pts[0]!.x + pts[1]!.x) / 2 - rect.left,
+        y: (pts[0]!.y + pts[1]!.y) / 2 - rect.top,
+      });
+      const dist = (pts: { x: number; y: number }[]) =>
+        Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y);
+      const dBefore = dist(before);
+      if (dBefore > 0) {
+        const mBefore = mid(before);
+        const mAfter = mid(after);
+        const v = viewRef.current;
+        const mapX = (mBefore.x - v.x) / v.k;
+        const mapY = (mBefore.y - v.y) / v.k;
+        const { w, h } = sizeRef.current;
+        const kFit = Math.min(w / MAP_W, h / MAP_H);
+        const k = Math.min(kFit * 10, Math.max(kFit * 0.9, v.k * (dist(after) / dBefore)));
+        gesture.current.moved = true;
+        atFit.current = false;
+        applyCam({ k, x: mAfter.x - mapX * k, y: mAfter.y - mapY * k });
+      }
+    } else if (after.length === 1) {
+      const g = gesture.current;
+      if (!g.moved) {
+        if (Math.hypot(e.clientX - g.startX, e.clientY - g.startY) <= 8) return;
+        g.moved = true;
+        atFit.current = false;
+        const v = viewRef.current;
+        applyCam({ ...v, x: v.x + (e.clientX - g.startX), y: v.y + (e.clientY - g.startY) });
+      } else {
+        const v = viewRef.current;
+        applyCam({ ...v, x: v.x + (e.clientX - prev.x), y: v.y + (e.clientY - prev.y) });
+      }
+    }
+  }
+
+  function endPointer(e: RPointerEvent, cancelled: boolean) {
+    const wasMoved = gesture.current?.moved ?? false;
+    pointers.current.delete(e.pointerId);
+    if (pointers.current.size === 1) {
+      // Sobrou um dedo da pinça: ele continua arrastando, sem salto nem toque.
+      const [rest] = [...pointers.current.values()];
+      if (rest) gesture.current = { startX: rest.x, startY: rest.y, moved: true };
+      return;
+    }
+    if (pointers.current.size > 0) return;
+    gesture.current = null;
+    if (wasMoved) {
+      // Arrastar não pode abrir a ficha do lugar onde o dedo soltou.
+      suppressClickUntil.current = Date.now() + 400;
+    } else if (!cancelled && mode !== "explorar") {
+      const p = toMap(e.clientX, e.clientY);
+      if (p.x >= 0 && p.x <= MAP_W && p.y >= 0 && p.y <= MAP_H) onTap(Math.round(p.x), Math.round(p.y));
+    }
+  }
+
+  const zoom = (f: number) => {
+    atFit.current = false;
+    animateTo(zoomCamAt(sizeRef.current.w / 2, sizeRef.current.h / 2, f));
+  };
+  const recenter = () => animateTo(fitCam(sizeRef.current), true);
+
+  // ── Marcações em coordenadas de tela ─────────────────────────────────────
+  const fitK = Math.min(size.w / MAP_W, size.h / MAP_H) || 1;
+  const zoomRatio = view.k / fitK; // 1 = continente inteiro na tela
+  const zoomT = clampNum((zoomRatio - 1) / 2.2, 0, 1);
+  const currentPlace = PLACES.find((p) => p.id === data.currentPlaceId) ?? null;
+
+  const items: MarkerItem[] = [];
+  const pushItem = (item: MarkerItem) => {
+    item.sx = view.x + item.x * view.k;
+    item.sy = view.y + item.y * view.k;
+    item.dx = item.sx;
+    item.dy = item.sy;
+    items.push(item);
+  };
+  for (const p of PLACES) {
+    const m = marks.get(p.id);
+    const hidden = fog && !m;
+    pushItem({
+      key: `place-${p.id}`, type: "place", place: p, x: p.x, y: p.y, sx: 0, sy: 0, dx: 0, dy: 0,
+      priority: selectedId === p.id ? 96 : data.currentPlaceId === p.id ? 94 : p.major ? 62 : m?.status === "visited" ? 56 : m ? 52 : 42,
+      label: hidden ? "Terra desconhecida" : p.name,
+      half: (p.major ? 6.2 : 5) + zoomT * 3.4 + (data.currentPlaceId === p.id ? 1.2 : 0),
+    });
+  }
+  for (const c of data.customPlaces) {
+    pushItem({
+      key: `custom-${c.id}`, type: "custom", custom: c, x: c.x, y: c.y, sx: 0, sy: 0, dx: 0, dy: 0,
+      priority: 80, label: shortLabel(c.name, 22), half: 10 + zoomT * 4.5,
+    });
+  }
+  const PIN_PRIORITY: Record<Pin["kind"], number> = { missao: 88, inimigo: 87, aliado: 86, objetivo: 85, perigo: 84 };
+  for (const p of data.pins.filter((pin) => pin.status === "ativa")) {
+    pushItem({
+      key: `pin-${p.id}`, type: "pin", pin: p, x: p.x, y: p.y, sx: 0, sy: 0, dx: 0, dy: 0,
+      priority: PIN_PRIORITY[p.kind], label: shortLabel(p.title, 20), half: 10.5 + zoomT * 5,
+    });
+  }
+  const posPoint = data.posX != null && data.posY != null
+    ? { x: data.posX, y: data.posY }
+    : currentPlace ? { x: currentPlace.x, y: currentPlace.y } : null;
+  if (posPoint) {
+    pushItem({
+      key: "position", type: "position", x: posPoint.x, y: posPoint.y, sx: 0, sy: 0, dx: 0, dy: 0,
+      priority: 100, label: data.characterName || "Você", half: 10.5 + zoomT * 5,
+    });
+  }
+
+  // Agrupamento: de longe, marcações a poucos px uma da outra viram um só
+  // círculo com contagem. O raio encolhe conforme o zoom aproxima e some no
+  // zoom de perto, onde cada marcação se separa na posição real.
+  const clusterBase = zoomRatio >= 2.8 ? 0 : clampNum(29 - 2.5 * zoomRatio, 17, 26.5);
+  // Alfinetes da campanha agrupam de mais longe; um lugar só entra no
+  // agrupamento da campanha se estiver praticamente no mesmo ponto.
+  const pairThreshold = (a: MarkerItem, b: MarkerItem) => {
+    if (clusterBase === 0) return 0;
+    if (a.type === "place" && b.type === "place") return clusterBase;
+    if (a.type !== "place" && b.type !== "place") return clusterBase + 8;
+    return 15;
+  };
+  const sortedItems = [...items].sort((a, b) => b.priority - a.priority || a.key.localeCompare(b.key));
+  const assigned = new Set<string>();
+  const groups: MarkerGroup[] = [];
+  for (const seed of sortedItems) {
+    if (assigned.has(seed.key)) continue;
+    const members = [seed];
+    assigned.add(seed.key);
+    if (clusterBase > 0) {
+      for (const other of sortedItems) {
+        if (assigned.has(other.key)) continue;
+        if (Math.hypot(other.sx - seed.sx, other.sy - seed.sy) <= pairThreshold(seed, other)) {
+          members.push(other);
+          assigned.add(other.key);
+        }
+      }
+    }
+    // Centro no marcador principal do grupo: agrupamentos vizinhos ficam
+    // sempre a mais de um diâmetro um do outro, sem se sobrepor.
+    groups.push({
+      key: members.map((m) => m.key).sort().join("|"),
+      items: members,
+      cx: seed.sx,
+      cy: seed.sy,
+      mapX: members.reduce((s, m) => s + m.x, 0) / members.length,
+      mapY: members.reduce((s, m) => s + m.y, 0) / members.length,
+      priority: seed.priority,
+    });
+  }
+  const groupHalf = (g: MarkerGroup) =>
+    g.items.length > 1 ? 10.5 + Math.min(3.5, g.items.length * 0.55) : g.items[0]!.half;
+
+  // De perto, marcações da campanha que coincidem (ex.: missão, inimigo,
+  // aliados e Catedral Invertida todos sobre Valkaria) se abrem em leque ao
+  // redor do ponto, com linha-guia até a posição verdadeira. A estrela de
+  // posição nunca sai do lugar: quem se afasta são os alfinetes.
+  if (zoomRatio >= 2.8) {
+    const blend = 0.65 + 0.35 * clampNum((zoomRatio - 2.8) / 0.4, 0, 1);
+    const singletons = groups.flatMap((g) => (g.items.length === 1 ? [g.items[0]!] : []));
+    const campaign = singletons.filter((i) => i.type !== "place");
+    const seen = new Set<string>();
+    for (const start of campaign) {
+      if (seen.has(start.key)) continue;
+      const group: MarkerItem[] = [];
+      const queue = [start];
+      seen.add(start.key);
+      while (queue.length) {
+        const cur = queue.pop()!;
+        group.push(cur);
+        for (const other of campaign) {
+          if (!seen.has(other.key) && Math.hypot(other.sx - cur.sx, other.sy - cur.sy) < 44) {
+            seen.add(other.key);
+            queue.push(other);
+          }
+        }
+      }
+      if (group.length < 2) continue;
+      let minPair = Infinity;
+      for (let i = 0; i < group.length; i++) {
+        for (let j = i + 1; j < group.length; j++) {
+          minPair = Math.min(minPair, Math.hypot(group[i]!.sx - group[j]!.sx, group[i]!.sy - group[j]!.sy));
+        }
+      }
+      if (minPair >= 38) continue; // já estão separadas o bastante
+      const position = group.find((i) => i.type === "position");
+      const center = position
+        ? { x: position.sx, y: position.sy }
+        : { x: group.reduce((s, i) => s + i.sx, 0) / group.length, y: group.reduce((s, i) => s + i.sy, 0) / group.length };
+      const others = group.filter((i) => i !== position)
+        .sort((a, b) => Math.atan2(a.sy - center.y, a.sx - center.x) - Math.atan2(b.sy - center.y, b.sx - center.x) || b.priority - a.priority);
+      const allSame = others.every((i) => Math.hypot(i.sx - center.x, i.sy - center.y) < 2);
+      const first = others[0]!;
+      const startAngle = allSame ? -Math.PI / 2 : Math.atan2(first.sy - center.y, first.sx - center.x);
+      const radius = others.length <= 2 ? 40 : 48 + Math.max(0, others.length - 4) * 5;
+      others.forEach((item, i) => {
+        const angle = startAngle + (i * 2 * Math.PI) / others.length;
+        const tx = center.x + Math.cos(angle) * radius;
+        const ty = center.y + Math.sin(angle) * radius;
+        item.dx = item.sx + (tx - item.sx) * blend;
+        item.dy = item.sy + (ty - item.sy) * blend;
+      });
+    }
+    // Alfinete solitário bem em cima de um lugar: afasta-se um pouco dele.
+    const places = singletons.filter((i) => i.type === "place");
+    for (const item of campaign) {
+      if (item.type === "position" || Math.hypot(item.dx - item.sx, item.dy - item.sy) > 6) continue;
+      const near = places
+        .map((p) => ({ p, d: Math.hypot(p.sx - item.sx, p.sy - item.sy) }))
+        .filter(({ d }) => d < 34)
+        .sort((a, b) => a.d - b.d)[0];
+      if (!near) continue;
+      const hash = [...item.key].reduce((s, ch) => s + ch.charCodeAt(0), 0);
+      const angle = near.d < 2 ? (hash % 8) * (Math.PI / 4) : Math.atan2(item.sy - near.p.sy, item.sx - near.p.sx);
+      const tx = near.p.sx + Math.cos(angle) * 40;
+      const ty = near.p.sy + Math.sin(angle) * 40;
+      item.dx = item.sx + (tx - item.sx) * blend;
+      item.dy = item.sy + (ty - item.sy) * blend;
+    }
+  }
+
+  // Rótulos: só os principais de longe; de perto todos disputam espaço e o
+  // de menor prioridade muda de lado (cima/baixo/direita/esquerda) ou some.
+  const labelCandidates: (PlacedLabel & { priority: number; force: boolean; cx: number; cy: number; half: number })[] = [];
+  for (const g of groups) {
+    if (g.items.length > 1) continue;
+    const item = g.items[0]!;
+    let eligible = false;
+    let fontSize = 12;
+    let weight = 700;
+    let force = false;
+    let priority = item.priority;
+    if (item.type === "position") {
+      eligible = true; force = true; fontSize = 12.5; weight = 900; priority = 110;
+    } else if (item.type === "place") {
+      const m = marks.get(item.place.id);
+      const hidden = fog && !m;
+      force = selectedId === item.place.id || data.currentPlaceId === item.place.id;
+      eligible = !hidden && (force || (item.place.major && zoomRatio >= 1.3) || (!!m && zoomRatio >= 1.75) || zoomRatio >= 2.6);
+      fontSize = item.place.major ? 13 : 12;
+      weight = item.place.major || force ? 900 : 700;
+      priority = force ? 105 : item.place.major ? 70 : m ? 65 : 60;
+    } else if (item.type === "custom") {
+      eligible = selectedMarkerKey === item.key || zoomRatio >= 1.7;
+      fontSize = 12; priority = 90;
+    } else {
+      eligible = selectedMarkerKey === item.key || zoomRatio >= 2.55;
+      fontSize = 11.5; priority = 88;
+    }
+    if (eligible) {
+      labelCandidates.push({
+        key: item.key, text: item.label, x: 0, y: 0, anchor: "middle",
+        fontSize, weight, priority, force, cx: item.dx, cy: item.dy, half: item.half,
+      });
+    }
+  }
+  type Rect = { l: number; t: number; r: number; b: number };
+  const overlaps = (a: Rect, b: Rect) => a.l < b.r + 2 && a.r > b.l - 2 && a.t < b.b + 2 && a.b > b.t - 2;
+  // Rótulos não colidem entre si nem com marcações importantes; um círculo
+  // menor de lugar pode ficar sob o halo do texto, como num GPS.
+  const takenRects: Rect[] = groups
+    .filter((g) => g.items.length > 1 || g.items[0]!.type !== "place" ||
+      (g.items[0]!.type === "place" && (g.items[0]!.place.major || data.currentPlaceId === g.items[0]!.place.id || selectedId === g.items[0]!.place.id)))
+    .map((g) => {
+    const half = groupHalf(g) + 1;
+    const cx = g.items.length > 1 ? g.cx : g.items[0]!.dx;
+    const cy = g.items.length > 1 ? g.cy : g.items[0]!.dy;
+    return { l: cx - half, t: cy - half, r: cx + half, b: cy + half };
+    });
+  const placedLabels: PlacedLabel[] = [];
+  for (const cand of labelCandidates.sort((a, b) => b.priority - a.priority)) {
+    const width = cand.text.length * cand.fontSize * 0.52 + 8;
+    const height = cand.fontSize + 5;
+    const options: (PlacedLabel & { rect: Rect })[] = [
+      { key: cand.key, text: cand.text, anchor: "middle", fontSize: cand.fontSize, weight: cand.weight,
+        x: cand.cx, y: cand.cy - cand.half - 5,
+        rect: { l: cand.cx - width / 2, t: cand.cy - cand.half - 5 - cand.fontSize, r: cand.cx + width / 2, b: cand.cy - cand.half - 5 + 5 } },
+      { key: cand.key, text: cand.text, anchor: "middle", fontSize: cand.fontSize, weight: cand.weight,
+        x: cand.cx, y: cand.cy + cand.half + cand.fontSize + 3,
+        rect: { l: cand.cx - width / 2, t: cand.cy + cand.half + 1, r: cand.cx + width / 2, b: cand.cy + cand.half + 1 + height } },
+      { key: cand.key, text: cand.text, anchor: "start", fontSize: cand.fontSize, weight: cand.weight,
+        x: cand.cx + cand.half + 6, y: cand.cy + cand.fontSize / 3,
+        rect: { l: cand.cx + cand.half + 6, t: cand.cy - height / 2, r: cand.cx + cand.half + 6 + width, b: cand.cy + height / 2 } },
+      { key: cand.key, text: cand.text, anchor: "end", fontSize: cand.fontSize, weight: cand.weight,
+        x: cand.cx - cand.half - 6, y: cand.cy + cand.fontSize / 3,
+        rect: { l: cand.cx - cand.half - 6 - width, t: cand.cy - height / 2, r: cand.cx - cand.half - 6, b: cand.cy + height / 2 } },
+      { key: cand.key, text: cand.text, anchor: "start", fontSize: cand.fontSize, weight: cand.weight,
+        x: cand.cx + cand.half * 0.4, y: cand.cy - cand.half - 5,
+        rect: { l: cand.cx + cand.half * 0.4, t: cand.cy - cand.half - 5 - cand.fontSize, r: cand.cx + cand.half * 0.4 + width, b: cand.cy - cand.half } },
+      { key: cand.key, text: cand.text, anchor: "end", fontSize: cand.fontSize, weight: cand.weight,
+        x: cand.cx - cand.half * 0.4, y: cand.cy - cand.half - 5,
+        rect: { l: cand.cx - cand.half * 0.4 - width, t: cand.cy - cand.half - 5 - cand.fontSize, r: cand.cx - cand.half * 0.4, b: cand.cy - cand.half } },
+      { key: cand.key, text: cand.text, anchor: "start", fontSize: cand.fontSize, weight: cand.weight,
+        x: cand.cx + cand.half * 0.4, y: cand.cy + cand.half + cand.fontSize + 3,
+        rect: { l: cand.cx + cand.half * 0.4, t: cand.cy + cand.half + 1, r: cand.cx + cand.half * 0.4 + width, b: cand.cy + cand.half + 1 + height } },
+      { key: cand.key, text: cand.text, anchor: "end", fontSize: cand.fontSize, weight: cand.weight,
+        x: cand.cx - cand.half * 0.4, y: cand.cy + cand.half + cand.fontSize + 3,
+        rect: { l: cand.cx - cand.half * 0.4 - width, t: cand.cy + cand.half + 1, r: cand.cx - cand.half * 0.4, b: cand.cy + cand.half + 1 + height } },
+    ];
+    const chosen = options.find((o) =>
+      o.rect.l >= 2 && o.rect.r <= size.w - 2 && o.rect.t >= 2 && o.rect.b <= size.h - 2 &&
+      !takenRects.some((r) => overlaps(o.rect, r)));
+    const placed = chosen ?? (cand.force ? options[0] : undefined);
+    if (placed) {
+      placedLabels.push(placed);
+      takenRects.push(placed.rect);
+    }
+  }
+
+  function zoomToGroup(group: MarkerGroup) {
+    const { w, h } = sizeRef.current;
+    const kFit = Math.min(w / MAP_W, h / MAP_H);
+    const currentRatio = viewRef.current.k / kFit;
+    // Agrupamento com alfinetes coincidentes: aproxima até o leque abrir.
+    const campaignItems = group.items.filter((i) => i.type !== "place");
+    const coincident = campaignItems.length > 1 && campaignItems.some((a, i) =>
+      campaignItems.some((b, j) => j > i && Math.hypot(a.x - b.x, a.y - b.y) < 18));
+    const targetRatio = Math.min(6, Math.max(currentRatio * 1.85, coincident ? 3.2 : 2.15));
+    const k = kFit * targetRatio;
+    atFit.current = false;
+    animateTo({ k, x: w / 2 - group.mapX * k, y: h / 2 - group.mapY * k });
+  }
+
+  function handleGroup(group: MarkerGroup) {
+    if (mode !== "explorar" || Date.now() <= suppressClickUntil.current) return;
+    if (group.items.length > 1) {
+      setSelectedMarkerKey(null);
+      zoomToGroup(group);
+      return;
+    }
+    const item = group.items[0]!;
+    if (item.type === "place") {
+      setSelectedMarkerKey(null);
+      onSelect(item.place.id);
+    } else if (item.type === "position" && currentPlace) {
+      setSelectedMarkerKey(null);
+      onSelect(currentPlace.id);
+    } else {
+      setSelectedMarkerKey(item.key);
+    }
+  }
+
+  function groupAriaLabel(group: MarkerGroup): string {
+    if (group.items.length > 1) {
+      return `Agrupamento de ${group.items.length} marcações: ${group.items.map((i) => i.label).join(", ")}. Toque para aproximar.`;
+    }
+    const item = group.items[0]!;
+    if (item.type === "place") {
+      const hidden = fog && !marks.get(item.place.id);
+      return hidden ? "Terra desconhecida" : `${item.place.name}, ${item.place.epithet}`;
+    }
+    if (item.type === "pin") return `${(PIN_KINDS.find((k) => k.id === item.pin.kind) ?? PIN_KINDS[0]).label}: ${item.pin.title}`;
+    if (item.type === "custom") return `${item.custom.name}, ${item.custom.kind}`;
+    return `Posição de ${item.label}${currentPlace ? ` em ${currentPlace.name}` : ""}`;
+  }
+
+  function renderGroup(group: MarkerGroup) {
+    const label = groupAriaLabel(group);
+    const common = {
+      role: "button" as const,
+      tabIndex: 0,
+      "aria-label": label,
+      className: "map-marker",
+      style: { cursor: "pointer" },
+      onClick: () => handleGroup(group),
+      onKeyDown: (e: React.KeyboardEvent) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handleGroup(group); }
+      },
+    };
+    if (group.items.length > 1) {
+      const top = group.items[0]!;
+      const r = groupHalf(group);
+      const hasPosition = group.items.some((i) => i.type === "position");
+      const fill = top.type === "pin"
+        ? (PIN_KINDS.find((k) => k.id === top.pin.kind) ?? PIN_KINDS[0]).color
+        : top.type === "place"
+          ? (top.place.kind === "perigo" ? "#a62b1f" : REGION_COLORS[top.place.region])
+          : "#0b3444";
+      const icon: IconName | null = hasPosition ? "starGold"
+        : top.type === "pin" ? (PIN_KINDS.find((k) => k.id === top.pin.kind) ?? PIN_KINDS[0]).icon
+        : top.type === "custom" ? "diamondBlue"
+        : null;
+      const iconSize = r * 1.05;
+      return (
+        <g key={group.key} transform={`translate(${group.cx} ${group.cy})`} {...common}>
+          <title>{label}</title>
+          <circle r={Math.max(23, r + 5)} fill="transparent" />
+          {hasPosition && <circle className="pos-pulse" r={r + 2} fill="none" stroke="#b8860b" strokeWidth="3" />}
+          <circle r={r} fill={fill} fillOpacity="0.92" stroke="#fdf6e3" strokeWidth="2.4" />
+          {icon
+            ? <image href={ICONS[icon]} x={-iconSize / 2} y={-iconSize / 2} width={iconSize} height={iconSize} style={{ imageRendering: "pixelated" }} />
+            : <text y="4.5" textAnchor="middle" className="font-display" fontSize="13" fontWeight="900" fill="#fdf6e3">{group.items.length}</text>}
+          {icon && (
+            <>
+              <circle cx={r * 0.78} cy={-r * 0.78} r="8.5" fill="#c0392b" stroke="#fdf6e3" strokeWidth="2" />
+              <text x={r * 0.78} y={-r * 0.78 + 3.5} textAnchor="middle" className="font-display" fontSize="10.5" fontWeight="900" fill="#fff">{group.items.length}</text>
+            </>
+          )}
+        </g>
+      );
+    }
+
+    const item = group.items[0]!;
+    const offset = Math.hypot(item.dx - item.sx, item.dy - item.sy);
+    const leader = offset > 6 ? (
+      <>
+        <line x1={item.sx} y1={item.sy} x2={item.dx} y2={item.dy} stroke="#3b2a1a" strokeWidth="1.6" strokeDasharray="3 3" opacity="0.6" />
+        <circle cx={item.sx} cy={item.sy} r="3" fill="#3b2a1a" stroke="#fdf6e3" strokeWidth="1.2" />
+      </>
+    ) : null;
+
+    if (item.type === "place") {
+      const p = item.place;
+      const m = marks.get(p.id);
+      const hidden = fog && !m;
+      const isCurrent = data.currentPlaceId === p.id;
+      const color = p.kind === "perigo" ? "#a62b1f" : REGION_COLORS[p.region];
+      const r = item.half;
+      return (
+        <g key={group.key} transform={`translate(${item.dx} ${item.dy})`} opacity={hidden ? 0.45 : 1} {...common}>
+          <title>{label}</title>
+          <circle r="22" fill="transparent" />
+          {isCurrent && !posPoint && <circle className="pos-pulse" r={r + 2} fill="none" stroke="#b8860b" strokeWidth="3" />}
+          <circle r={r} fill="#fdf6e3" fillOpacity="0.3" stroke={isCurrent ? "#b8860b" : color} strokeWidth="2.6" />
+          <circle r={Math.max(2.8, r * 0.38)} fill={isCurrent ? "#b8860b" : color} stroke="#fdf6e3" strokeWidth="1.4" />
+          {selectedId === p.id && <circle r={r + 5} fill="none" stroke="#a62b1f" strokeWidth="2.4" strokeDasharray="5 4" />}
+          {hidden && (
+            <text y="5" textAnchor="middle" className="font-display" fontSize="14" fontWeight="900" fill="#3b2a1a"
+              style={{ paintOrder: "stroke", stroke: "#fdf6e3", strokeWidth: 4 }}>?</text>
+          )}
+          {m?.status === "visited" && !hidden && (
+            <image href={ICONS.uiCheck} x={r - 4} y={-r - 8} width="15" height="15" style={{ imageRendering: "pixelated" }} />
+          )}
+        </g>
+      );
+    }
+
+    const selected = selectedMarkerKey === item.key;
+    const ring = selected
+      ? <circle r={item.half + 7} fill="none" stroke="#a62b1f" strokeWidth="2.4" strokeDasharray="5 4" />
+      : null;
+    if (item.type === "pin") {
+      const kind = PIN_KINDS.find((k) => k.id === item.pin.kind) ?? PIN_KINDS[0];
+      const iconSize = item.half * 1.55;
+      return (
+        <g key={group.key}>
+          {leader}
+          <g transform={`translate(${item.dx} ${item.dy})`} {...common}>
+            <title>{label}</title>
+            <circle r="22" fill="transparent" />
+            {ring}
+            <rect x={-item.half} y={-item.half} width={item.half * 2} height={item.half * 2} rx="5"
+              fill={kind.color} stroke="#fdf6e3" strokeWidth="2.2" transform="rotate(45)" />
+            <image href={ICONS[kind.icon]} x={-iconSize / 2} y={-iconSize / 2} width={iconSize} height={iconSize} style={{ imageRendering: "pixelated" }} />
+          </g>
+        </g>
+      );
+    }
+    if (item.type === "custom") {
+      return (
+        <g key={group.key}>
+          {leader}
+          <g transform={`translate(${item.dx} ${item.dy})`} {...common}>
+            <title>{label}</title>
+            <circle r="22" fill="transparent" />
+            {ring}
+            <image href={ICONS.diamondBlue} x={-item.half} y={-item.half} width={item.half * 2} height={item.half * 2} style={{ imageRendering: "pixelated" }} />
+          </g>
+        </g>
+      );
+    }
+    return (
+      <g key={group.key} transform={`translate(${item.dx} ${item.dy})`} {...common}>
+        <title>{label}</title>
+        <circle r="22" fill="transparent" />
+        <circle className="pos-pulse" r={item.half + 1} fill="none" stroke="#b8860b" strokeWidth="3" />
+        {ring}
+        <image href={ICONS.starGold} x={-item.half} y={-item.half} width={item.half * 2} height={item.half * 2} style={{ imageRendering: "pixelated" }} />
+      </g>
+    );
+  }
+
+  const selectedItem = items.find((i) => i.key === selectedMarkerKey && i.type !== "place") ?? null;
+  const callout = selectedItem ? (
+    selectedItem.type === "pin"
+      ? { icon: (PIN_KINDS.find((k) => k.id === selectedItem.pin.kind) ?? PIN_KINDS[0]).icon,
+          title: selectedItem.pin.title,
+          subtitle: (PIN_KINDS.find((k) => k.id === selectedItem.pin.kind) ?? PIN_KINDS[0]).label,
+          note: selectedItem.pin.note }
+      : selectedItem.type === "custom"
+        ? { icon: "diamondBlue" as IconName, title: selectedItem.custom.name, subtitle: selectedItem.custom.kind, note: selectedItem.custom.description }
+        : { icon: "starGold" as IconName, title: selectedItem.label, subtitle: currentPlace ? `Em ${currentPlace.name}` : "Posição atual", note: "" }
+  ) : null;
+
+  const visibleGroups = groups
+    .filter((g) => {
+      const cx = g.items.length > 1 ? g.cx : g.items[0]!.dx;
+      const cy = g.items.length > 1 ? g.cy : g.items[0]!.dy;
+      return cx > -80 && cx < size.w + 80 && cy > -80 && cy < size.h + 80;
+    })
+    .sort((a, b) => a.priority - b.priority);
+
+  return (
+    <div ref={wrapRef} className="relative mx-auto aspect-[1000/853] max-h-[72vh] w-full overflow-hidden shadow-[0_14px_34px_rgba(0,0,0,0.5)] ring-2 ring-[rgba(45,212,238,0.55)]" style={{ background: "#e9dfc8", clipPath: "polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px)" }}>
+      <svg viewBox={`0 0 ${size.w} ${size.h}`} className="block h-full w-full cursor-grab touch-none select-none [-webkit-touch-callout:none] active:cursor-grabbing"
+        role="img" aria-label="Mapa de Arton da página 119 de O Mundo de Arton, com reinos e cidades selecionáveis"
+        onPointerDown={onPointerDown} onPointerMove={onPointerMove}
+        onPointerUp={(e) => endPointer(e, false)} onPointerCancel={(e) => endPointer(e, true)}
+        onContextMenu={(e) => e.preventDefault()}
+        onWheel={(e) => {
+          cancelAnimation();
+          const rect = wrapRef.current?.getBoundingClientRect();
+          if (rect) {
+            atFit.current = false;
+            applyCam(zoomCamAt(e.clientX - rect.left, e.clientY - rect.top, Math.exp(-e.deltaY * 0.0015)));
+          }
+        }}>
+        <rect x="0" y="0" width={size.w} height={size.h} fill="#e9dfc8" />
+        <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
+          {/* O mapa da página 119 de O Mundo de Arton, o livro da mesa */}
+          <image href={mapaArton} x="0" y="0" width={MAP_W} height={MAP_H} preserveAspectRatio="none" />
+        </g>
+        {/* Marcações em px de tela: tamanho constante, agrupadas de longe e
+            separadas de perto, como num GPS */}
+        {visibleGroups.map(renderGroup)}
+        {placedLabels.map((l) => (
+          <text key={l.key} x={l.x} y={l.y} textAnchor={l.anchor} className="font-display map-label"
+            fontSize={l.fontSize} fontWeight={l.weight} fill="#3b2a1a" pointerEvents="none"
+            style={{ paintOrder: "stroke", stroke: "#fdf6e3", strokeWidth: 4.5 }}>{l.text}</text>
+        ))}
+      </svg>
+      <div className="absolute right-2 top-2 flex flex-col gap-1">
+        <button aria-label="Aproximar mapa" onClick={() => zoom(1.35)} className="hud-btn h-10 w-10 rounded-md bg-[var(--surface)] text-xl font-bold text-[var(--accent)]">+</button>
+        <button aria-label="Afastar mapa" onClick={() => zoom(0.74)} className="hud-btn h-10 w-10 rounded-md bg-[var(--surface)] text-xl font-bold text-[var(--accent)]">−</button>
+        <button aria-label="Recentrar mapa" onClick={recenter} className="hud-btn flex h-10 w-10 items-center justify-center rounded-md bg-[var(--surface)]"><Icon name="compassRose" size={24} /></button>
+      </div>
+      {callout && (
+        <div className="hud-panel absolute bottom-12 left-2 z-10 max-w-[80%] p-3 pr-11" role="status" aria-label={callout.title}>
+          <p className="font-display flex items-center gap-2 font-bold uppercase leading-tight">
+            <Icon name={callout.icon} size={22} />{callout.title}
+          </p>
+          <p className="text-xs italic text-[var(--dim)]">{callout.subtitle}</p>
+          {callout.note && <p className="mt-1 line-clamp-3 text-sm leading-snug">{callout.note}</p>}
+          <button aria-label="Fechar marcação" onClick={() => setSelectedMarkerKey(null)}
+            className="hud-btn absolute right-1.5 top-1.5 flex h-8 w-8 items-center justify-center rounded-md bg-[var(--surface2)]">
+            <Icon name="uiCrossBox" size={18} />
+          </button>
+        </div>
+      )}
+      <p className="absolute bottom-2 left-2 flex max-w-[76%] items-center gap-1.5 bg-[rgba(4,26,36,0.78)] px-2.5 py-1 text-[11px] italic leading-snug text-white [clip-path:polygon(6px_0,100%_0,calc(100%-6px)_100%,0_100%)]">
+        <Icon name="magnifier" size={16} />
+        Arraste para mover · pinça ou +/− para zoom · toque num agrupamento para aproximar e numa marcação para abrir
+      </p>
+    </div>
+  );
+}
+
+// ── Ficha do lugar ─────────────────────────────────────────────────────────
+function PlaceSheet({ place, mark, fog, isCurrent, pins, boardPins, onTakeBoard, boardBusy, onOpenBoard, onClose, onChanged, onNotice, onImHere, onRoute }: {
+  place: Place; mark?: Mark; fog: boolean; isCurrent: boolean; pins: Pin[];
+  boardPins: Pin[]; onTakeBoard: (m: BoardMission) => void; boardBusy: boolean; onOpenBoard: () => void;
+  onClose: () => void; onChanged: () => void; onNotice: (s: string) => void;
+  onImHere: () => void; onRoute: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [status, setStatus] = useState<"known" | "visited">(mark?.status ?? "known");
+  const [danger, setDanger] = useState(mark?.danger ?? "");
+  const [services, setServices] = useState(mark?.services ?? "");
+  const [rumor, setRumor] = useState(mark?.rumor ?? "");
+  const [note, setNote] = useState(mark?.note ?? "");
+  const hidden = fog && !mark;
+
+  async function save() {
+    try {
+      await api.setMark({ placeId: place.id, status, danger, services, rumor, note });
+      onNotice(`Registro de ${place.name} atualizado.`);
+      setEditing(false); onChanged();
+    } catch (e) { onNotice(`Não deu: ${e instanceof Error ? e.message : String(e)}`); }
+  }
+
+  return (
+    <div className="fixed inset-0 z-20 flex items-end justify-center bg-black/45 sm:items-center" role="dialog" aria-label={`Ficha de ${place.name}`}>
+      <div className="hud-panel relative max-h-[88vh] w-full max-w-xl overflow-y-auto p-5 pb-safe">
+        <Corners />
+        <div className="flex items-start gap-3">
+          <Icon name={hidden ? "gemCyan" : PLACE_ICON[place.kind]} size={44} className="mt-1" />
+          <div className="flex-1">
+            <p className="font-display flex items-center gap-2 text-xs font-semibold uppercase tracking-widest" style={{ color: REGION_COLORS[place.region] }}><span className="diamond" aria-hidden />{place.region} · {place.kind}</p>
+            <h2 className="font-display text-3xl font-bold uppercase">{hidden ? "Terra desconhecida" : place.name}</h2>
+            {!hidden && <p className="italic text-[var(--dim)]">{place.epithet}</p>}
+          </div>
+          <button aria-label="Fechar ficha" onClick={onClose} className="hud-btn flex h-10 w-10 items-center justify-center rounded-md bg-[var(--surface2)]"><Icon name="uiCrossBox" size={22} /></button>
+        </div>
+
+        {hidden ? (
+          <p className="mt-3 italic">Seu personagem ainda não conhece este lugar — nem por rumor. Explore, compre mapas ou ouça relatos para revelá-lo. Desligue a névoa de guerra para ver como mestre.</p>
+        ) : (
+          <>
+            <p className="mt-3 leading-relaxed">{place.description}</p>
+            <dl className="mt-3 grid grid-cols-1 gap-1.5 text-sm sm:grid-cols-2">
+              {place.capital && <div><dt className="font-display font-bold">Capital</dt><dd>{place.capital}</dd></div>}
+              {place.cities && <div><dt className="font-display font-bold">Cidades de destaque</dt><dd>{place.cities}</dd></div>}
+              <div><dt className="font-display font-bold">Terreno</dt><dd>{place.terrain}</dd></div>
+              <div><dt className="font-display font-bold">Clima</dt><dd>{place.climate}</dd></div>
+              {place.ruler && <div><dt className="font-display font-bold">Governo</dt><dd>{place.ruler}</dd></div>}
+              {place.gods && <div><dt className="font-display font-bold">Divindades principais</dt><dd>{place.gods}</dd></div>}
+            </dl>
+            <p className="mt-2 text-xs italic text-[var(--dim)]">Fonte: O Mundo de Arton (livro da mesa).</p>
+
+            {(mark?.danger || mark?.services || mark?.rumor || mark?.note) && !editing && (
+              <div className="mt-3 border border-dashed border-[var(--border)] bg-[rgba(124,92,214,0.16)] p-3 text-sm [clip-path:polygon(8px_0,100%_0,100%_calc(100%-8px),calc(100%-8px)_100%,0_100%,0_8px)]">
+                <p className="font-display flex items-center gap-2 font-semibold uppercase"><Icon name="bookGreen" size={20} />O que seu personagem sabe {mark.status === "visited" ? "(visitado)" : "(por rumor)"}</p>
+                {mark.danger && <p><strong>Perigo típico:</strong> {mark.danger}</p>}
+                {mark.services && <p><strong>Serviços:</strong> {mark.services}</p>}
+                {mark.rumor && <p><strong>Rumores:</strong> {mark.rumor}</p>}
+                {mark.note && <p><strong>Notas:</strong> {mark.note}</p>}
+              </div>
+            )}
+
+            {pins.length > 0 && (
+              <div className="mt-3 text-sm">
+                <p className="font-display flex items-center gap-2 font-semibold uppercase"><Icon name="sword" size={18} />Alfinetes aqui</p>
+                <ul>{pins.map((p) => { const k = PIN_KINDS.find((x) => x.id === p.kind) ?? PIN_KINDS[0]; return (
+                  <li key={p.id} className="flex items-center gap-1.5"><Icon name={k.icon} size={18} />{p.title} <span className="italic text-[var(--dim)]">({p.status})</span></li>); })}</ul>
+              </div>
+            )}
+
+            {(() => {
+              const posters = BOARD_MISSIONS.filter((m) => m.placeId === place.id);
+              if (!posters.length) return null;
+              return (
+                <div className="mt-3 border border-dashed border-[var(--border)] bg-[rgba(20,184,212,0.12)] p-3 [clip-path:polygon(8px_0,100%_0,100%_calc(100%-8px),calc(100%-8px)_100%,0_100%,0_8px)]">
+                  <p className="font-display flex items-center gap-2 font-semibold uppercase"><Icon name="scroll" size={20} />Mural de missões daqui</p>
+                  <ul className="mt-1 space-y-1.5 text-sm">
+                    {posters.map((m) => {
+                      const pin = boardPins.find((p) => p.boardMissionId === m.id && p.status === "ativa");
+                      const done = boardPins.some((p) => p.boardMissionId === m.id && p.status === "concluida");
+                      return (
+                        <li key={m.id} className="flex items-center gap-2">
+                          <span className="flex-1"><strong>{m.title}</strong>
+                            <span className="block text-xs italic text-[var(--dim)]">nível {m.levelMin}–{m.levelMax} · {m.difficulty.toLowerCase()} · {m.sessions}</span></span>
+                          {pin
+                            ? <span className="flex shrink-0 items-center gap-1 text-xs font-bold text-[var(--accent)]"><Icon name="uiCheck" size={15} />pegada</span>
+                            : done
+                              ? <span className="flex shrink-0 items-center gap-1 text-xs font-bold text-[#8fd07a]"><Icon name="uiCheck" size={15} />concluída</span>
+                              : <button disabled={boardBusy} aria-label={`Pegar cartaz: ${m.title}`} onClick={() => onTakeBoard(m)}
+                                  className="hud-btn shrink-0 rounded-md bg-[var(--accent)] px-3 py-1 font-display text-xs font-semibold uppercase text-[var(--on-accent)] disabled:opacity-50">Pegar</button>}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <button onClick={onOpenBoard} className="mt-2 flex items-center gap-1.5 text-sm text-[var(--accent)] underline">Ver o mural inteiro, com filtros <Icon name="uiArrow" size={16} /></button>
+                </div>
+              );
+            })()}
+
+            {editing ? (
+              <form className="mt-4 space-y-2" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+                <label className="block text-sm font-bold">Conhecimento
+                  <select aria-label="Conhecimento do lugar" value={status} onChange={(e) => setStatus(e.target.value as "known" | "visited")}
+                    className="mt-1 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2">
+                    <option value="known">Conhecido por rumor</option>
+                    <option value="visited">Já visitado</option>
+                  </select></label>
+                <label className="block text-sm font-bold">Perigo típico (faixa de ND)
+                  <input aria-label="Perigo típico" value={danger} onChange={(e) => setDanger(e.target.value)} {...FIELDS.setMark.danger}
+                    placeholder="Ex.: ND 1–3 nas estradas; pior nos ermos" className="mt-1 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-normal" /></label>
+                <label className="block text-sm font-bold">Serviços disponíveis
+                  <input aria-label="Serviços disponíveis" value={services} onChange={(e) => setServices(e.target.value)} {...FIELDS.setMark.services}
+                    placeholder="Estalagem, ferreiro, templo, guilda, mercado, porto…" className="mt-1 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-normal" /></label>
+                <label className="block text-sm font-bold">Rumores atuais
+                  <textarea aria-label="Rumores atuais" value={rumor} onChange={(e) => setRumor(e.target.value)} {...FIELDS.setMark.rumor} rows={2}
+                    className="mt-1 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-normal" /></label>
+                <label className="block text-sm font-bold">Notas da campanha
+                  <textarea aria-label="Notas da campanha" value={note} onChange={(e) => setNote(e.target.value)} {...FIELDS.setMark.note} rows={2}
+                    className="mt-1 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-normal" /></label>
+                <div className="flex gap-2">
+                  <button type="submit" className="hud-btn flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 py-2 font-display font-semibold uppercase text-[var(--on-accent)]"><Icon name="uiCheck" size={16} />Salvar registro</button>
+                  <button type="button" onClick={() => setEditing(false)} className="hud-btn flex items-center gap-1.5 rounded-md bg-[var(--surface2)] px-4 py-2 font-display font-semibold uppercase"><Icon name="uiCross" size={15} />Cancelar</button>
+                </div>
+              </form>
+            ) : (
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button onClick={onImHere} disabled={isCurrent}
+                  className="hud-btn flex items-center gap-1.5 rounded-md bg-[var(--gold)] px-4 py-2 font-display font-semibold uppercase text-[#2a1d05] disabled:opacity-50"
+                  style={{ backgroundImage: `url(${ICONS.uiPanelOrange})`, backgroundSize: "cover" }}>
+                  <Icon name="starGold" size={20} />{isCurrent ? "Você está aqui" : "Estou aqui"}
+                </button>
+                <button onClick={onRoute} className="hud-btn flex items-center gap-1.5 rounded-md bg-[var(--surface2)] px-4 py-2 font-display font-semibold uppercase"><Icon name="compassRose" size={20} />Traçar rota até aqui</button>
+                <button onClick={() => setEditing(true)} className="hud-btn flex items-center gap-1.5 rounded-md bg-[var(--surface2)] px-4 py-2 font-display font-semibold uppercase"><Icon name="bookGreen" size={20} />Registrar o que sei</button>
+                {mark && (
+                  <button onClick={() => api.clearMark({ placeId: place.id }).then(() => { onNotice(`${place.name} voltou à névoa.`); onChanged(); onClose(); })}
+                    className="rounded-lg px-3 py-2 text-sm text-[var(--accent)] underline">esquecer lugar</button>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── Formulários de alfinete / lugar ────────────────────────────────────────
+function Sheet({ title, children, onCancel }: { title: string; children: React.ReactNode; onCancel: () => void }) {
+  return (
+    <div className="fixed inset-0 z-20 flex items-end justify-center bg-black/45 sm:items-center" role="dialog" aria-label={title}>
+      <div className="hud-panel relative w-full max-w-md p-5 pb-safe">
+        <Corners />
+        <div className="flex items-center justify-between">
+          <h2 className="font-display flex items-center gap-2 text-xl font-bold uppercase"><span className="diamond" aria-hidden />{title}</h2>
+          <button aria-label="Cancelar" onClick={onCancel} className="hud-btn flex h-10 w-10 items-center justify-center rounded-md bg-[var(--surface2)]"><Icon name="uiCrossBox" size={22} /></button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function PinForm({ point, onCancel, onSave }: {
+  point: { x: number; y: number }; onCancel: () => void;
+  onSave: (title: string, kind: Pin["kind"], note: string) => void;
+}) {
+  const [title, setTitle] = useState("");
+  const [kind, setKind] = useState<Pin["kind"]>("missao");
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  void point;
+  return (
+    <Sheet title="Novo alfinete" onCancel={onCancel}>
+      <form className="mt-3 space-y-2" onSubmit={(e) => {
+        e.preventDefault();
+        if (!title.trim()) { setError("Dê um nome ao alfinete — missão sem nome se perde no mapa."); return; }
+        onSave(title.trim(), kind, note);
+      }}>
+        <label className="block text-sm font-bold">Título
+          <input aria-label="Título do alfinete" value={title} onChange={(e) => setTitle(e.target.value)} {...FIELDS.addPin.title}
+            placeholder="Ex.: Recuperar a espada roubada" className="mt-1 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-normal" /></label>
+        {error && <p className="text-sm text-[var(--accent)]">{error}</p>}
+        <label className="block text-sm font-bold">Tipo
+          <select aria-label="Tipo do alfinete" value={kind} onChange={(e) => setKind(e.target.value as Pin["kind"])}
+            className="mt-1 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-normal">
+            {PIN_KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
+          </select></label>
+        <label className="block text-sm font-bold">Nota (contratante, recompensa, prazo…)
+          <textarea aria-label="Nota do alfinete" value={note} onChange={(e) => setNote(e.target.value)} {...FIELDS.addPin.note} rows={3}
+            className="mt-1 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-normal" /></label>
+        <div className="flex items-center justify-center gap-2 py-1" aria-hidden>{PIN_KINDS.map((k) => <Icon key={k.id} name={k.icon} size={24} className={kind === k.id ? "opacity-100" : "opacity-35"} />)}</div>
+        <button type="submit" className="hud-btn flex w-full items-center justify-center gap-2 rounded-md bg-[var(--accent)] px-4 py-2.5 font-display font-semibold uppercase text-[var(--on-accent)]"><Icon name="sword" size={20} />Fincar no mapa</button>
+      </form>
+    </Sheet>
+  );
+}
+
+function CustomPlaceForm({ point, onCancel, onSave }: {
+  point: { x: number; y: number }; onCancel: () => void;
+  onSave: (name: string, kind: string, description: string) => void;
+}) {
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState("aldeia");
+  const [description, setDescription] = useState("");
+  const [error, setError] = useState("");
+  void point;
+  return (
+    <Sheet title="Lugar descoberto" onCancel={onCancel}>
+      <form className="mt-3 space-y-2" onSubmit={(e) => {
+        e.preventDefault();
+        if (!name.trim()) { setError("Todo lugar descoberto merece um nome."); return; }
+        onSave(name.trim(), kind, description);
+      }}>
+        <label className="block text-sm font-bold">Nome
+          <input aria-label="Nome do lugar" value={name} onChange={(e) => setName(e.target.value)} {...FIELDS.addCustomPlace.name}
+            placeholder="Ex.: Aldeia de Prado Verde" className="mt-1 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-normal" /></label>
+        {error && <p className="text-sm text-[var(--accent)]">{error}</p>}
+        <label className="block text-sm font-bold">Tipo
+          <select aria-label="Tipo do lugar" value={kind} onChange={(e) => setKind(e.target.value)}
+            className="mt-1 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-normal">
+            {["aldeia", "cidade", "ruína", "masmorra", "acampamento", "templo", "área selvagem", "outro"].map((k) =>
+              <option key={k} value={k}>{k}</option>)}
+          </select></label>
+        <label className="block text-sm font-bold">Descrição
+          <textarea aria-label="Descrição do lugar" value={description} onChange={(e) => setDescription(e.target.value)} {...FIELDS.addCustomPlace.description} rows={3}
+            className="mt-1 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-normal" /></label>
+        <button type="submit" className="hud-btn flex w-full items-center justify-center gap-2 rounded-md bg-[var(--accent)] px-4 py-2.5 font-display font-semibold uppercase text-[var(--on-accent)]"><Icon name="diamondBlue" size={20} />Marcar no mapa</button>
+      </form>
+    </Sheet>
+  );
+}
+
+// ── Missões ────────────────────────────────────────────────────────────────
+function Missions({ data, onChanged, onNotice, onGoPlace }: {
+  data: State; onChanged: () => void; onNotice: (s: string) => void; onGoPlace: (id: string) => void;
+}) {
+  if (!data.pins.length) {
+    return (
+      <section className="hud-panel relative p-6 text-center" aria-label="Missões">
+        <Corners />
+        <Icon name="swordsCross" size={44} className="mx-auto" />
+        <p className="font-display mt-1 text-xl font-bold uppercase">Nenhum alfinete no mapa ainda</p>
+        <p className="mt-1 italic text-[var(--dim)]">Quando o mestre oferecer uma missão — ou você arrumar um inimigo, um aliado ou um objetivo — finque um alfinete na aba Mapa, com a ferramenta “Fincar alfinete”. Missões secundárias você pega nos cartazes da aba Mural. Ou comece por um gancho inicial (opcional, nada é obrigatório neste mundo):</p>
+        <ul className="mt-4 space-y-2 text-left">
+          {HOOKS.map((h) => (
+            <li key={h.title} className="flex items-center gap-2 border border-[var(--border)] bg-[rgba(124,92,214,0.14)] p-3 [clip-path:polygon(8px_0,100%_0,100%_calc(100%-8px),calc(100%-8px)_100%,0_100%,0_8px)]">
+              <Icon name="scroll" size={28} />
+              <span className="flex-1 text-sm"><strong className="font-display uppercase">{h.title}</strong><span className="block italic text-[var(--dim)]">{h.text}</span></span>
+              <button className="hud-btn flex shrink-0 items-center gap-1 rounded-md bg-[var(--accent)] px-3 py-1.5 font-display text-sm font-semibold uppercase text-[var(--on-accent)]"
+                aria-label={`Aceitar gancho: ${h.title}`}
+                onClick={() => api.addPin({ title: h.title, kind: "missao", placeId: h.placeId, x: h.x, y: h.y, note: h.text })
+                  .then(() => { onNotice(`Gancho “${h.title}” fincado no mapa. Boa aventura!`); onChanged(); })}>
+                <Icon name="uiPlayBox" size={17} />Aceitar
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+    );
+  }
+  const order = { ativa: 0, concluida: 1, falhou: 2 } as const;
+  const pins = [...data.pins].sort((a, b) => order[a.status] - order[b.status] || a.id - b.id);
+  return (
+    <section aria-label="Missões e alfinetes">
+      <ul className="space-y-2">
+        {pins.map((p) => {
+          const kind = PIN_KINDS.find((k) => k.id === p.kind) ?? PIN_KINDS[0];
+          const place = PLACES.find((pl) => pl.id === p.placeId);
+          return (
+            <li key={p.id} className="hud-panel relative p-3">
+              <div className="flex items-center gap-2">
+                <span aria-hidden className="flex h-10 w-10 rotate-45 items-center justify-center rounded-[6px] border-2 border-[#fdf6e3]/70" style={{ background: kind.color }}>
+                  <span className="-rotate-45"><Icon name={kind.icon} size={24} /></span>
+                </span>
+                <strong className={`font-display flex-1 text-lg uppercase ${p.status !== "ativa" ? "line-through opacity-60" : ""}`}>{p.title}</strong>
+                <span className="flex items-center gap-1 text-xs italic text-[var(--dim)]">{p.boardMissionId && <Icon name="scroll" size={16} />}{p.boardMissionId ? "mural · " : ""}{kind.label} · {p.status}</span>
+              </div>
+              {place && <button className="mt-1 flex items-center gap-1 text-sm text-[var(--accent)] underline" onClick={() => onGoPlace(place.id)}><Icon name="starGold" size={16} />{place.name}</button>}
+              {p.note && <p className="mt-1 text-sm">{p.note}</p>}
+              <div className="mt-2 flex flex-wrap gap-2 text-sm">
+                {(["ativa", "concluida", "falhou"] as const).filter((s) => s !== p.status).map((s) => (
+                  <button key={s} className="hud-btn flex items-center gap-1.5 rounded-md bg-[var(--surface2)] px-3 py-1 font-display font-semibold uppercase"
+                    onClick={() => api.updatePin({ id: p.id, title: p.title, kind: p.kind, status: s, note: p.note })
+                      .then(() => { onNotice(`“${p.title}” marcada como ${s}.`); onChanged(); })}>
+                    <Icon name={s === "concluida" ? "uiCheck" : s === "falhou" ? "uiCross" : "uiPlayBox"} size={15} />Marcar {s}
+                  </button>
+                ))}
+                <button className="flex items-center gap-1 rounded-md px-3 py-1 text-[var(--danger)] underline"
+                  onClick={() => api.deletePin({ id: p.id }).then(() => { onNotice("Alfinete removido."); onChanged(); })}>
+                  <Icon name="uiCrossBox" size={16} />remover
+                </button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+// ── Mural de Missões ───────────────────────────────────────────────────────
+// Cartazes de missões secundárias (documento do jogador, 34 aventuras
+// adaptadas). O cartaz mostra só o que o contratante anunciaria — nível,
+// dificuldade, gancho, objetivo e recompensa. Antagonista oculto e
+// reviravolta são segredo do mestre e não aparecem aqui.
+const DIFFICULTY_COLORS: Record<Difficulty, string> = {
+  "Fácil": "#5a8f3e", "Média": "#d99a16", "Difícil": "#e06a1b", "Mortal": "#c0392b",
+};
+
+// Ícone do cartaz pelo tema anunciado e ícone do item de recompensa,
+// recortados das folhas de itens/armas/armaduras do jogador.
+function missionIcon(m: BoardMission): IconName {
+  const t = `${m.title} ${m.hook} ${m.objective}`.toLowerCase();
+  if (/casamento|noivos|casal/.test(t)) return "hearts";
+  if (/biblioteca|livro/.test(t)) return "bookPurple";
+  if (/espelho/.test(t)) return "orbBlue";
+  if (/coroa|rei|herdeiro|trono|duque|nobre/.test(t)) return "crown";
+  if (/cemitério|mortos|fantasma|ressurreição/.test(t)) return "skull";
+  if (/templo|altar|deuses|divindade|sagrado/.test(t)) return "crossGold";
+  if (/peste|doença|curar|estátuas de ouro/.test(t)) return "crossGreen";
+  if (/navio|maré|naufrag|farol|ilha|mercado flutuante|pirata|mar /.test(t)) return "fork";
+  if (/mina|cripta|caverna|pirâmide|colosso|montanha|passo/.test(t)) return "pickaxe";
+  if (/dragão|titã|gigantes/.test(t)) return "gemRed";
+  if (/fonte|jardim|floresta|trilha|galhos|cogumelos|primavera/.test(t)) return "clover";
+  if (/labirinto|mapa|cidade|véu/.test(t)) return "key";
+  if (/roubo|tesouro|colar/.test(t)) return "chest";
+  if (/torneio|duelo|famílias/.test(t)) return "swordsCross";
+  if (/céu|flutua|objeto luminoso/.test(t)) return "crystal";
+  if (/névoa|pântano|aranha|dinossauros|lobo/.test(t)) return "mushroom";
+  return "sword";
+}
+function rewardIcon(m: BoardMission): IconName {
+  const t = m.reward.toLowerCase();
+  if (/escudo/.test(t)) return "shieldOrange";
+  if (/armadura|cota de malha|couraça|corselete|gibão|meia-armadura/.test(t)) return "armorSilver";
+  if (/martelo/.test(t)) return "hammer";
+  if (/maça/.test(t)) return "mace";
+  if (/picareta/.test(t)) return "pickaxe";
+  if (/cajado|bordão/.test(t)) return "staff";
+  if (/besta/.test(t)) return "bow";
+  if (/tridente/.test(t)) return "fork";
+  if (/cimitarra|florete|espada/.test(t)) return "swordGold";
+  if (/adaga/.test(t)) return "dagger";
+  if (/tacape/.test(t)) return "axe";
+  if (/água benta|fogo alquímico|pó de|bolsa/.test(t)) return "potion";
+  if (/espelho/.test(t)) return "orbBlue";
+  return "coins";
+}
+
+function MissionBoard({ data, busy, onTake, onChanged, onNotice, onGoPlace }: {
+  data: State; busy: boolean; onTake: (m: BoardMission) => void;
+  onChanged: () => void; onNotice: (s: string) => void; onGoPlace: (id: string) => void;
+}) {
+  const [level, setLevel] = useState("todos");
+  const [difficulty, setDifficulty] = useState("todas");
+  const [onlyFree, setOnlyFree] = useState(false);
+  const [search, setSearch] = useState("");
+
+  const pinOf = (m: BoardMission) => data.pins.find((p) => p.boardMissionId === m.id && p.status === "ativa");
+  const doneOf = (m: BoardMission) => data.pins.some((p) => p.boardMissionId === m.id && p.status === "concluida");
+  const takenCount = BOARD_MISSIONS.filter((m) => pinOf(m)).length;
+  const doneCount = BOARD_MISSIONS.filter((m) => doneOf(m) && !pinOf(m)).length;
+
+  const levelOk = (m: BoardMission) => {
+    if (level === "todos") return true;
+    const [lo, hi] = level.split("-").map(Number);
+    return m.levelMin <= (hi ?? 99) && m.levelMax >= (lo ?? 1);
+  };
+  const list = BOARD_MISSIONS
+    .filter((m) => levelOk(m)
+      && (difficulty === "todas" || m.difficulty === difficulty)
+      && (!onlyFree || (!pinOf(m) && !doneOf(m)))
+      && (m.title + m.hook + (m.source ?? "")).toLowerCase().includes(search.toLowerCase()))
+    .sort((a, b) => a.levelMin - b.levelMin || a.levelMax - b.levelMax || a.n - b.n);
+
+  const selectCls = "mt-1 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-normal";
+  return (
+    <section aria-label="Mural de Missões">
+      <div className="hud-panel relative p-4">
+        <Corners />
+        <h2 className="font-display flex items-center gap-2 text-2xl font-bold uppercase"><Icon name="scroll" size={30} />Mural de Missões</h2>
+        <img src={ICONS.uiSliderOrange} alt="" aria-hidden className="pixel mt-1 h-2.5 w-44 object-fill opacity-90" />
+        <p className="mt-1 text-sm leading-relaxed">
+          {BOARD_MISSIONS.length} cartazes de <strong>missões secundárias</strong> pregados nos murais de Arton
+          {takenCount > 0 && <> · <strong>{takenCount} pegada{takenCount > 1 ? "s" : ""}</strong></>}
+          {doneCount > 0 && <> · <strong>{doneCount} concluída{doneCount > 1 ? "s" : ""}</strong></>}.
+          O cartaz conta só o que o contratante anuncia — o resto você descobre jogando.
+          Pegar um cartaz vira missão ativa e alfinete no mapa; dá para devolver ou concluir quando quiser.
+          Nada é obrigatório: cartaz ignorado pode sumir do mural, e pegar acima do seu nível é por sua conta e risco.
+        </p>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <label className="block text-sm font-bold">Nível recomendado
+            <select aria-label="Filtrar por nível" value={level} onChange={(e) => setLevel(e.target.value)} className={selectCls}>
+              <option value="todos">Todos os níveis</option>
+              <option value="1-3">Níveis 1–3</option>
+              <option value="4-6">Níveis 4–6</option>
+              <option value="7-9">Níveis 7–9</option>
+              <option value="10-14">Níveis 10–14</option>
+            </select></label>
+          <label className="block text-sm font-bold">Dificuldade
+            <select aria-label="Filtrar por dificuldade" value={difficulty} onChange={(e) => setDifficulty(e.target.value)} className={selectCls}>
+              <option value="todas">Todas</option>
+              {(Object.keys(DIFFICULTY_COLORS) as Difficulty[]).map((d) => <option key={d} value={d}>{d}</option>)}
+            </select></label>
+        </div>
+        <div className="mt-2 flex items-center gap-3">
+          <div className="relative min-w-0 flex-1">
+            <Icon name="magnifier" size={18} className="absolute left-2 top-1/2 -translate-y-1/2" />
+            <input aria-label="Buscar no mural" placeholder="Buscar cartaz…" value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full rounded-md border border-[var(--border)] bg-[var(--bg)] py-2 pl-9 pr-3" />
+          </div>
+          <label className="flex shrink-0 items-center gap-1.5 text-sm">
+            <input type="checkbox" checked={onlyFree} onChange={(e) => setOnlyFree(e.target.checked)} className="shrink-0 self-center accent-[#14b8d4]" style={{ width: 18, height: 18, minHeight: 18 }} />
+            Só disponíveis
+          </label>
+        </div>
+        <p className="mt-2 text-xs italic text-[var(--dim)]">
+          Recompensas como anunciadas no cartaz (PO/XP do documento de aventuras adaptadas; TO de Só Aventuras vol. 4) — o mestre converte aos valores da mesa ao pagar.
+          O lugar indicado é o mural onde o cartaz aparece; o mestre pode anunciá-lo em qualquer cidade.
+        </p>
+      </div>
+
+      {list.length === 0 && (
+        <p className="hud-panel mt-4 p-6 text-center italic">
+          Nenhum cartaz com esses filtros — o mural está vazio por aqui. Afrouxe o nível ou a dificuldade.
+        </p>
+      )}
+
+      <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+        {list.map((m) => {
+          const pin = pinOf(m);
+          const done = doneOf(m) && !pin;
+          const place = PLACES.find((p) => p.id === m.placeId);
+          return (
+            <li key={m.id} className={`cartaz relative p-3 pt-4 ${done ? "opacity-75 saturate-50" : ""} ${pin ? "outline outline-2 outline-[var(--accent)]" : ""}`}>
+              <span aria-hidden className="absolute left-1/2 top-1 h-3 w-3 -translate-x-1/2 rotate-45 border border-black/40 shadow"
+                style={{ background: DIFFICULTY_COLORS[m.difficulty] }} />
+              <div className="flex flex-wrap items-center gap-1.5 font-display text-[11px] font-semibold uppercase">
+                <span className="flex items-center gap-1 rounded-sm border border-[#b98d4f] bg-[#f7ead0] px-2 py-0.5"><Icon name="starGold" size={14} />Nível {m.levelMin}–{m.levelMax}</span>
+                <span className="rounded-sm px-2 py-0.5 text-[#fdf6e3]" style={{ background: DIFFICULTY_COLORS[m.difficulty] }}>{m.difficulty}</span>
+                <span className="rounded-sm border border-[#b98d4f] bg-[#f7ead0] px-2 py-0.5">{m.sessions}</span>
+                {m.source && <span className="flex items-center gap-1 rounded-sm bg-[#3b2a1a] px-2 py-0.5 text-[#fdf6e3]"><Icon name="bookGreen" size={13} />{m.source}</span>}
+                <span className="cartaz-dim ml-auto italic normal-case">cartaz nº {m.n}</span>
+              </div>
+              <div className="mt-2 flex items-start gap-2.5">
+                <span className="flex h-12 w-12 shrink-0 rotate-45 items-center justify-center rounded-[7px] border-2 border-[#8a6a3b] bg-[#0b3444] shadow">
+                  <span className="-rotate-45"><Icon name={missionIcon(m)} size={30} /></span>
+                </span>
+                <div className="min-w-0">
+                  <h3 className="font-display text-xl font-bold uppercase leading-tight">{m.title}</h3>
+                  {place && (
+                    <button className="mt-0.5 flex items-center gap-1 text-sm font-semibold text-[#8a4b12] underline" onClick={() => onGoPlace(place.id)}
+                      aria-label={`Ver ${place.name} no mapa`}><Icon name="starGold" size={16} />Mural de {place.name}</button>
+                  )}
+                </div>
+              </div>
+              <p className="mt-2 text-sm leading-relaxed italic">“{m.hook}”</p>
+              <p className="mt-2 flex gap-1.5 text-sm"><Icon name="uiArrowBox" size={17} className="mt-0.5" /><span><strong className="font-display uppercase">Objetivo:</strong> {m.objective}</span></p>
+              <p className="mt-1.5 flex gap-1.5 text-sm"><Icon name={rewardIcon(m)} size={20} className="mt-0.5" /><span><strong className="font-display uppercase">Recompensa anunciada:</strong> {m.reward}</span></p>
+
+              {pin ? (
+                <div className="mt-3">
+                  <p className="flex items-center gap-1.5 text-sm font-bold text-[#0b6e86]"><Icon name="swordsCross" size={19} />Missão ativa — alfinete no mapa{place ? `, em ${place.name}` : ""}.</p>
+                  <div className="mt-2 flex flex-wrap gap-2 text-sm">
+                    <button className="hud-btn flex items-center gap-1.5 rounded-md bg-[#3f7a2e] px-3 py-1.5 font-display font-semibold uppercase text-[#fdf6e3]"
+                      aria-label={`Concluir missão: ${m.title}`}
+                      onClick={() => api.updatePin({ id: pin.id, title: pin.title, kind: pin.kind, status: "concluida", note: pin.note })
+                        .then(() => { onNotice(`“${m.title}” concluída! Cobre a recompensa do contratante.`); onChanged(); })}>
+                      <Icon name="uiCheck" size={16} />Concluir
+                    </button>
+                    <button className="hud-btn flex items-center gap-1.5 rounded-md bg-[#f7ead0] px-3 py-1.5 font-display font-semibold uppercase text-[#3b2a1a]"
+                      aria-label={`Devolver cartaz: ${m.title}`}
+                      onClick={() => api.deletePin({ id: pin.id })
+                        .then(() => { onNotice(`Cartaz “${m.title}” devolvido ao mural.`); onChanged(); })}>
+                      <Icon name="scroll" size={17} />Devolver ao mural
+                    </button>
+                  </div>
+                </div>
+              ) : done ? (
+                <div className="mt-3 flex items-center gap-2">
+                  <p className="flex flex-1 items-center gap-1.5 text-sm font-bold text-[#3f7a2e]"><Icon name="uiCheckBox" size={19} />Concluída</p>
+                  <button disabled={busy} className="hud-btn flex items-center gap-1.5 rounded-md bg-[#f7ead0] px-3 py-1.5 font-display text-sm font-semibold uppercase text-[#3b2a1a] disabled:opacity-50"
+                    aria-label={`Pegar de novo o cartaz: ${m.title}`} onClick={() => onTake(m)}>
+                    <Icon name="uiPlayBox" size={16} />Pegar de novo
+                  </button>
+                </div>
+              ) : (
+                <button disabled={busy} onClick={() => onTake(m)}
+                  aria-label={`Pegar cartaz: ${m.title}`}
+                  className="hud-btn mt-3 flex w-full items-center justify-center gap-2 rounded-md bg-[var(--accent)] px-4 py-2.5 font-display font-semibold uppercase text-[var(--on-accent)] disabled:opacity-50"
+                  style={{ backgroundImage: `url(${ICONS.uiPanelCyan})`, backgroundSize: "cover" }}>
+                  <Icon name="sword" size={20} />Pegar este cartaz
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+// ── Rota ───────────────────────────────────────────────────────────────────
+function RoutePlanner({ points, from, to, setFrom, setTo, currentPlaceId, pos }: {
+  points: { id: string; name: string; x: number; y: number }[];
+  from: string; to: string; setFrom: (s: string) => void; setTo: (s: string) => void;
+  currentPlaceId: string | null; pos: { x: number; y: number } | null;
+}) {
+  const fromPoint = from === "__pos" && pos ? { name: "Minha posição", ...pos } : points.find((p) => p.id === from);
+  const toPoint = points.find((p) => p.id === to);
+  const km = fromPoint && toPoint ? distanceKm(fromPoint, toPoint) : null;
+
+  const selectCls = "mt-1 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-normal";
+  const transportIcon: Record<string, IconName> = { pe: "boots", cavalo: "pouch", carroca: "chest", navio: "fork", balao: "orbBlue", magia: "wand" };
+  return (
+    <section className="hud-panel relative p-4" aria-label="Calculador de rota">
+      <Corners />
+      <h2 className="font-display flex items-center gap-2 text-2xl font-bold uppercase"><Icon name="compassRose" size={30} />Rota de viagem</h2>
+      <img src={ICONS.uiSliderBlue} alt="" aria-hidden className="pixel mt-1 h-2.5 w-44 object-fill opacity-90" />
+      <p className="text-sm italic text-[var(--dim)]">Distância em linha reta sobre o mapa da página 119 de O Mundo de Arton, medida pela escala gráfica impressa nele (0–1.000 km). Estradas, rios, montanhas e a Tormenta alongam qualquer caminho: trate como estimativa de mesa, e o mestre decide encontros e desvios dia a dia.</p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <label className="block text-sm font-bold">De onde
+          <select aria-label="Origem da rota" value={from} onChange={(e) => setFrom(e.target.value)} className={selectCls}>
+            <option value="">Escolha a origem…</option>
+            {pos && <option value="__pos">Minha posição atual</option>}
+            {points.map((p) => <option key={p.id} value={p.id}>{p.name}{p.id === currentPlaceId ? " (você está aqui)" : ""}</option>)}
+          </select></label>
+        <label className="block text-sm font-bold">Para onde
+          <select aria-label="Destino da rota" value={to} onChange={(e) => setTo(e.target.value)} className={selectCls}>
+            <option value="">Escolha o destino…</option>
+            {points.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select></label>
+      </div>
+      {km != null && fromPoint && toPoint && (
+        <div className="mt-4">
+          <p className="font-display flex flex-wrap items-center gap-2 text-lg font-semibold uppercase">
+            <Icon name="starGold" size={20} />{fromPoint.name}
+            <Icon name="uiArrow" size={18} />{toPoint.name}
+            <span className="diamond diamond-gold" aria-hidden />~{Math.round(km).toLocaleString("pt-BR")} km
+          </p>
+          <ul className="mt-2 divide-y divide-[var(--border)]">
+            {TRANSPORTS.map((t) => (
+              <li key={t.id} className="flex items-center gap-2.5 py-2 text-sm">
+                <Icon name={transportIcon[t.id] ?? "boots"} size={28} />
+                <span className="font-display w-32 shrink-0 font-semibold uppercase">{t.label}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="font-semibold text-[var(--accent)]">{t.kmDay === 0 ? "instantâneo" : km < t.kmDay ? "menos de 1 dia" : `~${Math.ceil(km / t.kmDay)} dias`}</span>
+                  <span className="block italic text-[var(--dim)]">{t.note}{t.kmDay > 0 ? ` · ~${t.kmDay} km/dia` : ""}</span>
+                  <span className="flat-bar mt-1 block" aria-hidden><div style={{ width: `${t.kmDay === 0 ? 100 : Math.max(6, (t.kmDay / 110) * 100)}%` }} /></span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs italic text-[var(--dim)]">Ritmos são estimativas de mesa (o Livro Básico dá o deslocamento em combate, 9 m padrão, sem tabela de viagem longa). Custo, terreno e riscos do caminho quem define é o mestre, conforme a região atravessada.</p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+const HOOKS = [
+  { title: "Trabalho em Valkaria", text: "Guildas e nobres da capital sempre têm serviço para aventureiros novos — e a estátua de Valkaria vigia quem aceita.", placeId: "valkaria", x: 465, y: 580 },
+  { title: "Caravana para o norte", text: "Mercadores procuram escolta rumo a Yuden e Zakharov. Estrada longa, pagamento certo, salteadores prováveis.", placeId: "yuden", x: 498, y: 492 },
+  { title: "Rumores da Pondsmânia", text: "Viajantes juram que luzes feéricas chamam pelo nome quem passa perto da floresta das fadas.", placeId: "pondsmania", x: 655, y: 352 },
+  { title: "O balão para Vectora", text: "Um baloeiro em Deheon vende passagem para a Cidade nas Nuvens — preço negociável, retorno não garantido.", placeId: "vectora", x: 558, y: 585 },
+  { title: "Fronteira de Tyrondir", text: "Aldeias da fronteira leste pedem ajuda contra incursões vindas das colinas. Pouca lei, muita glória.", placeId: "tyrondir", x: 468, y: 658 },
+];
+
+function PromptTab({ onNotice }: { onNotice: (s: string) => void }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(MASTER_PROMPT);
+      setCopied(true);
+      onNotice("Prompt do Mestre copiado inteiro. Cole onde quiser começar a campanha.");
+    } catch {
+      onNotice("Não consegui copiar automaticamente — selecione o texto abaixo e copie manualmente.");
+    }
+  }
+  return (
+    <section className="hud-panel relative p-4" aria-label="Prompt do Mestre">
+      <Corners />
+      <h2 className="font-display flex items-center gap-2 text-2xl font-bold uppercase"><Icon name="bookPurple" size={30} />Prompt do Mestre — Arton Mundo Aberto</h2>
+      <img src={ICONS.uiSliderOrange} alt="" aria-hidden className="pixel mt-1 h-2.5 w-44 object-fill opacity-90" />
+      <p className="mt-1 text-sm leading-relaxed">
+        É este prompt que comanda a campanha: você só cria o personagem (raça, classe, origem e atributos
+        conforme o Livro Básico) e é jogado livre em Arton, com o mestre dando rumo inicial, missões e rumores
+        a partir dos livros — severidade total com as regras, Livro Básico vencendo conflitos e livros antigos
+        convertidos. O combate tático usa a mesma mecânica do Campo de Batalha do seu outro chat
+        (grade, alcance, obstáculos e visão), e este mapa é a referência viva de posição, missões e rotas.
+      </p>
+      <button onClick={copy} className="hud-btn mt-3 flex w-full items-center justify-center gap-2 rounded-md bg-[var(--accent)] px-4 py-3 font-display text-lg font-semibold uppercase text-[var(--on-accent)]"
+        style={{ backgroundImage: `url(${ICONS.uiPanelCyan})`, backgroundSize: "cover" }}>
+        <Icon name={copied ? "uiCheckBox" : "scroll"} size={22} />{copied ? "Prompt copiado!" : "Copiar o prompt inteiro"}
+      </button>
+      <label className="mt-3 block text-sm font-bold">Texto completo do prompt
+        <textarea aria-label="Texto completo do prompt do mestre" readOnly value={MASTER_PROMPT} rows={18}
+          className="mt-1 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-mono text-xs font-normal" />
+      </label>
+    </section>
+  );
+}

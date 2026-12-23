@@ -1,0 +1,130 @@
+@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;1,600&family=Barlow:ital,wght@0,300;0,400;0,600;1,400&display=swap');
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px; --text-xs--line-height: 16px;
+  --text-sm: 14px; --text-sm--line-height: 20px;
+  --text-base: 16px; --text-base--line-height: 24px;
+  --text-lg: 18px; --text-lg--line-height: 28px;
+  --text-xl: 20px; --text-xl--line-height: 28px;
+  --text-2xl: 24px; --text-2xl--line-height: 32px;
+  --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-body: "Barlow", system-ui, sans-serif;
+}
+
+/* Mesma pele do Painel de Personagens: azul-petróleo escuro degradê,
+   texto claro fino, destaques ciano, faixas roxas/azuis translúcidas e
+   losangos — com painéis/botões/barras no estilo UI flat das folhas
+   enviadas (contorno escuro, faixa inferior sombreada, laranja de acento). */
+:root {
+  color-scheme: dark;
+  --bg: #06222e;
+  --bg2: #04161f;
+  --surface: #0b3444;
+  --surface2: #103f52;
+  --text: #eaf6f8;
+  --dim: #9fc3cc;
+  --border: #1e5a6e;
+  --accent: #14b8d4;
+  --on-accent: #03222c;
+  --gold: #ffb020;
+  --orange: #f59e0b;
+  --danger: #ff6a5e;
+  --purple: #7c5cd6;
+  --sea: #33565e;
+  --land: #c9ab72;
+  --radius: 10px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface2);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+body {
+  font-family: var(--font-body);
+  font-weight: 300;
+  background:
+    radial-gradient(120% 60% at 50% -10%, rgba(20, 184, 212, 0.16), transparent 60%),
+    linear-gradient(180deg, #0a2e3e 0%, var(--bg) 34%, var(--bg2) 100%);
+  background-attachment: fixed;
+}
+.font-display { font-family: var(--font-display); letter-spacing: 0.04em; }
+strong, b { font-weight: 600; }
+
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2.25rem;
+  }
+  input, select, textarea { color-scheme: dark; }
+}
+
+/* Ícones pixel-art das folhas: nítidos, sem borrão de escala */
+.pixel { image-rendering: pixelated; }
+
+/* Painel HUD: degradê azul-petróleo, borda ciano fina, cantos cortados
+   e faixa inferior sombreada como os painéis UI flat */
+.hud-panel {
+  background: linear-gradient(180deg, rgba(28, 84, 104, 0.92), rgba(10, 46, 62, 0.96) 78%, rgba(7, 36, 48, 1));
+  border: 1px solid rgba(45, 212, 238, 0.45);
+  box-shadow: inset 0 -6px 0 rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 10px 24px rgba(0, 0, 0, 0.35);
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+}
+.hud-band {
+  background: linear-gradient(90deg, rgba(124, 92, 214, 0.55), rgba(20, 120, 180, 0.55) 55%, rgba(20, 184, 212, 0.35));
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+}
+/* Botão flat: contorno escuro + sombra inferior, como os botões da folha */
+.hud-btn {
+  border: 2px solid rgba(2, 20, 28, 0.85);
+  box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  transition: filter 0.12s ease, transform 0.12s ease;
+}
+.hud-btn:hover { filter: brightness(1.12); }
+.hud-btn:active { transform: translateY(1px); box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.3); }
+.hud-btn:disabled { filter: saturate(0.4) brightness(0.8); }
+
+.diamond {
+  display: inline-block; width: 9px; height: 9px; flex: none;
+  transform: rotate(45deg);
+  background: linear-gradient(135deg, #67e8f9, #0891b2);
+  border: 1px solid rgba(2, 20, 28, 0.8);
+  box-shadow: 0 0 6px rgba(34, 211, 238, 0.7);
+}
+.diamond-gold { background: linear-gradient(135deg, #fde68a, #f59e0b); box-shadow: 0 0 6px rgba(245, 158, 11, 0.7); }
+
+/* Cartaz do mural: painel creme UI flat (border-image do recorte da folha
+   Animated) com texto escuro legível sobre o pergaminho claro */
+.cartaz {
+  border: 10px solid transparent;
+  border-image: url("./assets/icons/ui-panel-cream.png") 14 fill / 10px / 0 stretch;
+  color: #3b2a1a;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.4));
+}
+.cartaz .cartaz-dim { color: #7a6547; }
+
+/* Barra estilo slider UI flat (trilha clara, preenchimento azul/ciano) */
+.flat-bar {
+  height: 10px; border: 2px solid rgba(2, 20, 28, 0.85); border-radius: 3px;
+  background: linear-gradient(180deg, #fdf6e3, #e8d5ae);
+  overflow: hidden;
+}
+.flat-bar > div {
+  height: 100%;
+  background: linear-gradient(180deg, #38bdf8, #0284c7 70%, #0369a1);
+  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.25);
+}
+
+/* Pulso da posição em px de tela (as marcações não escalam com o mapa) */
+@keyframes pulse-ring {
+  0% { r: 9; opacity: 0.9; }
+  100% { r: 26; opacity: 0; }
+}
+.pos-pulse { animation: pulse-ring 1.8s ease-out infinite; }
+.map-marker { outline: none; }
+.map-marker:focus-visible { filter: drop-shadow(0 0 5px rgba(166, 43, 31, 0.95)); }
+@media (prefers-reduced-motion: reduce) {
+  .pos-pulse { animation: none; }
+  .hud-btn { transition: none; }
+}
