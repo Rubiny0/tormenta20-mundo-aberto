@@ -6,8 +6,10 @@
 // próprios, com os números do livro; o texto integral fica nos PDFs.
 //
 // Compartilhado entre servidor (validação, escalonamento e sincronização
-// do campo `condicoes`) e cliente (catálogo aplicável e cálculo dos
-// modificadores efetivos da ficha).
+// do campo `condicoes`) e cliente (Wiki de Efeitos somente leitura/consulta
+// e cálculo dos modificadores efetivos exibidos no Status). O jogador não
+// ativa efeito pela tela: efeitos acontecem espontaneamente no jogo e só o
+// mestre registra, pelas ações dele.
 
 export type CategoriaEfeito =
   | "condicao" | "buff" | "debuff" | "doenca" | "veneno" | "ambiente";

@@ -1,5 +1,5 @@
 {
-  "description": "Mapa interativo de Arton para a campanha solo de Tormenta 20 Sob os Céus de Vectora, recriado do código-fonte do GitHub do usuário.",
+  "description": "Mapa interativo de Arton para campanha solo de Tormenta 20 em mundo aberto, com party sincronizada do Painel de Personagens e cabecinhas chibi geradas automaticamente.",
   "entry": "client/dist/index.html",
   "name": "Mapa Interativo de Arton",
   "platformVersion": 33,

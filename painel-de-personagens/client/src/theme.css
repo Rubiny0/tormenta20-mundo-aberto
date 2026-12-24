@@ -431,6 +431,40 @@ button.slot-inventario:active { transform: scale(0.97); }
   text-shadow: 0 1px 3px rgba(1, 10, 24, 0.9);
 }
 .inventario-holo .slot-inventario > span[class*="uppercase"] { color: #93c5fd; }
+/* Espaços de equipamento SOBRE a arte vitruviana (pedido do jogador):
+   fundo totalmente transparente para o personagem aparecer atrás do
+   espaço — só a borda fina translúcida, o ícone e o rótulo ficam.
+   Equipado ganha borda mais viva e brilho externo (sem cobrir a arte);
+   mágico mantém o roxo; passar o dedo/mouse ou focar acende um véu
+   leve para mostrar que é tocável. A grade da mochila não muda. */
+.inventario-holo button.slot-inventario.slot-sobre-vitruviano {
+  background: transparent;
+  border-color: rgba(125, 211, 252, 0.45);
+  box-shadow: none;
+}
+.inventario-holo section[aria-label="Equipamentos do personagem"] button.slot-inventario.slot-sobre-vitruviano[aria-label*="Ver detalhe"] {
+  background: transparent;
+  border-color: rgba(125, 211, 252, 0.9);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.3);
+}
+.inventario-holo button.slot-inventario.slot-sobre-vitruviano.slot-magico {
+  background: transparent;
+  border-color: rgba(165, 180, 252, 0.95);
+  box-shadow: 0 0 12px rgba(129, 140, 248, 0.4);
+}
+.inventario-holo button.slot-inventario.slot-sobre-vitruviano:hover,
+.inventario-holo button.slot-inventario.slot-sobre-vitruviano:focus-visible {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: var(--flat-laranja);
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.5);
+}
+/* Rótulo do espaço legível sobre a pele/fundo da arte, sem caixa atrás */
+.inventario-holo button.slot-inventario.slot-sobre-vitruviano > span[class*="uppercase"] {
+  color: #e0f2fe;
+  text-shadow:
+    0 1px 3px rgba(1, 10, 24, 0.95),
+    0 0 6px rgba(1, 10, 24, 0.8);
+}
 /* Abas de bolsa flat: creme de pergaminho, selecionada no azul da folha
    com faixa laranja embaixo, como os botões da UI Flat enviada. */
 .inventario-holo .aba-bolsa {
@@ -515,10 +549,21 @@ button.slot-inventario:active { transform: scale(0.97); }
   filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.65));
 }
 
-/* Mosaico de reserva do vitruviano do inventário: pixelização pequena só
-   sobre a área íntima censurada, quando o gerador não conseguiu criar o
-   personagem 100% nu. Quadradinhos em tons de pele sobre desfoque do que
-   está atrás — lê como censura pixelada, sem cobrir o resto do corpo. */
+/* Arte vitruviana do inventário: bordas fundidas no painel do boneco.
+   O prefixo -webkit- é obrigatório no Safari/WebKit — só com a
+   propriedade padrão a máscara pode não aplicar (ou a arte sumir)
+   no celular do jogador. Sem suporte a máscara, a imagem aparece
+   inteira, nunca em branco. */
+.arte-vitruviana-img {
+  -webkit-mask-image: radial-gradient(ellipse 72% 68% at 50% 50%, black 72%, transparent 99%);
+  mask-image: radial-gradient(ellipse 72% 68% at 50% 50%, black 72%, transparent 99%);
+}
+
+/* Mosaico do vitruviano do inventário: legado das artes antigas do
+   padrão 100% nu com mosaico de reserva (arte nova é seminua, só panos
+   cobrindo as partes, e nunca leva mosaico). Pixelização pequena só
+   sobre a área íntima: quadradinhos em tons de pele sobre desfoque do
+   que está atrás — lê como censura pixelada, sem cobrir o resto. */
 .mosaico-vitruviano {
   background:
     repeating-linear-gradient(0deg, rgba(7, 19, 28, 0.28) 0 1px, transparent 1px 8px),

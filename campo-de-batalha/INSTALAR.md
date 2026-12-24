@@ -48,10 +48,17 @@ Cumpra TODAS as definições do 1-PROMPT-COMPLETO.txt, em especial:
   painel. Biblioteca genérica também em Lodoss.
 - HUD minimalista celular primeiro (comandos embaixo, folhas inferiores
   baixas, nenhuma janela no meio da tela), sem fundo fantasma.
-- Painel Efeitos (menu Agir e rodapé), em combate e fora: 34 condições
+- Wiki de Efeitos somente leitura (rodapé/campo vazio; sem aplicar na
+  mão — efeitos espontâneos pela fonte, vínculos efeito↔fonte), em
+  combate e fora: 34 condições
   oficiais, 31 buffs, 6 debuffs, 9 venenos, 8 doenças e 11 perigos com
   mecânica real (Defesa/ataque/dano/deslocamento/ações/PM/dano por
   rodada, escalonamento, não-acúmulo de penalidades iguais).
+- Ataques em área (esfera/cone/linha/quadrado/cilindro, mira pintada,
+  resistência por alvo, metade se passar, parede interrompe) e criaturas
+  grandes 2×2/enormes 3×3/colossais 6×6 com sprite maior e pegada real.
+- Tela de descanso animada fora de combate conforme local/hora/clima/
+  estado; no chat, GIF curto Lodoss condizente com a cena + trilha de descanso.
 - Regras da casa: contra-ataque 1x/rodada, Queimando, aliado caído/
   sangrando e ajuda, descanso só fora de combate 8h, rendição por
   Diplomacia, Casca Grossa somando CON na Defesa.
@@ -70,13 +77,3 @@ jogador age. Fim do combate arquiva e limpa o campo.
 ## Direitos
 Projeto de fã, sem afiliação com a Jambô Editora; sem PDFs/texto dos
 livros. Confira direitos de tilesets/folhas antes de republicar assets.
-
-## Exportação 2026-12-23 (código atual)
-Esta pasta é cópia do código-fonte rodando em 2026-12-23 (inclui
-`client/src/efeitos.ts`, efeitos/condições/buffs). Dados da campanha,
-banco (`app.db`), builds (`dist/`) e artes pessoais NÃO vão no pacote.
-Os binários genéricos (tileset, pisos, retratos/sprites/cut-ins da
-biblioteca, ícone) também não foram copiados: estão listados com
-tamanhos e SHA256 em `ASSETS-BINARIOS.txt`; ao instalar, gere/obtenha
-artes equivalentes nos mesmos caminhos de `client/src/assets/` antes
-de compilar, seguindo o molde Record of Lodoss War + sprite chibi 4x5.

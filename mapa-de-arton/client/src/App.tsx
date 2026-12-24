@@ -59,8 +59,26 @@ type Tab = "mapa" | "lugares" | "mural" | "missoes" | "rota" | "prompt";
 
 export function App() {
   const queryClient = useQueryClient();
-  const state = useQuery({ queryKey: ["state"], queryFn: () => api.getState({}) });
+  const state = useQuery({
+    queryKey: ["state"], queryFn: () => api.getState({}),
+    // Cabecinha gerando: confere de perto até ela entrar; senão, uma
+    // conferência espaçada pega party nova sincronizada do painel.
+    refetchInterval: (q) => (q.state.data?.party.some((m) => m.headPendente) ? 15000 : 90000),
+  });
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["state"] });
+
+  // Salvou o personagem no Painel, a party do mapa se monta/atualiza e
+  // a cabecinha é gerada sozinha: ao abrir o mapa, dispara a
+  // sincronização com o painel (o servidor segura disparos repetidos).
+  const sincronizouAoAbrir = useRef(false);
+  useEffect(() => {
+    if (sincronizouAoAbrir.current) return;
+    sincronizouAoAbrir.current = true;
+    api.gerarCabecinhasPendentes({ motivo: "mapa aberto — conferir a party do painel e gerar cabecinhas pendentes" })
+      .then((r) => { if (r.disparado) setTimeout(invalidate, 20000); })
+      .catch(() => { /* próxima abertura/conferência tenta de novo */ });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const [tab, setTab] = useState<Tab>("mapa");
   const [mode, setMode] = useState<Mode>("explorar");
@@ -350,7 +368,9 @@ function PartyBar({ data, onSaveName, busy, onChanged, onNotice }: {
         <span className="min-w-[58%] flex-1 text-sm leading-tight">
           <strong className="font-display text-base uppercase">{party.map((m) => m.name).join(", ")}</strong>
           <span className="block text-xs italic opacity-90">
-            {party.length > 1 ? "a party inteira marca sua posição no mapa" : "sua cabecinha marca sua posição no mapa"}
+            {data.party.some((m) => m.headPendente)
+              ? "cabecinha sendo gerada automaticamente a partir do retrato do painel…"
+              : party.length > 1 ? "a party inteira marca sua posição no mapa" : "sua cabecinha marca sua posição no mapa"}
           </span>
         </span>
         <button aria-expanded={open} onClick={() => setOpen(!open)}
@@ -385,7 +405,9 @@ function PartyBar({ data, onSaveName, busy, onChanged, onNotice }: {
                   <strong className="font-display uppercase">{m.name}</strong>
                   {m.isMain && <span className="ml-1 text-xs italic text-[var(--gold)]">principal</span>}
                   <span className="block text-xs italic opacity-90">
-                    {m.headUrl ? "cabecinha com arte própria" : panelHeadFor(m.name) ? "cabecinha adesivo chibi do personagem do painel" : `cabecinha de ${HEAD_STYLES.find((h) => h.id === m.headStyle)?.label ?? m.headStyle}`}
+                    {m.headPendente ? "cabecinha adesivo sendo gerada automaticamente…"
+                      : m.headUrl ? (m.headOrigem === "gerada" ? "cabecinha adesivo chibi gerada do retrato do painel" : "cabecinha com arte própria")
+                      : panelHeadFor(m.name) ? "cabecinha adesivo chibi do personagem do painel" : `cabecinha de ${HEAD_STYLES.find((h) => h.id === m.headStyle)?.label ?? m.headStyle}`}
                   </span>
                 </span>
                 <label className="sr-only" htmlFor={`head-style-${m.id}`}>Estilo da cabecinha de {m.name}</label>
@@ -402,7 +424,7 @@ function PartyBar({ data, onSaveName, busy, onChanged, onNotice }: {
                 </label>
                 {m.headUrl && (
                   <button disabled={acting} className="text-xs underline"
-                    onClick={() => run(() => api.setPartyHead({ id: m.id, dataBase64: null, mimeType: null }), `Arte de ${m.name} removida; voltou o estilo pronto.`)}>
+                    onClick={() => run(() => api.setPartyHead({ id: m.id, dataBase64: null, mimeType: null }), `Arte de ${m.name} removida; uma cabecinha nova já está sendo gerada automaticamente.`)}>
                     tirar arte
                   </button>
                 )}
@@ -422,7 +444,7 @@ function PartyBar({ data, onSaveName, busy, onChanged, onNotice }: {
             if (!newName.trim()) { setNameError("Dê um nome ao companheiro."); return; }
             setNameError("");
             void run(() => api.addPartyMember({ name: newName.trim(), headStyle: asHeadStyle(newStyle) }),
-              `${newName.trim()} entrou na party com sua cabecinha no mapa.`).then(() => setNewName(""));
+              `${newName.trim()} entrou na party; a cabecinha dele já está sendo gerada automaticamente.`).then(() => setNewName(""));
           }}>
             <ChibiHead member={{ id: -1, name: newName || "Novo", headStyle: newStyle, headUrl: null, isMain: false }} size={40} />
             <label className="sr-only" htmlFor="party-new-name">Nome do companheiro</label>
@@ -437,7 +459,13 @@ function PartyBar({ data, onSaveName, busy, onChanged, onNotice }: {
               Adicionar
             </button>
           </form>
-          <p className="text-xs italic opacity-90">Cada personagem do painel ganha sua cabecinha adesivo chibi, fiel ao retrato. Em “Arte” você pode enviar outra arte para qualquer um e ela substitui a atual.</p>
+          <p className="text-xs italic opacity-90">Salvou o personagem no Painel de Personagens, a party se monta/atualiza aqui sozinha e a cabecinha adesivo chibi de cada um é gerada automaticamente, fiel ao retrato — personagem novo, aliado novo e troca de foto também. Em “Arte” você pode enviar outra arte para qualquer um e ela substitui a atual.</p>
+          <button disabled={acting}
+            onClick={() => run(() => api.gerarCabecinhasPendentes({ motivo: "sincronização pedida na barra da party do mapa", forcar: true }),
+              "Sincronizando a party com o painel e gerando as cabecinhas pendentes…")}
+            className="hud-btn rounded-md bg-[var(--surface)] px-3 py-1.5 font-display text-xs font-semibold uppercase">
+            Sincronizar party do painel
+          </button>
         </div>
       )}
     </div>
@@ -452,12 +480,16 @@ function MapHead({ member, r, clipId, main = false }: {
   member: PartyMemberLike; r: number; clipId: string; main?: boolean;
 }) {
   const panel = member.headUrl ? null : panelHeadFor(member.name);
-  if (panel) {
+  // Arte pronta do painel ou cabecinha gerada automaticamente: adesivo
+  // recortado, aparece inteira (arte enviada pelo jogador segue no
+  // recorte circular abaixo).
+  const adesivo = panel ?? (member.headOrigem === "gerada" ? member.headUrl : null);
+  if (adesivo) {
     const w = r * 2.75;
     return (
       <g style={{ filter: "drop-shadow(0 2px 3px rgba(0,0,0,0.5))" }}>
         {main && <circle r={r + 3} fill="rgba(255,176,32,0.35)" stroke="#ffb020" strokeWidth="2" />}
-        <image href={panel} x={-w / 2} y={-w / 2 - r * 0.08} width={w} height={w}
+        <image href={adesivo} x={-w / 2} y={-w / 2 - r * 0.08} width={w} height={w}
           preserveAspectRatio="xMidYMid meet" />
       </g>
     );

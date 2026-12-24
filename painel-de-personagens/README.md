@@ -30,16 +30,34 @@ um rascunho nem uma versão antiga com instruções para aplicar depois.
   apagar a arte atual até a nova entrar. Há também o botão discreto
   "Cancelar e gerar artes de novo" na ficha.
 - **Inventário com arte vitruviana personalizada**: cada personagem imitando
-  O Homem Vitruviano (personagem adulto 100% nu, como no desenho original de
-  Da Vinci, no círculo e quadrado). Se o gerador não conseguir o nu, plano B:
-  corpo nu com mosaico (pixelização) pequeno só sobre a pequena área íntima
-  censurada — roupa/tecido/manequim não contam como arte final.
-- **Efeitos, condições e buffs completos** (dos PDFs do jogador): condições
+  O Homem Vitruviano (personagem **seminu, apenas com panos de tecido
+  cobrindo as partes íntimas** — faixa no quadril e, nas femininas, faixa
+  cobrindo os seios — resto do corpo visível, no círculo e quadrado, fiel ao
+  retrato). Essa imagem é gerada **automaticamente assim que o personagem é
+  salvo/criado** (na tela ou pelo mestre no chat), junto de retrato, sprite e
+  cut-ins, sem precisar pedir no chat; trocar a foto ou pedir outra arte
+  refaz seguindo a foto nova. Slots de equipamento sobre a arte são
+  transparentes.
+- **Efeitos espontâneos + Wiki de Efeitos** (dos PDFs do jogador): condições
   do Livro Básico (pp. 394–395), magias de suporte/debuff, Fúria/Inspiração/
   Marca da Presa, venenos e pratos especiais, clima/terrenos, doenças,
   cobertura/camuflagem/flanco/posição elevada — com modificadores somados na
   ficha, duração (rodadas/cena/descanso…) e PV temporários, funcionando em
-  combate e fora dele.
+  combate e fora dele. O jogador **não ativa, remove nem avança** efeito
+  nenhum pela tela (o servidor recusa chamada vinda da página): efeitos
+  acontecem espontaneamente no jogo, o mestre registra pelas ações dele, e o
+  que estiver ativo aparece no **Status** (chips, duração, modificadores,
+  somente leitura). O catálogo completo — condições, buffs, debuffs,
+  doenças, venenos e ambiente/perigos, com busca e descrições — fica na
+  **Wiki de Efeitos**, somente para consultar. Os efeitos são **linkados às
+  fontes que os aplicam**: cada efeito mostra quais habilidades, armas/itens
+  (fogo alquímico/óleo/flecha de fogo → em chamas, venenos de arma, rede…),
+  magias (buffs/debuffs e condições), armadilhas e situações/ambiente podem
+  aplicá-lo, com gatilho, teste de resistência/CD e duração; e cada
+  habilidade, arma/item e magia na ficha mostra os efeitos que pode aplicar
+  ("pode aplicar"), tocando navega entre eles (filtro "quem aplica" na Wiki).
+  Aplicação continua só espontânea, pelo jogo/o mestre — vínculo é consulta,
+  não botão de ativar.
 - **Árvore de habilidades com trava de escolha pendente**: subir de nível dá
   escolha de poder; cumprir requisitos sozinho não desbloqueia nada.
 - **Quadros amarelos só de novidade**: aparecem quando o personagem ganha
@@ -48,7 +66,7 @@ um rascunho nem uma versão antiga com instruções para aplicar depois.
   do Diário).
 - **Diário da Campanha**: bestiário de criaturas, missões, batalhas e NPCs,
   com artes de conquistas e missões geradas no estilo Record of Lodoss War.
-- **Wiki de Itens** e catálogos de regras/itens embutidos
+- **Wiki de Itens**, **Wiki de Efeitos** e catálogos de regras/itens embutidos
   (`client/src/dados/catalogo-regras.json`, `catalogo-itens.json`), com
   comparação de itens, **lista de desejos** para a build e venda/descarte de
   itens do inventário com registro da movimentação.
@@ -62,7 +80,8 @@ client/src/   App.tsx (tela), diario.tsx, efeitos.tsx, retrato.tsx,
               sprite.tsx, randomizar.ts, novidades.tsx, catálogos e ícones
 server/src/   actions.ts (52 ações do painel), schema.ts (tabelas),
               criacao-regras.ts (regras de criação compartilhadas),
-              efeitos-catalogo.ts (catálogo de efeitos/condições/buffs)
+              efeitos-catalogo.ts (catálogo de efeitos/condições/buffs),
+              efeitos-vinculos.ts (efeito ↔ habilidade/arma/magia/armadilha/situação)
 drizzle/      migrações 0001–0015 (banco novo nasce vazio, sem personagem)
 space.json    metadados do programa no Muse
 ```

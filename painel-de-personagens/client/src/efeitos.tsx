@@ -1,15 +1,13 @@
-// Aba Efeitos: condições, buffs, debuffs, doenças, venenos e ambiente
-// ativos na ficha, com duração, modificadores somados (regra do livro:
-// condições com os mesmos efeitos não acumulam) e o catálogo completo dos
-// PDFs do jogador para aplicar em combate e fora dele.
+// Efeitos na ficha, do jeito que um jogo funciona: o jogador NÃO ativa,
+// remove nem avança efeito nenhum pela tela. Efeitos ativos entram e saem
+// espontaneamente pelo que acontece na história (o mestre registra pelas
+// ações dele) e aparecem no Status com duração e modificadores. O catálogo
+// completo vira Wiki de Efeitos: somente leitura/consulta, sem aplicar.
 
-import { useMemo, useState } from "react";
-import { Clock, Hourglass, Moon, Plus, Search, Sun, Trash2, X } from "lucide-react";
-import { api, type ApiResponse } from "./api";
-import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
-import type { Actions } from "../../server/src/actions";
-
-const FIELDS = actionFields<typeof Actions>();
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Hourglass, Lock, Search } from "lucide-react";
+import type { ApiResponse } from "./api";
+import { api } from "./api";
 import { IconePixel, iconeCondicaoPixel } from "./icones-pixel";
 import { SeloNovo, useNovidadesVistas } from "./novidades";
 import {
@@ -17,11 +15,14 @@ import {
   ROTULO_MODIFICADOR, calcularModificadores, efeitoDoCatalogo,
   type CategoriaEfeito, type DuracaoTipo, type EfeitoCatalogo,
 } from "../../server/src/efeitos-catalogo";
+import {
+  ORDEM_FONTES_EFEITO, ROTULO_FONTE_EFEITO, efeitosDaFonte, vinculosDoEfeito,
+  type TipoFonteEfeito, type VinculoEfeito,
+} from "../../server/src/efeitos-vinculos";
 
 type Painel = ApiResponse<typeof api, "listarPersonagens">;
 type Personagem = Painel["personagens"][number];
 type EfeitoAtivo = Personagem["efeitos"][number];
-type Acao = (fn: () => Promise<unknown>) => void;
 
 const btnPrimario =
   "btn-flat inline-flex items-center justify-center gap-1.5 rounded-lg border-2 border-[#07131c] bg-[#1b8fd6] px-3 py-2 font-semibold text-white shadow-[inset_0_2px_0_rgba(255,255,255,0.35),0_3px_0_rgba(0,0,0,0.55)] transition hover:bg-[#24ade3] active:translate-y-[2px] disabled:opacity-50";
@@ -37,8 +38,15 @@ const COR_CATEGORIA: Record<CategoriaEfeito, string> = {
   ambiente: "#35d0e6",
 };
 
+// Na Wiki, a categoria de exploração se chama pelo que o jogador procura:
+// clima, terrenos e perigos (fome, sufocando, lava, areia movediça…).
+const ROTULO_CATEGORIA_WIKI: Record<CategoriaEfeito, string> = {
+  ...ROTULO_CATEGORIA_EFEITO,
+  ambiente: "Ambiente / perigos",
+};
+
 const ORDEM_CATEGORIAS: CategoriaEfeito[] = [
-  "buff", "condicao", "debuff", "doenca", "veneno", "ambiente",
+  "condicao", "buff", "debuff", "doenca", "veneno", "ambiente",
 ];
 
 function mod(v: number): string {
@@ -68,6 +76,19 @@ function rotuloDuracao(e: EfeitoAtivo): string {
   return ROTULO_DURACAO[e.duracaoTipo];
 }
 
+function duracaoCatalogo(entrada: EfeitoCatalogo): string {
+  const contavel = ["rodadas", "minutos", "horas", "dias"].includes(entrada.duracaoPadrao);
+  if (!contavel) return ROTULO_DURACAO[entrada.duracaoPadrao];
+  const quantidade = entrada.duracaoQuantidade ?? 1;
+  const singular: Partial<Record<DuracaoTipo, string>> = {
+    rodadas: "rodada", minutos: "minuto", horas: "hora", dias: "dia",
+  };
+  const unidade = quantidade === 1
+    ? (singular[entrada.duracaoPadrao] ?? ROTULO_DURACAO[entrada.duracaoPadrao])
+    : ROTULO_DURACAO[entrada.duracaoPadrao];
+  return `${quantidade} ${unidade}`;
+}
+
 function ChipsModificadores({ modificadores }: { modificadores: Record<string, number> }) {
   const entradas = Object.entries(modificadores).filter(([, v]) => v !== 0);
   if (entradas.length === 0) return null;
@@ -87,11 +108,172 @@ function ChipsModificadores({ modificadores }: { modificadores: Record<string, n
   );
 }
 
-function CartaoEfeitoAtivo({ e, acao, destaqueNovo = false }: { e: EfeitoAtivo; acao: Acao; destaqueNovo?: boolean }) {
+function SeloCategoria({ categoria }: { categoria: CategoriaEfeito }) {
+  return (
+    <span className="rounded-md px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[#07131c]"
+      style={{ background: COR_CATEGORIA[categoria] }}>
+      {ROTULO_CATEGORIA_WIKI[categoria]}
+    </span>
+  );
+}
+
+
+const ICONE_FONTE: Record<TipoFonteEfeito, string> = {
+  habilidade: "hud-habilidades",
+  item: "hud-inventario",
+  magia: "hab-magia",
+  armadilha: "cond-estrela",
+  situacao: "hab-natureza",
+};
+
+function detalheVinculo(gatilho: string, resistencia?: string, duracao?: string): string {
+  return [gatilho, resistencia, duracao ? `duração: ${duracao}` : ""]
+    .filter(Boolean).join(" · ");
+}
+
+/**
+ * Efeitos que uma habilidade/arma/item/magia pode aplicar espontaneamente
+ * no jogo (vínculos curados + condições citadas na descrição). Consulta e
+ * navegação apenas: tocar abre o efeito na Wiki de Efeitos — nada aqui
+ * ativa efeito na ficha, quem aplica é o jogo/o mestre quando acontece.
+ */
+export function EfeitosLigados({ fonteTipo, nome, descricao = "", abrirEfeito, detalhado = false }: {
+  fonteTipo: TipoFonteEfeito;
+  nome: string;
+  descricao?: string;
+  abrirEfeito?: (efeitoId: string) => void;
+  detalhado?: boolean;
+}) {
+  const ligados = useMemo(
+    () => efeitosDaFonte(fonteTipo, nome, descricao),
+    [fonteTipo, nome, descricao],
+  );
+  if (ligados.length === 0) return null;
+  if (!detalhado) {
+    return (
+      <span className="mt-1.5 flex flex-wrap items-center gap-1">
+        <span className="text-xs font-semibold text-[var(--dim)]">Pode aplicar:</span>
+        {ligados.map(({ efeito, gatilho, resistencia, duracao }) => (
+          <button key={efeito.id} type="button" disabled={!abrirEfeito}
+            className="inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs font-bold disabled:cursor-default"
+            style={{
+              borderColor: `${COR_CATEGORIA[efeito.categoria]}aa`,
+              color: COR_CATEGORIA[efeito.categoria],
+              background: "rgba(8,20,29,0.55)",
+            }}
+            title={detalheVinculo(gatilho, resistencia, duracao)}
+            aria-label={`Ver efeito ${efeito.nome} na Wiki de Efeitos (pode ser aplicado por ${nome}: ${detalheVinculo(gatilho, resistencia, duracao)})`}
+            onClick={(ev) => { ev.stopPropagation(); abrirEfeito?.(efeito.id); }}>
+            <IconePixel nome={efeito.icone} size={14} /> {efeito.nome}
+          </button>
+        ))}
+      </span>
+    );
+  }
+  return (
+    <div className="mt-3">
+      <h4 className="flex items-center gap-1.5 font-semibold">
+        <IconePixel nome="hab-magia" size={18} /> Efeitos que pode aplicar
+      </h4>
+      <p className="mt-0.5 text-sm text-[var(--dim)]">
+        Acontecem espontaneamente no jogo quando o gatilho rola — toque num
+        efeito para ver na Wiki de Efeitos. Nada se ativa por aqui.
+      </p>
+      <ul className="mt-2 space-y-1.5">
+        {ligados.map(({ efeito, gatilho, resistencia, duracao }) => (
+          <li key={efeito.id}>
+            <button type="button" disabled={!abrirEfeito}
+              className="flex w-full items-start gap-2 rounded-lg border bg-[rgba(8,20,29,0.55)] px-2.5 py-2 text-left disabled:cursor-default"
+              style={{ borderColor: `${COR_CATEGORIA[efeito.categoria]}88` }}
+              aria-label={`Ver efeito ${efeito.nome} na Wiki de Efeitos (pode ser aplicado por ${nome})`}
+              onClick={() => abrirEfeito?.(efeito.id)}>
+              <span className="mt-0.5 shrink-0"><IconePixel nome={efeito.icone} size={22} /></span>
+              <span className="min-w-0 flex-1">
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <strong className="leading-tight">{efeito.nome}</strong>
+                  <SeloCategoria categoria={efeito.categoria} />
+                </span>
+                <span className="mt-0.5 block text-sm leading-snug text-[var(--dim)]">
+                  {detalheVinculo(gatilho, resistencia, duracao)}
+                </span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * Fontes ligadas a um efeito: quais habilidades, armas/itens, magias,
+ * armadilhas e situações podem aplicá-lo, com gatilho, resistência/CD e
+ * duração. Tocar numa fonte navega até ela (habilidade/magia na aba
+ * Habilidades, item na Wiki de Itens; armadilha/situação filtra a Wiki
+ * pelos efeitos daquela fonte).
+ */
+function FontesDoEfeito({ efeitoId, onAbrirFonte, onFiltrarFonte }: {
+  efeitoId: string;
+  onAbrirFonte?: (tipo: TipoFonteEfeito, nome: string) => void;
+  onFiltrarFonte?: (nome: string) => void;
+}) {
+  const vinculos = vinculosDoEfeito(efeitoId);
+  if (vinculos.length === 0) return null;
+  const clicar = (vinculo: VinculoEfeito) => {
+    if (onAbrirFonte && vinculo.fonteTipo !== "armadilha" && vinculo.fonteTipo !== "situacao") {
+      onAbrirFonte(vinculo.fonteTipo, vinculo.fonteNome);
+    } else {
+      onFiltrarFonte?.(vinculo.fonteNome);
+    }
+  };
+  return (
+    <div className="mt-2">
+      <p className="text-xs font-bold uppercase tracking-wide text-[var(--dim)]">
+        Quem pode aplicar / de onde vem
+      </p>
+      {ORDEM_FONTES_EFEITO.map((tipo) => {
+        const doTipo = vinculos.filter((vinculo) => vinculo.fonteTipo === tipo);
+        if (doTipo.length === 0) return null;
+        return (
+          <div key={tipo} className="mt-1.5">
+            <p className="flex items-center gap-1 text-xs font-semibold text-[var(--dim)]">
+              <IconePixel nome={ICONE_FONTE[tipo]} size={14} /> {ROTULO_FONTE_EFEITO[tipo]}
+            </p>
+            <ul className="mt-1 space-y-1">
+              {doTipo.map((vinculo) => (
+                <li key={`${vinculo.fonteTipo}-${vinculo.fonteNome}-${vinculo.gatilho}`}>
+                  <button type="button"
+                    className="w-full rounded-md border border-[var(--border)] bg-[rgba(8,20,29,0.45)] px-2 py-1.5 text-left"
+                    aria-label={vinculo.fonteTipo === "item"
+                      ? `Ver ${vinculo.fonteNome} na Wiki de Itens`
+                      : vinculo.fonteTipo === "habilidade" || vinculo.fonteTipo === "magia"
+                        ? `Ver ${vinculo.fonteNome} nas Habilidades`
+                        : `Ver os efeitos de ${vinculo.fonteNome} na Wiki de Efeitos`}
+                    onClick={() => clicar(vinculo)}>
+                    <span className="font-semibold leading-tight">{vinculo.fonteNome}</span>
+                    <span className="block text-[13px] leading-snug text-[var(--dim)]">
+                      {detalheVinculo(vinculo.gatilho, vinculo.resistencia, vinculo.duracao)}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Cartão somente leitura de um efeito que já está ativo na ficha. */
+function CartaoEfeitoAtivo({ e, destaqueNovo = false, abrirEfeito }: {
+  e: EfeitoAtivo;
+  destaqueNovo?: boolean;
+  abrirEfeito?: (efeitoId: string) => void;
+}) {
   const entrada = efeitoDoCatalogo(e.catalogoId);
   const descricao = e.descricao || entrada?.descricao || "";
   const fonte = e.fonte || entrada?.fonte || "";
-  const contavel = e.duracaoRestante !== null;
   return (
     <li className={`rounded-xl border-2 bg-[rgba(8,20,29,0.72)] p-3 ${destaqueNovo ? "quadro-novo" : ""}`}
       style={{ borderColor: `${COR_CATEGORIA[e.categoria]}88` }}>
@@ -103,10 +285,7 @@ function CartaoEfeitoAtivo({ e, acao, destaqueNovo = false }: { e: EfeitoAtivo; 
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <strong className="font-grimorio text-lg leading-tight">{e.nome}</strong>
             {destaqueNovo && <SeloNovo />}
-            <span className="rounded-md px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[#07131c]"
-              style={{ background: COR_CATEGORIA[e.categoria] }}>
-              {ROTULO_CATEGORIA_EFEITO[e.categoria]}
-            </span>
+            <SeloCategoria categoria={e.categoria} />
             <span className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] px-1.5 py-0.5 text-xs font-semibold text-[var(--dim)]">
               <Hourglass size={12} aria-hidden /> {rotuloDuracao(e)}
             </span>
@@ -128,261 +307,42 @@ function CartaoEfeitoAtivo({ e, acao, destaqueNovo = false }: { e: EfeitoAtivo; 
             </p>
           )}
           {e.notas && <p className="mt-1 text-sm italic text-[var(--dim)]">{e.notas}</p>}
+          {entrada && vinculosDoEfeito(entrada.id).length > 0 && (
+            <p className="mt-1.5 flex flex-wrap items-center gap-1 text-xs text-[var(--dim)]">
+              <span className="font-semibold">Pode vir de:</span>
+              {[...new Set(vinculosDoEfeito(entrada.id).map((vinculo) => vinculo.fonteNome))]
+                .slice(0, 6).map((fonteNome) => (
+                  <span key={fonteNome}
+                    className="rounded-md border border-[var(--border)] px-1.5 py-0.5 font-medium">
+                    {fonteNome}
+                  </span>
+                ))}
+              {abrirEfeito && (
+                <button type="button"
+                  className="rounded-md border border-[#35d0e6]/70 px-1.5 py-0.5 font-bold text-[#7fe3f2]"
+                  aria-label={`Ver ${e.nome} e suas fontes na Wiki de Efeitos`}
+                  onClick={() => abrirEfeito(entrada.id)}>
+                  Ver na Wiki
+                </button>
+              )}
+            </p>
+          )}
         </div>
-      </div>
-      <div className="mt-2.5 flex flex-wrap gap-1.5">
-        {contavel && (
-          <button type="button" className={btnSecundario}
-            aria-label={`Descontar 1 da duração de ${e.nome}`}
-            onClick={() => acao(async () => {
-              const restante = (e.duracaoRestante ?? 1) - 1;
-              if (restante <= 0) await api.removerEfeito({ id: e.id });
-              else await api.atualizarEfeito({ id: e.id, duracaoRestante: restante });
-            })}>
-            <Clock size={15} aria-hidden /> −1 {e.duracaoTipo === "dias" ? "dia" : "rodada"}
-          </button>
-        )}
-        <button type="button" className={btnSecundario}
-          aria-label={`Remover ${e.nome} da ficha`}
-          onClick={() => acao(async () => { await api.removerEfeito({ id: e.id }); })}>
-          <Trash2 size={15} aria-hidden /> Remover
-        </button>
       </div>
     </li>
   );
 }
 
-function ItemCatalogo({ entrada, ativo, personagemId, acao }: {
-  entrada: EfeitoCatalogo;
-  ativo: boolean;
-  personagemId: number;
-  acao: Acao;
+/**
+ * Efeitos ativos no Status (somente leitura): detalhes, durações e os
+ * modificadores somados na ficha. Sem nenhum botão — quem põe, tira e
+ * avança o tempo dos efeitos é a história/o mestre.
+ */
+export function EfeitosAtivosStatus({ p, abrirEfeito }: {
+  p: Personagem;
+  abrirEfeito?: (efeitoId: string) => void;
 }) {
-  const [aberto, setAberto] = useState(false);
-  const [intensidade, setIntensidade] = useState(1);
-  const [quantidade, setQuantidade] = useState(entrada.duracaoQuantidade ?? 1);
-  const contavel = ["rodadas", "minutos", "horas", "dias"].includes(entrada.duracaoPadrao);
-  return (
-    <li className="cartao-lista rounded-xl border border-[var(--border)] bg-[rgba(8,20,29,0.55)] p-3">
-      <div className="flex items-start gap-2.5">
-        <span className="mt-0.5 shrink-0"><IconePixel nome={entrada.icone} size={28} /></span>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <strong className="leading-tight">{entrada.nome}</strong>
-            <span className="rounded-md px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[#07131c]"
-              style={{ background: COR_CATEGORIA[entrada.categoria] }}>
-              {ROTULO_CATEGORIA_EFEITO[entrada.categoria]}
-            </span>
-            {ativo && (
-              <span className="rounded-md border border-[#fea61e] px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[#fea61e]">
-                ativo{entrada.escalaPara ? " · reaplicar piora" : " · reaplicar renova"}
-              </span>
-            )}
-          </div>
-          <p className="mt-0.5 text-xs font-medium text-[var(--dim)]">
-            {entrada.fonte} · {contavel
-              ? `${entrada.duracaoQuantidade ?? 1} ${ROTULO_DURACAO[entrada.duracaoPadrao]}`
-              : ROTULO_DURACAO[entrada.duracaoPadrao]}
-            {entrada.pvTemporarios ? ` · ${entrada.pvTemporarios} PV temporários` : ""}
-          </p>
-          <div className="mt-1"><ChipsModificadores modificadores={entrada.modificadores ?? {}} /></div>
-          <p className="mt-1 text-sm leading-relaxed text-[#cfe9ef]">{entrada.descricao}</p>
-          {entrada.danoRecorrente && (
-            <p className="mt-1 text-sm font-semibold text-[#ffb59f]">⚠ {entrada.danoRecorrente}</p>
-          )}
-        </div>
-      </div>
-      {aberto ? (
-        <div className="mt-2.5 flex flex-wrap items-end gap-2">
-          {entrada.escalavel && (
-            <label className="block">
-              <span className="rotulo">Intensidade (aprimoramento)</span>
-              <select className="campo w-24" aria-label={`Intensidade de ${entrada.nome}`}
-                value={intensidade} onChange={(ev) => setIntensidade(Number(ev.target.value))}>
-                {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>×{n}</option>)}
-              </select>
-            </label>
-          )}
-          {contavel && (
-            <label className="block">
-              <span className="rotulo">Duração ({ROTULO_DURACAO[entrada.duracaoPadrao]})</span>
-              <input className="campo w-24" {...FIELDS.aplicarEfeito.duracaoQuantidade}
-                aria-label={`Duração de ${entrada.nome} em ${ROTULO_DURACAO[entrada.duracaoPadrao]}`}
-                value={quantidade}
-                onChange={(ev) => setQuantidade(Math.max(1, Math.trunc(Number(ev.target.value) || 1)))} />
-            </label>
-          )}
-          <button type="button" className={btnPrimario}
-            aria-label={`Aplicar ${entrada.nome} na ficha`}
-            onClick={() => {
-              setAberto(false);
-              acao(async () => {
-                await api.aplicarEfeito({
-                  personagemId,
-                  catalogoId: entrada.id,
-                  intensidade: entrada.escalavel ? intensidade : undefined,
-                  duracaoQuantidade: contavel ? quantidade : undefined,
-                });
-              });
-            }}>
-            <Plus size={16} aria-hidden /> Aplicar
-          </button>
-          <button type="button" className={btnSecundario}
-            aria-label={`Cancelar aplicação de ${entrada.nome}`}
-            onClick={() => setAberto(false)}>
-            <X size={15} aria-hidden /> Cancelar
-          </button>
-        </div>
-      ) : (
-        <button type="button" className={`${btnSecundario} mt-2.5`}
-          aria-label={`Aplicar ${entrada.nome}`}
-          onClick={() => setAberto(true)}>
-          <Plus size={15} aria-hidden /> Aplicar
-        </button>
-      )}
-    </li>
-  );
-}
-
-const MODS_PERSONALIZADO: { chave: string; rotulo: string }[] = [
-  { chave: "defesa", rotulo: "Defesa" },
-  { chave: "ataque", rotulo: "Ataque" },
-  { chave: "dano", rotulo: "Dano" },
-  { chave: "pericias", rotulo: "Perícias" },
-  { chave: "testes", rotulo: "Testes" },
-  { chave: "resistencia", rotulo: "Resistências" },
-];
-
-function FormEfeitoPersonalizado({ personagemId, acao }: { personagemId: number; acao: Acao }) {
-  const [nome, setNome] = useState("");
-  const [categoria, setCategoria] = useState<CategoriaEfeito>("buff");
-  const [fonte, setFonte] = useState("");
-  const [descricao, setDescricao] = useState("");
-  const [duracaoTipo, setDuracaoTipo] = useState<DuracaoTipo>("cena");
-  const [quantidade, setQuantidade] = useState(1);
-  const [pvTemporarios, setPvTemporarios] = useState(0);
-  const [mods, setMods] = useState<Record<string, number>>({});
-  const [erro, setErro] = useState("");
-  const contavel = ["rodadas", "minutos", "horas", "dias"].includes(duracaoTipo);
-
-  return (
-    <form
-      onSubmit={(ev) => {
-        ev.preventDefault();
-        if (!nome.trim()) {
-          setErro("Dê um nome ao efeito para aplicar.");
-          return;
-        }
-        setErro("");
-        const modificadores = Object.fromEntries(
-          Object.entries(mods).filter(([, v]) => v !== 0),
-        );
-        acao(async () => {
-          await api.aplicarEfeito({
-            personagemId,
-            nome: nome.trim(),
-            categoria,
-            fonte: fonte.trim() || undefined,
-            descricao: descricao.trim() || undefined,
-            modificadores,
-            duracaoTipo,
-            duracaoQuantidade: contavel ? quantidade : undefined,
-            pvTemporarios: pvTemporarios || undefined,
-          });
-        });
-        setNome("");
-        setDescricao("");
-        setMods({});
-        setPvTemporarios(0);
-      }}
-      className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block">
-          <span className="rotulo">Nome do efeito</span>
-          <input className="campo" {...FIELDS.aplicarEfeito.nome} value={nome}
-            onChange={(ev) => setNome(ev.target.value)}
-            placeholder="Ex.: Bênção do templo, Maldição da bruxa…" />
-        </label>
-        <label className="block">
-          <span className="rotulo">Tipo</span>
-          <select className="campo" aria-label="Tipo do efeito personalizado"
-            value={categoria} onChange={(ev) => setCategoria(ev.target.value as CategoriaEfeito)}>
-            {ORDEM_CATEGORIAS.map((c) => (
-              <option key={c} value={c}>{ROTULO_CATEGORIA_EFEITO[c]}</option>
-            ))}
-          </select>
-        </label>
-        <label className="block">
-          <span className="rotulo">Fonte (opcional)</span>
-          <input className="campo" {...FIELDS.aplicarEfeito.fonte} value={fonte}
-            onChange={(ev) => setFonte(ev.target.value)}
-            placeholder="Magia, poder, item, armadilha…" />
-        </label>
-        <div className="flex gap-2">
-          <label className="block flex-1">
-            <span className="rotulo">Duração</span>
-            <select className="campo" aria-label="Duração do efeito personalizado"
-              value={duracaoTipo} onChange={(ev) => setDuracaoTipo(ev.target.value as DuracaoTipo)}>
-              {(Object.keys(ROTULO_DURACAO) as DuracaoTipo[]).map((d) => (
-                <option key={d} value={d}>{ROTULO_DURACAO[d]}</option>
-              ))}
-            </select>
-          </label>
-          {contavel && (
-            <label className="block w-24">
-              <span className="rotulo">Quantidade</span>
-              <input className="campo" {...FIELDS.aplicarEfeito.duracaoQuantidade}
-                aria-label="Quantidade da duração"
-                value={quantidade}
-                onChange={(ev) => setQuantidade(Math.max(1, Math.trunc(Number(ev.target.value) || 1)))} />
-            </label>
-          )}
-        </div>
-      </div>
-      <label className="block">
-        <span className="rotulo">O que faz (opcional)</span>
-        <textarea className="campo" rows={2} {...FIELDS.aplicarEfeito.descricao} value={descricao}
-          onChange={(ev) => setDescricao(ev.target.value)}
-          placeholder="Descreva o efeito como ele vale na mesa…" />
-      </label>
-      <fieldset>
-        <legend className="rotulo">Modificadores (0 = nenhum)</legend>
-        <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-          {MODS_PERSONALIZADO.map((m) => (
-            <label key={m.chave} className="block">
-              <span className="rotulo">{m.rotulo}</span>
-              <input className="campo" type="number"
-                aria-label={`Modificador de ${m.rotulo}`}
-                value={mods[m.chave] ?? 0}
-                onChange={(ev) => setMods((atual) => ({
-                  ...atual, [m.chave]: Math.trunc(Number(ev.target.value) || 0),
-                }))} />
-            </label>
-          ))}
-        </div>
-      </fieldset>
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="block w-36">
-          <span className="rotulo">PV temporários</span>
-          <input className="campo" {...FIELDS.aplicarEfeito.pvTemporarios}
-            aria-label="PV temporários do efeito"
-            value={pvTemporarios}
-            onChange={(ev) => setPvTemporarios(Math.max(0, Math.trunc(Number(ev.target.value) || 0)))} />
-        </label>
-        <button type="submit" className={btnPrimario}>
-          <Plus size={16} aria-hidden /> Aplicar efeito personalizado
-        </button>
-      </div>
-      {erro && <p role="alert" className="font-medium text-[#ffb3ab]">{erro}</p>}
-    </form>
-  );
-}
-
-export function EfeitosTab({ p, acao }: { p: Personagem; acao: Acao }) {
   const destaqueEfeitos = useNovidadesVistas("efeito", p.efeitos);
-  const [busca, setBusca] = useState("");
-  const [filtro, setFiltro] = useState<CategoriaEfeito | "todos">("todos");
-  const [avisoTempo, setAvisoTempo] = useState("");
 
   const calculo = useMemo(
     () => calcularModificadores(p.efeitos.map((e) => ({
@@ -394,8 +354,10 @@ export function EfeitosTab({ p, acao }: { p: Personagem; acao: Acao }) {
     }))),
     [p.efeitos],
   );
-  const t = calculo.totais;
 
+  if (p.efeitos.length === 0) return null;
+
+  const t = calculo.totais;
   const deslocamentoBase = Number.parseFloat(p.deslocamento.replace(",", ".")) || 9;
   const deslocamentoEfetivo = calculo.deslocamentoZero
     ? "0 m (imóvel)"
@@ -468,94 +430,53 @@ export function EfeitosTab({ p, acao }: { p: Personagem; acao: Acao }) {
       : []),
   ];
 
-  const idsAtivos = new Set(p.efeitos.map((e) => e.catalogoId).filter(Boolean));
-  const buscaNorm = normalizar(busca.trim());
-  const catalogoFiltrado = CATALOGO_EFEITOS.filter((entrada) =>
-    (filtro === "todos" || entrada.categoria === filtro)
-    && (!buscaNorm || normalizar(
-      `${entrada.nome} ${entrada.fonte} ${entrada.descricao} ${ROTULO_CATEGORIA_EFEITO[entrada.categoria]}`,
-    ).includes(buscaNorm)));
-
-  const avancar = (unidade: "rodada" | "cena" | "dia" | "descanso", rotulo: string) => {
-    acao(async () => {
-      const r = await api.avancarEfeitos({ personagemId: p.id, unidade });
-      setAvisoTempo(r.removidos.length > 0
-        ? `${rotulo}: terminaram ${r.removidos.join(", ")}.`
-        : `${rotulo}: nenhum efeito terminou.`);
-    });
-  };
-
   return (
-    <div className="space-y-6">
-      <section aria-label="Efeitos ativos">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-grimorio flex items-center gap-2 text-xl font-bold">
-            <IconePixel nome="hab-magia" size={24} /> Efeitos ativos
-            <span className="text-base font-semibold text-[var(--dim)]">
-              {p.efeitos.length === 0 ? "nenhum" : p.efeitos.length}
-            </span>
-          </h3>
-          {p.efeitos.length > 0 && (
-            <button type="button" className={btnSecundario}
-              aria-label={`Remover todos os efeitos de ${p.nome}`}
-              onClick={() => acao(async () => { await api.limparEfeitos({ personagemId: p.id }); })}>
-              <Trash2 size={15} aria-hidden /> Limpar todos
-            </button>
-          )}
-        </div>
+    <section aria-label={`Efeitos ativos de ${p.nome}`} className="space-y-4">
+      <div>
+        <h3 className="font-grimorio flex items-center gap-2 text-xl font-bold">
+          <IconePixel nome="hab-magia" size={24} /> Efeitos ativos
+          <span className="text-base font-semibold text-[var(--dim)]">{p.efeitos.length}</span>
+        </h3>
+        <p className="mt-1 flex items-start gap-1.5 text-sm text-[var(--dim)]">
+          <Lock size={14} aria-hidden className="mt-0.5 shrink-0" />
+          <span>
+            Entram e saem espontaneamente pelo que acontece no jogo — magia,
+            golpe, veneno, clima, descanso. Aqui é só para ver o que está
+            valendo, por quanto tempo e com quais modificadores.
+          </span>
+        </p>
+      </div>
 
-        <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Avançar o tempo dos efeitos">
-          <button type="button" className={btnSecundario} onClick={() => avancar("rodada", "Passou 1 rodada")}>
-            <Clock size={15} aria-hidden /> Passar rodada
-          </button>
-          <button type="button" className={btnSecundario} onClick={() => avancar("cena", "Fim da cena")}>
-            <Hourglass size={15} aria-hidden /> Fim da cena
-          </button>
-          <button type="button" className={btnSecundario} onClick={() => avancar("descanso", "Descanso")}>
-            <Moon size={15} aria-hidden /> Descansar
-          </button>
-          <button type="button" className={btnSecundario} onClick={() => avancar("dia", "Passou 1 dia")}>
-            <Sun size={15} aria-hidden /> Passar dia
-          </button>
-        </div>
-        {avisoTempo && <p className="mt-2 text-sm font-medium text-[#7fe3f2]" role="status">{avisoTempo}</p>}
+      {ORDEM_CATEGORIAS.map((categoria) => {
+        const doGrupo = p.efeitos.filter((e) => e.categoria === categoria);
+        if (doGrupo.length === 0) return null;
+        return (
+          <div key={categoria}>
+            <h4 className="mb-2 flex items-center gap-2 font-semibold"
+              style={{ color: COR_CATEGORIA[categoria] }}>
+              {ROTULO_CATEGORIA_WIKI[categoria]}
+              <span className="text-sm text-[var(--dim)]">({doGrupo.length})</span>
+            </h4>
+            <ul className="grid gap-2 xl:grid-cols-2">
+              {doGrupo.map((e) => (
+                <CartaoEfeitoAtivo key={e.id} e={e} destaqueNovo={destaqueEfeitos.has(e.id)}
+                  abrirEfeito={abrirEfeito} />
+              ))}
+            </ul>
+          </div>
+        );
+      })}
 
-        {p.efeitos.length === 0 ? (
-          <p className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-2.5 text-sm text-[var(--dim)]">
-            Nenhum efeito ativo — sem condições, buffs ou debuffs. Aplique pelo
-            catálogo abaixo quando a cena impuser ou conceder algo, em combate
-            ou na exploração.
-          </p>
-        ) : (
-          ORDEM_CATEGORIAS.map((categoria) => {
-            const doGrupo = p.efeitos.filter((e) => e.categoria === categoria);
-            if (doGrupo.length === 0) return null;
-            return (
-              <div key={categoria} className="mt-4">
-                <h4 className="mb-2 flex items-center gap-2 font-semibold"
-                  style={{ color: COR_CATEGORIA[categoria] }}>
-                  {ROTULO_CATEGORIA_EFEITO[categoria]}
-                  <span className="text-sm text-[var(--dim)]">({doGrupo.length})</span>
-                </h4>
-                <ul className="grid gap-2 xl:grid-cols-2">
-                  {doGrupo.map((e) => <CartaoEfeitoAtivo key={e.id} e={e} acao={acao} destaqueNovo={destaqueEfeitos.has(e.id)} />)}
-                </ul>
-              </div>
-            );
-          })
-        )}
+      {calculo.condicoesImplicadas.length > 0 && (
+        <p className="text-sm text-[var(--dim)]">
+          Também conta como: <strong className="text-[#cfe9ef]">
+            {calculo.condicoesImplicadas.join(", ")}
+          </strong> (condições implicadas pelos efeitos ativos, já incluídas no cálculo).
+        </p>
+      )}
 
-        {calculo.condicoesImplicadas.length > 0 && (
-          <p className="mt-3 text-sm text-[var(--dim)]">
-            Também conta como: <strong className="text-[#cfe9ef]">
-              {calculo.condicoesImplicadas.join(", ")}
-            </strong> (condições implicadas pelos efeitos ativos, já incluídas no cálculo).
-          </p>
-        )}
-      </section>
-
-      <section aria-label="Modificadores efetivos">
-        <h3 className="font-grimorio text-xl font-bold">Com os efeitos, a ficha fica</h3>
+      <div>
+        <h4 className="font-grimorio text-lg font-bold">Com os efeitos, a ficha fica</h4>
         <p className="mt-1 text-sm text-[var(--dim)]">
           Valores-base intactos; condições com os mesmos efeitos não acumulam
           (vale a mais severa), buffs e debuffs somam por cima.
@@ -571,63 +492,216 @@ export function EfeitosTab({ p, acao }: { p: Personagem; acao: Acao }) {
             </div>
           ))}
         </div>
-      </section>
+      </div>
+    </section>
+  );
+}
 
-      <section aria-label="Catálogo de efeitos">
-        <h3 className="font-grimorio text-xl font-bold">
-          Catálogo — condições, buffs e o resto
-        </h3>
-        <p className="mt-1 text-sm text-[var(--dim)]">
-          Tudo dos seus PDFs: as 35 condições do Livro Básico, buffs de magia,
-          classe e item, debuffs, doenças, venenos e perigos de exploração.
-        </p>
-        <label className="relative mt-3 block">
-          <Search size={16} aria-hidden
-            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--dim)]" />
-          <input className="campo pl-8" aria-label="Buscar efeito no catálogo"
-            value={busca} onChange={(ev) => setBusca(ev.target.value)}
-            placeholder="Buscar: abalado, bênção, veneno, fome…" />
-        </label>
-        <div className="mt-2.5 flex flex-wrap gap-1.5" role="group" aria-label="Filtrar catálogo por tipo">
-          <button type="button" aria-pressed={filtro === "todos"}
-            className={filtro === "todos" ? btnPrimario : btnSecundario}
-            onClick={() => setFiltro("todos")}>
-            Todos ({CATALOGO_EFEITOS.length})
-          </button>
-          {ORDEM_CATEGORIAS.map((categoria) => (
-            <button key={categoria} type="button" aria-pressed={filtro === categoria}
-              className={filtro === categoria ? btnPrimario : btnSecundario}
-              onClick={() => setFiltro(categoria)}>
-              {ROTULO_CATEGORIA_EFEITO[categoria]} (
-              {CATALOGO_EFEITOS.filter((e) => e.categoria === categoria).length})
-            </button>
-          ))}
-        </div>
-        {catalogoFiltrado.length === 0 ? (
-          <p className="mt-3 text-sm text-[var(--dim)]">
-            Nenhum efeito encontrado para “{busca}”. Crie um personalizado abaixo.
-          </p>
-        ) : (
-          <ul className="mt-3 grid gap-2 xl:grid-cols-2">
-            {catalogoFiltrado.map((entrada) => (
-              <ItemCatalogo key={entrada.id} entrada={entrada}
-                ativo={idsAtivos.has(entrada.id)}
-                personagemId={p.id} acao={acao} />
-            ))}
-          </ul>
-        )}
-      </section>
+function nomeDoCatalogo(id: string): string {
+  return efeitoDoCatalogo(id)?.nome ?? id;
+}
 
-      <section aria-label="Efeito personalizado">
-        <details className="rounded-xl border border-[var(--border)] bg-[rgba(8,20,29,0.55)] p-3">
-          <summary className="cursor-pointer font-semibold">
-            Criar efeito personalizado (o que não estiver no catálogo)
-          </summary>
-          <div className="mt-3">
-            <FormEfeitoPersonalizado personagemId={p.id} acao={acao} />
+/** Entrada da Wiki: consulta pura, sem botão de aplicar. */
+function ItemWikiEfeito({ entrada, ativoEm, focado = false, onAbrirFonte, onFiltrarFonte }: {
+  entrada: EfeitoCatalogo;
+  ativoEm?: string;
+  focado?: boolean;
+  onAbrirFonte?: (tipo: TipoFonteEfeito, nome: string) => void;
+  onFiltrarFonte?: (nome: string) => void;
+}) {
+  return (
+    <li id={`efeito-${entrada.id}`}
+      className={`cartao-lista scroll-mt-4 rounded-xl border bg-[rgba(8,20,29,0.55)] p-3 ${
+        focado ? "border-2 border-[#fea61e] shadow-[0_0_0_2px_rgba(254,166,30,0.35)]" : "border-[var(--border)]"
+      }`}>
+      <div className="flex items-start gap-2.5">
+        <span className="mt-0.5 shrink-0"><IconePixel nome={entrada.icone} size={28} /></span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <strong className="leading-tight">{entrada.nome}</strong>
+            <SeloCategoria categoria={entrada.categoria} />
+            {ativoEm && (
+              <span className="rounded-md border border-[#fea61e] px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[#fea61e]">
+                ativo em {ativoEm}
+              </span>
+            )}
           </div>
-        </details>
-      </section>
+          <p className="mt-0.5 text-xs font-medium text-[var(--dim)]">
+            {entrada.fonte} · duração típica: {duracaoCatalogo(entrada)}
+            {entrada.pvTemporarios ? ` · ${entrada.pvTemporarios} PV temporários` : ""}
+            {entrada.escalavel ? " · intensidade varia com aprimoramento" : ""}
+          </p>
+          <div className="mt-1"><ChipsModificadores modificadores={entrada.modificadores ?? {}} /></div>
+          <p className="mt-1 text-sm leading-relaxed text-[#cfe9ef]">{entrada.descricao}</p>
+          {entrada.danoRecorrente && (
+            <p className="mt-1 text-sm font-semibold text-[#ffb59f]">⚠ {entrada.danoRecorrente}</p>
+          )}
+          {entrada.implica && entrada.implica.length > 0 && (
+            <p className="mt-1 text-sm text-[var(--dim)]">
+              Também conta como: {entrada.implica.map(nomeDoCatalogo).join(", ")}.
+            </p>
+          )}
+          {entrada.escalaPara && (
+            <p className="mt-1 text-sm text-[var(--dim)]">
+              Se acontecer de novo enquanto já estiver assim, piora para{" "}
+              {nomeDoCatalogo(entrada.escalaPara)}.
+            </p>
+          )}
+          {entrada.anula && (
+            <p className="mt-1 text-sm text-[var(--dim)]">
+              Anula {nomeDoCatalogo(entrada.anula)} (e é anulado por ele).
+            </p>
+          )}
+          {entrada.encerramento && (
+            <p className="mt-1 text-sm text-[var(--dim)]">Termina: {entrada.encerramento}</p>
+          )}
+          <FontesDoEfeito efeitoId={entrada.id}
+            onAbrirFonte={onAbrirFonte} onFiltrarFonte={onFiltrarFonte} />
+        </div>
+      </div>
+    </li>
+  );
+}
+
+/**
+ * Wiki de Efeitos: catálogo completo somente para consulta — condições,
+ * buffs, debuffs, doenças, venenos e ambiente/perigos, com busca,
+ * descrições e as fontes ligadas a cada efeito (habilidades, armas/itens,
+ * magias, armadilhas e situações que podem aplicá-lo, com gatilho,
+ * resistência/CD e duração). Tocar numa fonte navega até ela; chegar de
+ * uma habilidade/arma/magia foca o efeito aqui. Nada aqui aplica efeito
+ * na ficha: aplicação só espontânea, pelo jogo/o mestre.
+ */
+export function WikiEfeitosTab({ p, efeitoFoco, onAbrirFonte }: {
+  p?: Personagem;
+  efeitoFoco?: string | null;
+  onAbrirFonte?: (tipo: TipoFonteEfeito, nome: string) => void;
+}) {
+  const [busca, setBusca] = useState("");
+  const [filtro, setFiltro] = useState<CategoriaEfeito | "todos">("todos");
+  const [filtroFonte, setFiltroFonte] = useState<TipoFonteEfeito | "todas">("todas");
+  const focoRef = useRef<string | null>(null);
+
+  // Chegou tocando num efeito ligado (habilidade/arma/magia/status):
+  // limpa os filtros que esconderiam o efeito e rola até ele destacado.
+  useEffect(() => {
+    if (!efeitoFoco || focoRef.current === efeitoFoco) return;
+    focoRef.current = efeitoFoco;
+    setBusca("");
+    setFiltro("todos");
+    setFiltroFonte("todas");
+    const timer = window.setTimeout(() => {
+      document.getElementById(`efeito-${efeitoFoco}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [efeitoFoco]);
+
+  const idsAtivos = new Set((p?.efeitos ?? []).map((e) => e.catalogoId).filter(Boolean));
+  const buscaNorm = normalizar(busca.trim());
+  const catalogoFiltrado = CATALOGO_EFEITOS.filter((entrada) => {
+    const vinculos = vinculosDoEfeito(entrada.id);
+    return (filtro === "todos" || entrada.categoria === filtro)
+      && (filtroFonte === "todas" || vinculos.some((vinculo) => vinculo.fonteTipo === filtroFonte))
+      && (!buscaNorm || normalizar(
+        `${entrada.nome} ${entrada.fonte} ${entrada.descricao} `
+        + `${ROTULO_CATEGORIA_WIKI[entrada.categoria]} ${entrada.danoRecorrente ?? ""} `
+        + `${entrada.encerramento ?? ""} `
+        + vinculos.map((vinculo) =>
+          `${vinculo.fonteNome} ${ROTULO_FONTE_EFEITO[vinculo.fonteTipo]} ${vinculo.gatilho}`).join(" "),
+      ).includes(buscaNorm));
+  });
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h3 className="font-grimorio flex items-center gap-2 text-xl font-bold">
+          <IconePixel nome="hab-magia" size={24} /> Wiki de Efeitos
+          <span className="text-base font-semibold text-[var(--dim)]">
+            {CATALOGO_EFEITOS.length} efeitos
+          </span>
+        </h3>
+        <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
+          Consulta somente: as 35 condições do Livro Básico, buffs de magia,
+          classe e item, debuffs, doenças, venenos e perigos de exploração dos
+          seus PDFs — cada efeito ligado a quem pode aplicá-lo: habilidades,
+          armas/itens, magias, armadilhas e situações, com gatilho,
+          resistência/CD e duração. Toque numa fonte para ir até ela. Efeito
+          nenhum se ativa por aqui — eles acontecem espontaneamente no jogo,
+          e o que estiver valendo aparece no{" "}
+          <strong className="text-[#7fe3f2]">Status</strong> da ficha, com
+          duração e modificadores.
+        </p>
+      </div>
+
+      <label className="relative block">
+        <Search size={16} aria-hidden
+          className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--dim)]" />
+        <input className="campo pl-8" aria-label="Buscar efeito na Wiki de Efeitos"
+          value={busca} onChange={(ev) => setBusca(ev.target.value)}
+          placeholder="Buscar efeito ou fonte: abalado, fogo alquímico, armadilha, Sono…" />
+      </label>
+
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar Wiki de Efeitos por tipo">
+        <button type="button" aria-pressed={filtro === "todos"}
+          className={filtro === "todos" ? btnPrimario : btnSecundario}
+          onClick={() => setFiltro("todos")}>
+          Todos ({CATALOGO_EFEITOS.length})
+        </button>
+        {ORDEM_CATEGORIAS.map((categoria) => (
+          <button key={categoria} type="button" aria-pressed={filtro === categoria}
+            className={filtro === categoria ? btnPrimario : btnSecundario}
+            onClick={() => setFiltro(categoria)}>
+            {ROTULO_CATEGORIA_WIKI[categoria]} (
+            {CATALOGO_EFEITOS.filter((e) => e.categoria === categoria).length})
+          </button>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar Wiki de Efeitos por quem aplica">
+        <button type="button" aria-pressed={filtroFonte === "todas"}
+          className={filtroFonte === "todas" ? btnPrimario : btnSecundario}
+          onClick={() => setFiltroFonte("todas")}>
+          Quem aplica: tudo
+        </button>
+        {ORDEM_FONTES_EFEITO.map((tipo) => (
+          <button key={tipo} type="button" aria-pressed={filtroFonte === tipo}
+            className={filtroFonte === tipo ? btnPrimario : btnSecundario}
+            onClick={() => setFiltroFonte(tipo)}>
+            <IconePixel nome={ICONE_FONTE[tipo]} size={16} /> {ROTULO_FONTE_EFEITO[tipo]}
+          </button>
+        ))}
+      </div>
+
+      {catalogoFiltrado.length === 0 ? (
+        <p className="text-sm text-[var(--dim)]">
+          Nenhum efeito encontrado para “{busca}” nesta categoria. Tente outra
+          palavra ou limpe o filtro.
+        </p>
+      ) : (
+        ORDEM_CATEGORIAS.map((categoria) => {
+          const doGrupo = catalogoFiltrado.filter((e) => e.categoria === categoria);
+          if (doGrupo.length === 0) return null;
+          return (
+            <section key={categoria} aria-label={ROTULO_CATEGORIA_WIKI[categoria]}>
+              <h4 className="mb-2 flex items-center gap-2 font-semibold"
+                style={{ color: COR_CATEGORIA[categoria] }}>
+                {ROTULO_CATEGORIA_WIKI[categoria]}
+                <span className="text-sm text-[var(--dim)]">({doGrupo.length})</span>
+              </h4>
+              <ul className="grid gap-2 xl:grid-cols-2">
+                {doGrupo.map((entrada) => (
+                  <ItemWikiEfeito key={entrada.id} entrada={entrada}
+                    ativoEm={p && idsAtivos.has(entrada.id) ? p.nome : undefined}
+                    focado={efeitoFoco === entrada.id}
+                    onAbrirFonte={onAbrirFonte}
+                    onFiltrarFonte={(nome) => { setBusca(nome); setFiltro("todos"); setFiltroFonte("todas"); }} />
+                ))}
+              </ul>
+            </section>
+          );
+        })
+      )}
     </div>
   );
 }

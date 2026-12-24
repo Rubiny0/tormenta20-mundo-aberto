@@ -187,7 +187,7 @@ html, body { background: #0a1620; overflow-x: clip; }
 }
 
 .campo .celula.area {
-  box-shadow: inset 0 0 0 3px var(--verde), inset 0 0 0 44px rgba(63, 125, 78, 0.4);
+  box-shadow: inset 0 0 0 3px #e07b1f, inset 0 0 0 44px rgba(224, 123, 31, 0.42);
 }
 
 .campo .celula.destino {
@@ -1444,8 +1444,9 @@ html, body { background: #0a1620; overflow-x: clip; }
   position: absolute;
   left: 50%;
   bottom: 1px;
-  width: 34px;
-  height: 10px;
+  /* Anel nos pés acompanha a pegada (grande 2×2, enorme 3×3, colossal 6×6). */
+  width: calc(var(--pegada, 44px) * 0.82);
+  height: calc(var(--pegada, 44px) * 0.2);
   transform: translateX(-50%);
   border-radius: 50%;
   border: 2px solid #2f6fd0;
@@ -1464,7 +1465,7 @@ html, body { background: #0a1620; overflow-x: clip; }
 .campo .token.neutro::before { border-color: #a98a5c; }
 .campo .token.selecionado { outline: none; z-index: 8; }
 .campo .token.selecionado::before {
-  width: 40px;
+  width: calc(var(--pegada, 44px) * 0.94);
   border-color: #f5c542;
   box-shadow: 0 0 0 2px rgba(245, 197, 66, 0.45), 0 0 14px rgba(245, 197, 66, 0.65);
 }
@@ -1487,28 +1488,29 @@ html, body { background: #0a1620; overflow-x: clip; }
 }
 .campo .token .pv-badge { top: 1px; right: 1px; z-index: 3; }
 .campo .token .cadeado { bottom: 1px; right: 1px; z-index: 3; }
-.campo .token .nome-tag { top: 45px; z-index: 3; }
+.campo .token .nome-tag { top: calc(var(--pegada, 44px) + 1px); z-index: 3; }
 
 .campo .sprite-token { position: absolute; inset: 0; display: block; }
 .campo .sprite-sombra {
   position: absolute;
   left: 50%;
   bottom: 1px;
-  width: 34px;
-  height: 9px;
+  width: calc(var(--pegada, 44px) * 0.82);
+  height: calc(var(--pegada, 44px) * 0.18);
   transform: translateX(-50%);
   border-radius: 50%;
   background: radial-gradient(ellipse at center, rgba(8, 14, 20, 0.42) 0%, rgba(8, 14, 20, 0.16) 58%, transparent 72%);
   filter: blur(1px);
 }
-/* Sprite ocupa a casa inteira (44px): a normalização escala o
-   desenho para preencher o quadrado da casa, sem vazar dela. */
+/* Sprite ocupa a pegada inteira (44px por casa: grande 88px, enorme
+   132px, colossal 264px): a normalização escala o desenho para
+   preencher a área ocupada, sem vazar dela. */
 .campo .sprite-quadro {
   position: absolute;
   left: 0;
   bottom: 0;
-  width: 44px;
-  height: 44px;
+  width: var(--pegada, 44px);
+  height: var(--pegada, 44px);
   background-repeat: no-repeat;
   background-position-x: 0%;
   /* Sprite em cel clássico (não pixel-art): redução suave. */
@@ -2870,15 +2872,13 @@ html, body { background: #0a1620; overflow-x: clip; }
   .campo .hud-rodape:has(> :nth-child(9)) .hud-rodape-botao:last-child { flex-grow: 1.8; }
 }
 
-/* Painel de Efeitos: folha inferior com catálogo do Livro Básico
-   (condições, buffs, debuffs, venenos, doenças e perigos). */
+/* Wiki de Efeitos (só consulta): folha inferior com o catálogo do
+   Livro Básico — condições, buffs, debuffs, venenos, doenças e
+   perigos. Nada aqui aplica ou remove efeito. */
 .campo .hud-efeitos {
   left: 50%; bottom: 0; transform: translateX(-50%);
   width: min(680px, 100vw); max-height: calc(100% - 120px);
   border-radius: 16px 16px 0 0; z-index: 30;
-}
-.campo .hud-efeitos-alvos, .campo .hud-efeitos-abas {
-  display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px;
 }
 .campo .hud-efeitos-ativos-titulo { margin-top: 10px; }
 .campo .hud-efeitos-resumo { color: #ffd968; font-weight: 600; }
@@ -2895,18 +2895,345 @@ html, body { background: #0a1620; overflow-x: clip; }
 .campo .hud-efeitos-controles {
   display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-top: 12px;
 }
-.campo .hud-efeitos-duracao {
-  display: flex; flex-direction: column; gap: 3px; font-size: 12px; opacity: .9;
-}
 .campo .hud-efeitos-busca {
   flex: 1 1 180px; min-height: 40px; border-radius: 10px; padding: 8px 10px;
   background: rgba(255,255,255,.08); color: inherit;
   border: 1px solid rgba(160,190,235,.45); font-size: 14px;
 }
-.campo .hud-efeitos-catalogo {
-  display: grid; grid-template-columns: 1fr; gap: 6px; margin-top: 10px;
+.campo .hud-efeitos-secao {
+  margin-top: 16px; padding-bottom: 4px;
+  border-bottom: 1px solid rgba(160,190,235,.35);
 }
+.campo .hud-efeitos-catalogo {
+  display: grid; grid-template-columns: 1fr; gap: 6px; margin-top: 8px;
+}
+.campo .hud-efeitos-verbete {
+  display: flex; align-items: flex-start; gap: 8px;
+  background: rgba(255,255,255,.04); border: 1px solid rgba(160,190,235,.22);
+  border-radius: 10px; padding: 8px;
+}
+.campo .hud-efeitos-verbete.ativo { border-color: rgba(255,217,104,.65); }
+.campo .hud-efeitos-verbete .hud-item-texto { flex: 1; min-width: 0; }
+/* Linha do vínculo fonte → efeito (wiki, menu, ficha, prévia):
+   gatilho, resistência/CD e duração do efeito ligado à fonte. */
+.campo .hud-efeitos-fonte {
+  display: block; color: #9fd8ff; font-weight: 600; margin-top: 2px;
+}
+/* Botão de fonte com a linha do vínculo cresce em vez de cortar o texto. */
+.campo .hud-agir .hud-botao.largo,
+.campo .hud-submenu .hud-botao.largo { flex: 0 0 auto; }
 @media (min-width: 900px) {
   .campo .hud-efeitos { width: min(860px, 96vw); }
   .campo .hud-efeitos-catalogo { grid-template-columns: 1fr 1fr; }
 }
+
+/* --- Tela de descanso (cena animada Lodoss) -------------------------------
+   Grupo parou para descansar: cena pequena em cel clássico com os
+   sprites dos presentes ao redor da fogueira/mesa/camas, conforme
+   local, hora, clima e estado. Loop calmo (fogo, respiração,
+   conversa), HUD mínima com a recuperação e Encerrar descanso. */
+.campo .descanso-tela {
+  position: absolute; inset: 0; z-index: 46;
+  /* Acima da barra inferior do app no celular (área segura). */
+  padding-bottom: max(var(--bottom-padding, 0px), var(--twsa-safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
+  display: flex; flex-direction: column;
+  background: #101a26; color: #eef4f2;
+  --descanso-escala: 2.5;
+}
+.campo .descanso-cena {
+  position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden;
+  background: linear-gradient(180deg, #1d2c4a 0%, #2c3f5e 58%, #1d3320 100%);
+}
+.campo .descanso-tela.hora-amanhecer .descanso-cena { background: linear-gradient(180deg, #2c3e63, #c96f4a 62%, #33503e); }
+.campo .descanso-tela.hora-dia .descanso-cena { background: linear-gradient(180deg, #7db8dd, #bfe0ee 62%, #4d7a3a); }
+.campo .descanso-tela.hora-tarde .descanso-cena { background: linear-gradient(180deg, #6fa8cf, #c4dcc9 62%, #4d7a3a); }
+.campo .descanso-tela.hora-entardecer .descanso-cena { background: linear-gradient(180deg, #33355e, #b85c48 62%, #2c4429); }
+.campo .descanso-tela.hora-madrugada .descanso-cena { background: linear-gradient(180deg, #0b1226, #223354 62%, #16281a); }
+.campo .descanso-tela.tipo-quarto .descanso-cena,
+.campo .descanso-tela.tipo-estalagem .descanso-cena,
+.campo .descanso-tela.tipo-taverna .descanso-cena,
+.campo .descanso-tela.tipo-templo .descanso-cena,
+.campo .descanso-tela.tipo-caverna .descanso-cena { background: #31222a; }
+/* Cenário ancorado embaixo na largura toda: no celular alto ele não
+   amplia nem corta as bordas (o céu continua no fundo da cena). */
+.campo .descanso-fundo {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+}
+.campo .descanso-brilho {
+  position: absolute; left: 50%; bottom: 4%; width: min(640px, 92vw); height: 46%;
+  transform: translateX(-50%);
+  background: radial-gradient(ellipse at center, rgba(255, 176, 84, 0.34) 0%, rgba(255, 140, 50, 0.13) 52%, transparent 72%);
+  pointer-events: none;
+  animation: descanso-brilho 2.6s ease-in-out infinite;
+}
+.campo .descanso-brilho.centro-camas,
+.campo .descanso-brilho.centro-altar { opacity: 0.55; }
+@keyframes descanso-brilho {
+  0%, 100% { opacity: 0.82; transform: translateX(-50%) scale(1); }
+  50% { opacity: 1; transform: translateX(-50%) scale(1.045); }
+}
+.campo .descanso-cabeca {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 30;
+  padding: calc(10px + var(--twsa-safe-area-inset-top, 0px)) 14px 22px;
+  background: linear-gradient(180deg, rgba(6, 14, 22, 0.72), transparent);
+  pointer-events: none;
+}
+.campo .descanso-titulo {
+  display: flex; align-items: center; gap: 7px;
+  font-size: clamp(17px, 4.6vw, 24px); font-weight: 800; line-height: 1.15;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.75);
+}
+.campo .descanso-chips {
+  display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px;
+}
+.campo .descanso-chips span {
+  font-size: 11.5px; font-weight: 700; padding: 2px 9px; border-radius: 999px;
+  background: rgba(10, 26, 38, 0.72); border: 1px solid rgba(159, 216, 255, 0.45);
+}
+.campo .descanso-descricao {
+  margin-top: 6px; max-width: 640px; font-size: 13px; line-height: 1.35;
+  color: #ffe9c4; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+}
+.campo .descanso-vazio {
+  position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%);
+  z-index: 20; max-width: 84vw; text-align: center; font-weight: 700;
+  background: rgba(10, 26, 38, 0.78); border: 1px solid rgba(159, 216, 255, 0.45);
+  border-radius: 12px; padding: 12px 16px;
+}
+
+/* Personagem na cena: sprite chibi ampliado, respiração calma e
+   pose conforme a atividade (sentado, deitado, guarda em pé). */
+.campo .descanso-pessoa {
+  position: absolute; width: 118px; height: 132px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  animation: descanso-respira 3.8s ease-in-out infinite;
+}
+@keyframes descanso-respira {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 0 -3px; }
+}
+.campo .descanso-pessoa.atividade-guarda { animation: descanso-guarda 5.2s ease-in-out infinite; }
+@keyframes descanso-guarda {
+  0%, 100% { translate: 0 0; rotate: -1.2deg; }
+  50% { translate: 0 -2px; rotate: 1.2deg; }
+}
+.campo .descanso-pessoa.atividade-cozinhando { animation: descanso-mexe 1.9s ease-in-out infinite; }
+@keyframes descanso-mexe {
+  0%, 100% { translate: 0 0; rotate: -1.6deg; }
+  50% { translate: 0 -2px; rotate: 1.6deg; }
+}
+.campo .descanso-pessoa.atividade-dormindo,
+.campo .descanso-pessoa.atividade-ferido { animation-duration: 5.4s; }
+.campo .descanso-corpo {
+  position: absolute; left: 50%; bottom: 30px; width: 44px; height: 44px;
+  margin-left: -22px; transform-origin: center bottom;
+  filter: drop-shadow(0 5px 5px rgba(0, 0, 0, 0.45));
+}
+.campo .descanso-cobertor {
+  position: absolute; left: 50%; bottom: 40px; width: 92px; height: 24px;
+  transform: translateX(-50%) rotate(-3deg);
+  background: linear-gradient(180deg, rgba(122, 74, 94, 0.96), rgba(93, 55, 73, 0.96));
+  border: 2.5px solid #241610; border-radius: 14px 14px 8px 8px;
+  z-index: 3;
+}
+.campo .descanso-corpo { z-index: 2; }
+.campo .descanso-rotulo {
+  position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); z-index: 4;
+  width: max-content; max-width: 132px; text-align: center;
+  background: rgba(8, 20, 30, 0.78); border: 1px solid rgba(159, 216, 255, 0.4);
+  border-radius: 9px; padding: 2px 8px 3px; line-height: 1.15;
+}
+.campo .descanso-rotulo strong { display: block; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.campo .descanso-rotulo small { display: block; font-size: 10.5px; color: #ffd98a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Balões/props da atividade */
+.campo .descanso-zzz {
+  position: absolute; right: 8px; top: 2px; font-weight: 900; color: #bfe3ff;
+  font-size: 15px; text-shadow: 0 1px 5px rgba(0, 0, 0, 0.8);
+  animation: descanso-zzz 3.2s ease-in-out infinite;
+}
+.campo .descanso-zzz span { font-size: 19px; }
+.campo .descanso-zzz span:last-child { font-size: 24px; }
+@keyframes descanso-zzz {
+  0%, 100% { translate: 0 2px; opacity: 0.65; }
+  50% { translate: 3px -4px; opacity: 1; }
+}
+.campo .descanso-balao {
+  position: absolute; right: 4px; top: 6px;
+  display: inline-flex; gap: 3px; padding: 6px 8px;
+  background: rgba(250, 246, 232, 0.94); border: 2px solid #241610;
+  border-radius: 12px;
+}
+.campo .descanso-balao::after {
+  content: ""; position: absolute; left: 10px; bottom: -7px;
+  border: 4px solid transparent; border-top-color: #241610; border-left-color: #241610;
+}
+.campo .descanso-balao i {
+  width: 5px; height: 5px; border-radius: 50%; background: #4a382c;
+  animation: descanso-ponto 1.5s ease-in-out infinite;
+}
+.campo .descanso-balao i:nth-child(2) { animation-delay: 0.25s; }
+.campo .descanso-balao i:nth-child(3) { animation-delay: 0.5s; }
+@keyframes descanso-ponto {
+  0%, 100% { translate: 0 0; opacity: 0.45; }
+  50% { translate: 0 -3px; opacity: 1; }
+}
+.campo .descanso-notas {
+  position: absolute; right: 6px; top: 0; color: #ffe9a8; font-size: 20px;
+  text-shadow: 0 1px 5px rgba(0, 0, 0, 0.8);
+  animation: descanso-notas 2.8s ease-in-out infinite;
+}
+.campo .descanso-notas span { font-size: 15px; margin-left: 2px; }
+@keyframes descanso-notas {
+  0%, 100% { translate: 0 2px; rotate: -4deg; }
+  50% { translate: 2px -5px; rotate: 5deg; }
+}
+.campo .descanso-prop {
+  position: absolute; right: 10px; bottom: 44px; z-index: 2;
+  color: #ffe9a8; font-size: 19px; font-weight: 900;
+  text-shadow: 0 1px 5px rgba(0, 0, 0, 0.85);
+  animation: descanso-prop 2.4s ease-in-out infinite;
+}
+@keyframes descanso-prop {
+  0%, 100% { translate: 0 1px; }
+  50% { translate: 0 -3px; }
+}
+.campo .descanso-prop.tigela,
+.campo .descanso-prop.lanterna {
+  width: 26px; height: 15px; border: 2.5px solid #241610;
+  background: #a8b8c4; border-radius: 3px 3px 14px 14px;
+}
+.campo .descanso-prop.lanterna {
+  width: 17px; height: 24px; border-radius: 5px;
+  background: radial-gradient(circle, #ffe9a8 0 42%, #8a5a2e 72%);
+  box-shadow: 0 0 18px 6px rgba(255, 190, 90, 0.55);
+}
+.campo .descanso-prop.livro {
+  width: 30px; height: 21px; border: 2.5px solid #241610; border-radius: 3px;
+  background: linear-gradient(90deg, #f2ead6 0 48%, #7a4a32 48% 52%, #f2ead6 52%);
+}
+.campo .descanso-prop.cuidado { color: #8df0a8; }
+.campo .descanso-prop.aura { color: #bfe3ff; }
+
+/* Fogo, vapor, fagulhas, céu */
+.campo .descanso-chama { transform-origin: center bottom; transform-box: fill-box; animation: descanso-chama 1.15s ease-in-out infinite alternate; }
+.campo .descanso-chama.media { animation-duration: 0.92s; }
+.campo .descanso-chama.pequena { animation-duration: 0.74s; }
+@keyframes descanso-chama {
+  from { transform: scale(1, 0.94) rotate(-1.6deg); }
+  to { transform: scale(1.05, 1.09) rotate(1.8deg); }
+}
+.campo .descanso-fogo.chuva { opacity: 0.72; transform-origin: 400px 410px; transform: scale(0.82); }
+.campo .descanso-vapor { animation: descanso-vapor 2.8s ease-in-out infinite; }
+@keyframes descanso-vapor {
+  0%, 100% { opacity: 0.35; translate: 0 2px; }
+  50% { opacity: 0.85; translate: 0 -3px; }
+}
+.campo .descanso-fagulhas circle { animation: descanso-fagulha 2.8s ease-in infinite; }
+@keyframes descanso-fagulha {
+  0% { translate: 0 0; opacity: 0; }
+  25% { opacity: 1; }
+  100% { translate: 10px -58px; opacity: 0; }
+}
+.campo .descanso-estrela { animation: descanso-estrela 2.6s ease-in-out infinite alternate; }
+@keyframes descanso-estrela { from { opacity: 0.35; } to { opacity: 1; } }
+.campo .descanso-nuvem { animation: descanso-nuvem 26s ease-in-out infinite alternate; }
+@keyframes descanso-nuvem { from { translate: -14px 0; } to { translate: 22px 0; } }
+
+/* Clima sobre a cena */
+.campo .descanso-chuva,
+.campo .descanso-neve,
+.campo .descanso-vento,
+.campo .descanso-vagalumes,
+.campo .descanso-tormenta {
+  position: absolute; inset: 0; pointer-events: none; z-index: 24;
+}
+.campo .descanso-chuva {
+  background: repeating-linear-gradient(102deg, transparent 0 26px, rgba(190, 220, 245, 0.34) 26px 28px, transparent 28px 54px);
+  background-size: 180px 180px;
+  animation: descanso-chuva 0.65s linear infinite;
+}
+@keyframes descanso-chuva { to { background-position: -36px 180px; } }
+.campo .descanso-neve {
+  background:
+    radial-gradient(circle, rgba(255,255,255,0.95) 0 2px, transparent 3px) 0 0 / 130px 150px,
+    radial-gradient(circle, rgba(255,255,255,0.75) 0 1.6px, transparent 2.6px) 44px 70px / 170px 190px;
+  animation: descanso-neve 7s linear infinite;
+}
+@keyframes descanso-neve { to { background-position: 30px 300px, -16px 380px; } }
+.campo .descanso-vento {
+  background: repeating-linear-gradient(176deg, transparent 0 64px, rgba(240, 248, 230, 0.13) 64px 67px, transparent 67px 130px);
+  background-size: 260px 100%;
+  animation: descanso-vento 3.4s linear infinite;
+}
+@keyframes descanso-vento { to { background-position: 260px 0; } }
+.campo .descanso-vagalumes {
+  background:
+    radial-gradient(circle, rgba(255, 233, 150, 0.8) 0 1.4px, transparent 3.5px) 12% 62% / 190px 130px,
+    radial-gradient(circle, rgba(255, 233, 150, 0.65) 0 1.2px, transparent 3px) 68% 40% / 230px 160px;
+  animation: descanso-vagalumes 4.6s ease-in-out infinite alternate;
+}
+@keyframes descanso-vagalumes {
+  from { opacity: 0.35; translate: -6px 3px; }
+  to { opacity: 0.95; translate: 8px -5px; }
+}
+.campo .descanso-tormenta {
+  background: radial-gradient(ellipse at 50% 0%, rgba(150, 70, 200, 0.32), transparent 62%);
+  animation: descanso-tormenta 5.5s ease-in-out infinite alternate;
+}
+@keyframes descanso-tormenta { from { opacity: 0.55; } to { opacity: 1; } }
+
+/* HUD mínima: condição, recuperação e ações */
+.campo .descanso-hud {
+  flex: 0 0 auto; z-index: 31;
+  padding: 10px 12px calc(10px + max(var(--bottom-padding, 0px), var(--twsa-safe-area-inset-bottom, 0px)));
+  background: linear-gradient(180deg, rgba(10, 26, 38, 0.92), rgba(7, 18, 28, 0.98));
+  border-top: 1px solid rgba(159, 216, 255, 0.4);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.campo .descanso-condicoes { display: flex; gap: 5px; flex-wrap: wrap; }
+.campo .descanso-condicoes .hud-botao { flex: 1 1 20%; min-height: 42px; }
+.campo .descanso-resumo {
+  display: flex; flex-wrap: wrap; gap: 4px 14px;
+  font-size: 12.5px; line-height: 1.35; font-variant-numeric: tabular-nums;
+}
+.campo .descanso-resumo-pessoa { white-space: nowrap; }
+.campo .descanso-acoes { display: flex; gap: 6px; flex-wrap: wrap; }
+.campo .descanso-acoes .hud-botao { flex: 1 1 30%; min-height: 52px; font-size: 14px; }
+.campo .descanso-acoes .descanso-dormir { flex-grow: 1.5; }
+
+@media (max-width: 640px) {
+  .campo .descanso-tela { --descanso-escala: 1.72; }
+  .campo .descanso-pessoa { width: 86px; height: 112px; }
+  .campo .descanso-cobertor { width: 72px; bottom: 30px; height: 18px; }
+  .campo .descanso-pessoa.atividade-dormindo .descanso-corpo,
+  .campo .descanso-pessoa.atividade-ferido .descanso-corpo { bottom: 22px; }
+  .campo .descanso-balao { right: 16px; top: -4px; padding: 4px 6px; }
+  .campo .descanso-rotulo { max-width: 90px; padding: 2px 6px 3px; }
+  .campo .descanso-rotulo strong { font-size: 10.5px; white-space: normal; }
+  .campo .descanso-rotulo small { font-size: 9.5px; white-space: normal; }
+  .campo .descanso-cabeca { padding-bottom: 14px; }
+  .campo .descanso-descricao { font-size: 12px; }
+  /* HUD compacta: tudo (condição, recuperação e os três botões) cabe
+     na tela do celular sem cortar o Encerrar descanso. */
+  .campo .descanso-hud { padding: 8px 10px calc(8px + max(var(--bottom-padding, 0px), var(--twsa-safe-area-inset-bottom, 0px))); gap: 6px; }
+  .campo .descanso-condicoes .hud-botao { min-height: 38px; font-size: 12.5px; }
+  .campo .descanso-resumo {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px;
+    font-size: 10.5px; line-height: 1.3;
+  }
+  .campo .descanso-resumo-pessoa { white-space: normal; }
+  .campo .descanso-acoes { flex-wrap: nowrap; }
+  .campo .descanso-acoes .hud-botao { flex: 1 1 0; min-height: 50px; font-size: 12.5px; padding: 6px 4px; }
+  .campo .descanso-acoes .descanso-dormir { flex-grow: 1.35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .campo .descanso-tela *,
+  .campo .descanso-tela *::before,
+  .campo .descanso-tela *::after { animation: none !important; }
+}
+.campo .descanso-tela.sem-animacao *,
+.campo .descanso-tela.sem-animacao *::before,
+.campo .descanso-tela.sem-animacao *::after { animation: none !important; }

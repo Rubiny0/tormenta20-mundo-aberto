@@ -5,14 +5,28 @@
 
 import type { api, ApiResponse } from "./api";
 import {
+  aplicarEfeito,
   danosRecorrentes,
   definicaoEfeito,
   expirarEfeitosRodada,
   modificadoresEfeitos,
   movimentoComEfeitos,
+  removerEfeito,
   temEfeito,
   LIMITE_EFEITOS,
 } from "./efeitos";
+import {
+  ehArmadilha,
+  semAcento,
+  situacoesDoAmbiente,
+  vinculosDaArma,
+  vinculosDaCelulaPerigo,
+  vinculosDaSituacao,
+  type AlvoVinculo,
+  type GatilhoVinculo,
+  type VinculoEfeito,
+} from "./vinculos";
+import { casasDaArea, cdDaArea, textoArea, type AreaEfetiva } from "./area";
 
 export type Estado = NonNullable<ApiResponse<typeof api, "batalhaEstado">["estado"]>;
 export type Combatente = Estado["combatentes"][number];
@@ -120,13 +134,115 @@ export const ocupante = (estado: Estado, x: number, y: number) =>
   estado.combatentes.find(
     (c) =>
       (c.pv > 0 || c.vital === "sangrando" || c.vital === "estabilizado") &&
-      c.x === x && c.y === y,
+      ocupaCasa(c, x, y),
   );
 
 export const atual = (estado: Estado): Combatente | undefined =>
   estado.combatentes.find((c) => c.id === estado.ordem[estado.turnoIndice]);
 
 export const armaDe = (c: Combatente): Arma => c.armas[Math.min(c.armaAtual, c.armas.length - 1)] as Arma;
+
+// ---------------------------------------------------------------------------
+// Tamanho da criatura (Livro Básico, Tabela 1-21): minúsculo/pequeno/
+// médio ocupam 1×1 quadro, grande 2×2 (3 m), enorme 3×3 (4,5 m) e
+// colossal 6×6 (9 m). x/y do combatente é o canto superior esquerdo da
+// pegada; a pegada inteira conta para colisão, movimento, alcance
+// natural corpo a corpo (= espaço ocupado), cobertura, ser atingido
+// por ataque em área e o sprite preenche a área ocupada. O mestre
+// declara `tamanho` no encontro; sem declarar vale médio, salvo
+// reconhecimento pelo nome/classe/tipo (ogro = grande, escorpião
+// gigante = enorme, dragão = colossal, goblin = pequeno).
+export type CategoriaTamanho = NonNullable<Combatente["tamanho"]>;
+
+export const PEGADA_POR_TAMANHO: Record<CategoriaTamanho, number> = {
+  minusculo: 1, pequeno: 1, medio: 1, grande: 2, enorme: 3, colossal: 6,
+};
+export const TAMANHO_NOMES: Record<CategoriaTamanho, string> = {
+  minusculo: "Minúsculo", pequeno: "Pequeno", medio: "Médio",
+  grande: "Grande", enorme: "Enorme", colossal: "Colossal",
+};
+
+const TAMANHO_RECONHECIDO: [RegExp, CategoriaTamanho][] = [
+  [/colossal|dragao|kraken|colosso/, "colossal"],
+  [/enorme|gigante|\bente\b|hidra/, "enorme"],
+  [/\bgrande\b|ogro|cavalo|minotauro|troll|serpe/, "grande"],
+  [/minusculo|falcao|\brato\b|silfide/, "minusculo"],
+  [/pequeno|goblin|hynne/, "pequeno"],
+];
+
+export function categoriaTamanho(c: Combatente): CategoriaTamanho {
+  if (c.tamanho) return c.tamanho;
+  const texto = semAcento(`${c.nome} ${c.classe} ${c.tokenTipo}`);
+  for (const [padrao, categoria] of TAMANHO_RECONHECIDO) {
+    if (padrao.test(texto)) return categoria;
+  }
+  return "medio";
+}
+
+/** Lado da pegada em quadros (1, 2, 3 ou 6). */
+export const pegada = (c: Combatente): number =>
+  PEGADA_POR_TAMANHO[categoriaTamanho(c)];
+
+/** Casas ocupadas pela pegada, a partir do canto superior esquerdo. */
+export function casasDaPegada(
+  c: Combatente,
+  x: number = c.x,
+  y: number = c.y,
+): { x: number; y: number }[] {
+  const n = pegada(c);
+  const casas: { x: number; y: number }[] = [];
+  for (let dy = 0; dy < n; dy++)
+    for (let dx = 0; dx < n; dx++) casas.push({ x: x + dx, y: y + dy });
+  return casas;
+}
+
+export const ocupaCasa = (c: Combatente, x: number, y: number): boolean => {
+  const n = pegada(c);
+  return x >= c.x && x < c.x + n && y >= c.y && y < c.y + n;
+};
+
+/** Centro da pegada (pode ser meio-quadro): foco, zoom e mira. */
+export const centroDaPegada = (c: Combatente): { x: number; y: number } => {
+  const n = pegada(c);
+  return { x: c.x + (n - 1) / 2, y: c.y + (n - 1) / 2 };
+};
+
+/** Distância de Chebyshev entre duas pegadas (adjacente = 1). */
+export function distanciaEntrePosicoes(
+  a: { x: number; y: number; n: number },
+  b: { x: number; y: number; n: number },
+): number {
+  const dx = Math.max(0, Math.max(a.x - (b.x + b.n - 1), b.x - (a.x + a.n - 1)));
+  const dy = Math.max(0, Math.max(a.y - (b.y + b.n - 1), b.y - (a.y + a.n - 1)));
+  return Math.max(dx, dy);
+}
+
+export const distanciaEntre = (a: Combatente, b: Combatente): number =>
+  distanciaEntrePosicoes(
+    { x: a.x, y: a.y, n: pegada(a) },
+    { x: b.x, y: b.y, n: pegada(b) },
+  );
+
+/** Distância da pegada até uma casa (0 = a casa é da própria pegada). */
+export const distanciaAteCasa = (c: Combatente, x: number, y: number): number =>
+  distanciaEntrePosicoes({ x: c.x, y: c.y, n: pegada(c) }, { x, y, n: 1 });
+
+/** Alcance natural corpo a corpo = espaço ocupado (Tabela 1-21). */
+export const alcanceNatural = (c: Combatente): number => pegada(c);
+
+/** Alcance efetivo da arma: corpo a corpo de criatura grande alcança
+ *  o espaço dela (grande 2, enorme 3, colossal 6 quadros). */
+export const alcanceEfetivoArma = (c: Combatente, arma: Arma): number =>
+  arma.alcance === 1 ? Math.max(1, pegada(c)) : arma.alcance;
+
+/** Mantém a pegada inteira dentro da grade (criatura grande na borda). */
+export function normalizarTamanhos(estado: Estado): void {
+  for (const c of estado.combatentes) {
+    const n = pegada(c);
+    c.x = Math.min(Math.max(0, c.x), Math.max(0, estado.mapa.largura - n));
+    c.y = Math.min(Math.max(0, c.y), Math.max(0, estado.mapa.altura - n));
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Direção travada do sprite (SÓ 4 sentidos: norte, sul, leste, oeste):
@@ -210,7 +326,9 @@ export function defesaEfetiva(
   alvo: Combatente,
   arma?: Pick<Arma, "alcance">,
 ): number {
-  let defesa = alvo.defesa + (t.cobertura.has(chave(alvo.x, alvo.y)) ? 4 : 0);
+  let defesa =
+    alvo.defesa +
+    (casasDaPegada(alvo).some((casa) => t.cobertura.has(chave(casa.x, casa.y))) ? 4 : 0);
   // Efeitos do livro: penalidade de condição mais severa (desprevenido
   // −5, vulnerável −2, indefeso −10 — não acumulam entre si) + bônus de
   // buffs (Escudo da Fé, Armadura Arcana, Imagem Espelhada… somam).
@@ -227,6 +345,19 @@ export function defesaEfetiva(
   return defesa;
 }
 
+export const elevacaoDaPegada = (t: Terreno, c: Combatente): number =>
+  Math.max(0, ...casasDaPegada(c).map((casa) => t.elevacao.get(chave(casa.x, casa.y)) ?? 0));
+
+/** Linha de visão entre pegadas: basta um par de casas enxergando. */
+export function visaoEntre(t: Terreno, a: Combatente, b: Combatente): boolean {
+  const casasA = casasDaPegada(a);
+  const casasB = casasDaPegada(b);
+  const pares = casasA
+    .flatMap((ca) => casasB.map((cb) => ({ ca, cb, d: dist(ca.x, ca.y, cb.x, cb.y) })))
+    .sort((p, q) => p.d - q.d);
+  return pares.some(({ ca, cb }) => temVisao(t, ca.x, ca.y, cb.x, cb.y));
+}
+
 export function alcanca(
   _estado: Estado,
   t: Terreno,
@@ -235,12 +366,12 @@ export function alcanca(
   arma: Arma,
 ): boolean {
   const bonusAltura =
-    arma.alcance > 1 && (t.elevacao.get(chave(atacante.x, atacante.y)) ?? 0) > (t.elevacao.get(chave(alvo.x, alvo.y)) ?? 0)
+    arma.alcance > 1 && elevacaoDaPegada(t, atacante) > elevacaoDaPegada(t, alvo)
       ? 1
       : 0;
   return (
-    dist(atacante.x, atacante.y, alvo.x, alvo.y) <= arma.alcance + bonusAltura &&
-    temVisao(t, atacante.x, atacante.y, alvo.x, alvo.y)
+    distanciaEntre(atacante, alvo) <= alcanceEfetivoArma(atacante, arma) + bonusAltura &&
+    visaoEntre(t, atacante, alvo)
   );
 }
 
@@ -266,19 +397,36 @@ export function caminhos(estado: Estado, t: Terreno, c: Combatente, maximo: numb
       const a = x + dx;
       const b = y + dy;
       const k = chave(a, b);
-      if (a < 0 || b < 0 || a >= estado.mapa.largura || b >= estado.mapa.altura) continue;
-      if (t.paredes.has(k)) continue;
-      const outro = ocupante(estado, a, b);
-      const bloqueia =
-        outro && outro.id !== c.id &&
-        ((c.lado === "inimigo" && outro.lado !== "inimigo") ||
-          (c.lado !== "inimigo" && outro.lado === "inimigo"));
+      // A pegada inteira tem de caber: nenhuma casa fora da grade, em
+      // parede ou sobre um oponente (aliado pode atravessar, como antes).
+      const casasDestino = casasDaPegada(c, a, b);
+      if (
+        casasDestino.some(
+          (casa) =>
+            casa.x < 0 || casa.y < 0 ||
+            casa.x >= estado.mapa.largura || casa.y >= estado.mapa.altura ||
+            t.paredes.has(chave(casa.x, casa.y)),
+        )
+      )
+        continue;
+      const bloqueia = casasDestino.some((casa) => {
+        const outro = ocupante(estado, casa.x, casa.y);
+        return (
+          outro && outro.id !== c.id &&
+          ((c.lado === "inimigo" && outro.lado !== "inimigo") ||
+            (c.lado !== "inimigo" && outro.lado === "inimigo"))
+        );
+      });
       if (bloqueia && maximo < 99) continue;
-      const subida = Math.max(
+      const elevDestino = Math.max(
         0,
-        (t.elevacao.get(k) ?? 0) - (t.elevacao.get(chave(x, y)) ?? 0),
+        ...casasDestino.map((casa) => t.elevacao.get(chave(casa.x, casa.y)) ?? 0),
       );
-      const custo = origem.custo + (t.dificil.has(k) || t.agua.has(k) ? 2 : 1) + subida;
+      const subida = Math.max(0, elevDestino - elevacaoDaPegada(t, { ...c, x, y }));
+      const terrenoRuim = casasDestino.some(
+        (casa) => t.dificil.has(chave(casa.x, casa.y)) || t.agua.has(chave(casa.x, casa.y)),
+      );
+      const custo = origem.custo + (terrenoRuim ? 2 : 1) + subida;
       if (custo > maximo) continue;
       const existente = resultado.get(k);
       if (!existente || custo < existente.custo) {
@@ -644,6 +792,359 @@ export function apagarChamas(estado: Estado, c: Combatente): ResultadoApagarCham
   return { combatente: c, dado, bonus, total, passou };
 }
 
+// ---------------------------------------------------------------------------
+// Vínculos fonte → efeito (vinculos.ts): habilidade, arma, magia, item,
+// armadilha do cenário e situação/ambiente aplicam o efeito sozinhos
+// quando o gatilho cumpre — acerto, crítico, uso, pisar/entrar, início
+// do turno — com teste de resistência (Fortitude/Reflexos/Vontade vs
+// CD, 20 natural passa e 1 natural falha), dano próprio da fonte,
+// duração em rodadas e aviso no log/apresentação. O jogador continua
+// sem ativar efeito na mão.
+// ---------------------------------------------------------------------------
+
+export interface ResultadoVinculo {
+  fonte: string;
+  efeito: string;
+  alvoNome: string;
+  /** O efeito entrou (ou foi removido, no vínculo de remoção). */
+  aplicou: boolean;
+  resistiu: boolean;
+  dano: number;
+  /** Texto curto para a apresentação ("⚠️ Envenenado!", "🛡️ Resistiu!"). */
+  texto: string;
+  resistencia?: { nome: string; dado: number; bonus: number; total: number; cd: number };
+}
+
+const RESISTENCIA_ROTULO = { fort: "Fortitude", ref: "Reflexos", von: "Vontade" } as const;
+
+/** Imunidade conhecida ao efeito da situação (visão no escuro etc.). */
+function imuneAoEfeito(c: Combatente, efeito: string): boolean {
+  const def = definicaoEfeito(efeito);
+  if (!def) return false;
+  const ficha = `${c.classe} ${c.pericias} ${c.aparencia} ${c.tokenTipo}`.toLowerCase();
+  if (def.id === "escuridao-total")
+    return /vis[aã]o no escuro|enxerga no escuro|cegueira|imune a escurid/.test(ficha);
+  if (def.id === "tormenta") return /lefeu|lefou/.test(ficha);
+  if (
+    ["fumaca-densa", "sufocamento", "fatigado"].includes(def.id) &&
+    temEfeito(c, "Suporte Ambiental")
+  )
+    return true;
+  return false;
+}
+
+function alvosDoVinculo(
+  estado: Estado,
+  vinculo: VinculoEfeito,
+  alvo: Combatente,
+  usuario?: Combatente,
+): Combatente[] {
+  const presentes = estado.combatentes.filter(
+    (c) => c.situacao === "presente" && c.vital !== "morto" && c.vital !== "fora",
+  );
+  switch (vinculo.alvo) {
+    case "si":
+      return usuario ? [usuario] : [alvo];
+    case "todos":
+      return presentes;
+    case "aliados": {
+      const ladoUsuario = usuario?.lado ?? alvo.lado;
+      return presentes.filter((c) =>
+        ladoUsuario === "inimigo"
+          ? c.lado === "inimigo"
+          : c.lado === "heroi" || c.lado === "aliado",
+      );
+    }
+    case "inimigos": {
+      const ladoUsuario = usuario?.lado ?? alvo.lado;
+      return presentes.filter((c) =>
+        ladoUsuario === "inimigo"
+          ? c.lado === "heroi" || c.lado === "aliado"
+          : c.lado === "inimigo",
+      );
+    }
+    default:
+      return [alvo];
+  }
+}
+
+/**
+ * Dispara os vínculos de uma fonte cujo gatilho cumpriu. Devolve um
+ * resultado por efeito/alvo para a apresentação mostrar o aviso visual
+ * junto do golpe/uso/pisada.
+ */
+export function dispararVinculos(
+  estado: Estado,
+  fonteNome: string,
+  vinculos: VinculoEfeito[],
+  alvo: Combatente,
+  opcoes: {
+    gatilhos: GatilhoVinculo[];
+    critico?: boolean;
+    usuario?: Combatente;
+    somenteAlvos?: AlvoVinculo[];
+  },
+): ResultadoVinculo[] {
+  const resultados: ResultadoVinculo[] = [];
+  const cabem = vinculos.filter(
+    (v) =>
+      (opcoes.gatilhos.includes(v.gatilho) ||
+        (opcoes.critico && v.gatilho === "critico")) &&
+      (!opcoes.somenteAlvos || opcoes.somenteAlvos.includes(v.alvo)),
+  );
+  for (const vinculo of cabem) {
+    for (const quem of alvosDoVinculo(estado, vinculo, alvo, opcoes.usuario)) {
+      if (quem.vital === "morto" || quem.vital === "fora") continue;
+      if (quem.pv <= 0 && !vinculo.remover) continue;
+      if (vinculo.efeito && !vinculo.remover && imuneAoEfeito(quem, vinculo.efeito)) {
+        estado.log.push(
+          `🛡️ ${quem.nome} é imune a ${vinculo.efeito} (${fonteNome}) — nada acontece.`,
+        );
+        continue;
+      }
+      // Teste de resistência da fonte: passou, não entra dano nem efeito.
+      let resistencia: ResultadoVinculo["resistencia"];
+      if (vinculo.resistencia !== "nenhuma") {
+        const cd = vinculo.cd ?? 15;
+        const nomeResistencia = RESISTENCIA_ROTULO[vinculo.resistencia];
+        let bonus = quem[vinculo.resistencia];
+        let tratamento = false;
+        if (vinculo.resistencia === "fort" && quem.tratamentoBonusFort > 0) {
+          bonus += quem.tratamentoBonusFort;
+          tratamento = true;
+        }
+        const dado = rolar(20);
+        const total = dado + bonus;
+        const passou = dado === 20 || (dado > 1 && total >= cd);
+        estado.log.push(
+          `${linhaDado(`1d20 (${nomeResistencia} de ${quem.nome} — ${fonteNome})`, [dado], bonus, total)} vs CD ${cd}${tratamento ? " (+5 do Tratamento)" : ""}`,
+        );
+        if (tratamento) {
+          quem.tratamentoBonusFort = 0;
+          quem.condicoes = quem.condicoes.filter((q) => !/^tratamento/i.test(q));
+        }
+        resistencia = { nome: nomeResistencia, dado, bonus, total, cd };
+        if (passou) {
+          estado.log.push(
+            `🛡️ ${quem.nome} resiste a ${fonteNome} (${nomeResistencia} ${total} ≥ CD ${cd})${vinculo.efeito ? `: nada de ${vinculo.efeito}` : ""}.`,
+          );
+          resultados.push({
+            fonte: fonteNome, efeito: vinculo.efeito, alvoNome: quem.nome,
+            aplicou: false, resistiu: true, dano: 0,
+            texto: `🛡️ ${quem.nome} resistiu (${nomeResistencia})`,
+            resistencia,
+          });
+          continue;
+        }
+      }
+      // Dano próprio da fonte (armadilha, ácido, queda...).
+      let dano = 0;
+      if (vinculo.dano && vinculo.dano[0] > 0) {
+        const [qtd, faces, bonusDano] = vinculo.dano;
+        const rolagem = rolarDados(qtd, faces);
+        dano = Math.max(0, rolagem.soma + bonusDano);
+        estado.log.push(
+          linhaDado(`${qtd}d${faces} (${fonteNome})`, rolagem.dados, bonusDano, dano),
+        );
+        aplicarDano(estado, quem, dano);
+        estado.log.push(
+          `💥 ${fonteNome}: ${quem.nome} sofre −${dano} PV${vinculo.tipoDano ? ` de ${vinculo.tipoDano}` : ""} (${quem.pv}/${quem.pvMax} PV${(quem.vital as string) === "morto" ? " — morreu! 💀" : (quem.vital as string) === "fora" ? " — fora de combate!" : quem.pv <= 0 ? " — caiu inconsciente e sangrando! 🩸" : ""}).`,
+        );
+      }
+      if (!vinculo.efeito) {
+        resultados.push({
+          fonte: fonteNome, efeito: "", alvoNome: quem.nome,
+          aplicou: dano > 0, resistiu: false, dano,
+          texto: dano > 0 ? `💥 −${dano} PV (${fonteNome})` : "",
+          resistencia,
+        });
+        continue;
+      }
+      if (vinculo.remover) {
+        const removeu = removerEfeito(estado, quem, vinculo.efeito);
+        if (removeu && /envenenad|doente|veneno/i.test(vinculo.efeito)) {
+          quem.efeitoContinuoNome = "";
+          quem.efeitoContinuoCd = null;
+        }
+        resultados.push({
+          fonte: fonteNome, efeito: vinculo.efeito, alvoNome: quem.nome,
+          aplicou: removeu, resistiu: false, dano,
+          texto: removeu ? `✚ Sem ${vinculo.efeito}!` : "",
+          resistencia,
+        });
+        continue;
+      }
+      if (quem.pv <= 0) continue; // caiu com o dano da fonte: sem efeito novo
+      const def = definicaoEfeito(vinculo.efeito);
+      let aplicou = false;
+      let jaEstava = false;
+      if (def?.id === "em-chamas") {
+        const r = aplicarQueimando(estado, quem);
+        aplicou = r !== null;
+        jaEstava = r === "renovou";
+      } else {
+        const r = aplicarEfeito(estado, quem, vinculo.efeito, {
+          rodadas: vinculo.rodadas,
+        });
+        aplicou = r !== null;
+        jaEstava = r?.jaEstava ?? false;
+      }
+      if (aplicou && def && (def.categoria === "veneno" || def.categoria === "doenca" || def.id === "envenenado" || def.id === "doente")) {
+        quem.efeitoContinuoNome = vinculo.efeito;
+        quem.efeitoContinuoCd = vinculo.cd ?? 15;
+      }
+      const icone = def?.categoria === "buff" ? "✨" : def?.categoria === "veneno" || def?.categoria === "doenca" ? "☠️" : "⚠️";
+      resultados.push({
+        fonte: fonteNome, efeito: vinculo.efeito, alvoNome: quem.nome,
+        aplicou, resistiu: false, dano,
+        texto: aplicou
+          ? `${icone} ${quem.nome}: ${def?.nome ?? vinculo.efeito}${jaEstava ? " (renovado)" : ""}!`
+          : "",
+        resistencia,
+      });
+    }
+  }
+  return resultados;
+}
+
+/**
+ * Situações da cena (declaradas + ambiente: escuridão, fumaça,
+ * Tormenta, frio/calor extremo) entram em quem está presente. Só os
+ * vínculos de entrar sem resistência — os de início do turno e os com
+ * resistência cobram no turno do dono (efeitosInicioTurno).
+ */
+export function aplicarSituacoesAmbiente(estado: Estado, quem?: Combatente): void {
+  const situacoes = [...(estado.situacoes ?? []), ...situacoesDoAmbiente(estado)];
+  const alvos = quem
+    ? [quem]
+    : estado.combatentes.filter((c) => c.situacao === "presente" && c.pv > 0);
+  for (const situacao of situacoes) {
+    const vinculos = vinculosDaSituacao(situacao).filter(
+      (v) =>
+        v.efeito &&
+        ((v.gatilho === "entrar" && v.resistencia === "nenhuma") ||
+          // Fumaça densa: o efeito entra na cena e a cobrança
+          // (Fortitude CD 10 ou perde o turno) é no início do turno.
+          (v.gatilho === "inicio-turno" &&
+            definicaoEfeito(v.efeito)?.id === "fumaca-densa")),
+    );
+    for (const alvo of alvos) {
+      for (const vinculo of vinculos) {
+        if (alvo.pv <= 0 || alvo.vital === "morto" || alvo.vital === "fora") continue;
+        if (temEfeito(alvo, vinculo.efeito) || imuneAoEfeito(alvo, vinculo.efeito))
+          continue;
+        aplicarEfeito(estado, alvo, vinculo.efeito, {
+          rodadas: vinculo.rodadas,
+          silencioso: true,
+        });
+        estado.log.push(
+          `🌫️ ${situacao.nome}: ${alvo.nome} está sob efeito de ${vinculo.efeito}.`,
+        );
+      }
+    }
+  }
+}
+
+/**
+ * Leitura do estado: situação/ambiente e perigo contínuo onde o
+ * combatente já está parado entram como efeito visível, sem rolar
+ * dano nem resistência na abertura (isso cobra no jogo: pisar, entrar
+ * e início do turno). Idempotente — reabrir não escalona.
+ */
+export function normalizarSituacoes(estado: Estado): void {
+  aplicarSituacoesAmbiente(estado);
+  const t = terreno(estado);
+  for (const c of estado.combatentes) {
+    if (c.situacao !== "presente" || c.pv <= 0) continue;
+    const celula = estado.mapa.perigo.find((p) => p.x === c.x && p.y === c.y);
+    if (!celula || !t.perigo.has(chave(c.x, c.y))) continue;
+    for (const vinculo of vinculosDaCelulaPerigo(celula)) {
+      if (vinculo.gatilho !== "entrar" || vinculo.resistencia !== "nenhuma") continue;
+      if (!vinculo.efeito || temEfeito(c, vinculo.efeito) || imuneAoEfeito(c, vinculo.efeito))
+        continue;
+      aplicarEfeito(estado, c, vinculo.efeito, {
+        rodadas: vinculo.rodadas,
+        silencioso: true,
+      });
+      estado.log.push(
+        `⚠️ ${celula.rotulo ?? "Perigo"}: ${c.nome} está sob efeito de ${vinculo.efeito}.`,
+      );
+    }
+  }
+}
+
+/**
+ * Pisou/entrou numa casa de perigo: armadilha dispara (uma vez só —
+ * depois fica desarmada), perigo contínuo aplica o efeito. Devolve os
+ * resultados para a apresentação avisar na tela.
+ */
+export function dispararPerigoCelula(
+  estado: Estado,
+  quem: Combatente,
+  x: number,
+  y: number,
+): ResultadoVinculo[] {
+  const celula = estado.mapa.perigo.find((p) => p.x === x && p.y === y);
+  if (!celula || quem.pv <= 0) return [];
+  const rotulo = celula.rotulo?.trim() || "Perigo";
+  const vinculos = vinculosDaCelulaPerigo(celula);
+  if (vinculos.length === 0) return [];
+  const chaveCasa = chave(x, y);
+  const armadilha = ehArmadilha(rotulo) || vinculos.some((v) => v.gatilho === "pisar");
+  if (armadilha && (estado.armadilhasDisparadas ?? []).includes(chaveCasa)) return [];
+  // Perigo contínuo com o efeito já ativo não cobra de novo ao andar
+  // dentro dele (o dano por rodada cobra no início do turno).
+  const cabem = vinculos.filter(
+    (v) => armadilha || !v.efeito || !temEfeito(quem, v.efeito),
+  );
+  if (cabem.length === 0) return [];
+  estado.log.push(
+    armadilha
+      ? `🪤 ${quem.nome} pisa em ${rotulo} (${posicaoTexto(x, y)}) — a armadilha dispara!`
+      : `⚠️ ${quem.nome} entra em ${rotulo} (${posicaoTexto(x, y)})!`,
+  );
+  if (armadilha) {
+    estado.armadilhasDisparadas = [...(estado.armadilhasDisparadas ?? []), chaveCasa];
+  }
+  return dispararVinculos(estado, rotulo, cabem, quem, {
+    gatilhos: ["pisar", "entrar"],
+  });
+}
+
+/**
+ * Saiu da casa de perigo contínuo: o efeito do lugar sai junto (lava,
+ * ácido, fumaça, escuridão da casa, areia movediça...), salvo se a
+ * situação da cena também impõe o mesmo efeito.
+ */
+export function sairPerigoCelula(
+  estado: Estado,
+  quem: Combatente,
+  de: { x: number; y: number },
+  para: { x: number; y: number },
+): void {
+  const celulaDe = estado.mapa.perigo.find((p) => p.x === de.x && p.y === de.y);
+  if (!celulaDe) return;
+  const celulaPara = estado.mapa.perigo.find((p) => p.x === para.x && p.y === para.y);
+  if (celulaPara && (celulaPara.rotulo ?? "") === (celulaDe.rotulo ?? "")) return;
+  const situacoes = [...(estado.situacoes ?? []), ...situacoesDoAmbiente(estado)];
+  const efeitosDaCena = new Set(
+    situacoes.flatMap((s) =>
+      vinculosDaSituacao(s)
+        .map((v) => definicaoEfeito(v.efeito)?.id)
+        .filter(Boolean),
+    ),
+  );
+  for (const vinculo of vinculosDaCelulaPerigo(celulaDe)) {
+    if (vinculo.gatilho !== "entrar" || !vinculo.efeito) continue;
+    const def = definicaoEfeito(vinculo.efeito);
+    if (def && efeitosDaCena.has(def.id)) continue;
+    if (removerEfeito(estado, quem, vinculo.efeito, { silencioso: true }))
+      estado.log.push(
+        `💨 ${quem.nome} sai de ${celulaDe.rotulo ?? "perigo"}: não está mais sob efeito de ${def?.nome ?? vinculo.efeito}.`,
+      );
+  }
+}
+
 // --- Perícia Cura (Primeiros Socorros, Tratamento, Cuidados Prolongados) ---
 
 const bonusTreinamento = (nivel: number): number =>
@@ -742,11 +1243,22 @@ export interface PermissaoDescanso {
   motivo: string;
 }
 
-/** Descanso liberado? Só fora de combate E com local do mestre ou item. */
+/** Fora de combate para descansar: combate encerrado OU cena de
+ *  descanso declarada pelo mestre (grupo parou para descansar). */
+export function foraDeCombateDescanso(estado: Estado): boolean {
+  return !!estado.encerrado || !!estado.descansoCena?.ativa;
+}
+
+/** Descanso liberado? Só fora de combate E com local do mestre ou item.
+ *  Cena de descanso declarada já é o local: vale o nome dela (ou o da
+ *  cena) mesmo sem descansoLocal/item. */
 export function permissaoDescanso(estado: Estado): PermissaoDescanso {
-  const local = (estado.descansoLocal ?? "").trim();
+  const cena = estado.descansoCena?.ativa ? estado.descansoCena : null;
+  const local =
+    (estado.descansoLocal ?? "").trim() ||
+    (cena ? (cena.local ?? "").trim() || estado.cena : "");
   const item = itemDeDormir(estado);
-  if (!estado.encerrado)
+  if (!foraDeCombateDescanso(estado))
     return { liberado: false, local, item, motivo: "Descanso é noite de pelo menos 8h — só fora de combate." };
   if (local || item)
     return { liberado: true, local, item, motivo: "" };
@@ -799,6 +1311,8 @@ export interface ResultadoAtaque {
   dadosDano: { rotulo: string; dados: number[]; faces: number; total: number }[];
   /** Flecha de fogo que acertou e deixou o alvo Queimando 🔥. */
   queimando?: boolean;
+  /** Efeitos ligados à arma/magia que dispararam no acerto (avisos). */
+  efeitos?: string[];
 }
 
 /** Chance de acerto no d20 do T20: 1 natural erra, 20 natural acerta. */
@@ -819,8 +1333,8 @@ export function bonusAtaque(
   arma: Arma,
 ): { bonus: number; bonusAltura: number; forcaTouro: number; efeitosAtaque: number; naoLetal: boolean } {
   const t = terreno(estado);
-  const alturaAtacante = t.elevacao.get(chave(atacante.x, atacante.y)) ?? 0;
-  const alturaAlvo = t.elevacao.get(chave(alvo.x, alvo.y)) ?? 0;
+  const alturaAtacante = elevacaoDaPegada(t, atacante);
+  const alturaAlvo = elevacaoDaPegada(t, alvo);
   const bonusAltura = alturaAtacante > alturaAlvo ? 1 : 0;
   // Efeitos do livro no ataque/dano: Bênção/Arma Mágica +1, Perdição −1,
   // agarrado/enredado/ofuscado −2, caído −5 corpo a corpo, Força do
@@ -945,11 +1459,235 @@ export function resolverAtaque(
       `(${alvo.nome}: ${alvo.pv}/${alvo.pvMax} PV${pvAntes > 0 && alvo.pv <= 0 ? (alvo.vital === "fora" ? " — fora de combate!" : alvo.vital === "morto" ? " — morreu! 💀" : " — caiu inconsciente e sangrando! 🩸") : ""})`,
   );
   const queimando = tiroDeFogo ? aplicarQueimando(estado, alvo) !== null : false;
+  // Efeitos ligados à arma/magia (envenenada, sanguinária, derrubadora,
+  // Bola de Fogo que deixa Em Chamas, Sono empunhado...): ao acertar —
+  // e os de crítico só no crítico — o efeito entra no alvo, com a
+  // resistência/CD/duração do vínculo. Flecha de fogo já aplicou o
+  // Queimando acima; o vínculo Em Chamas dela não cobra de novo.
+  const vinculosArma = vinculosDaArma(arma).filter(
+    (v) => !(tiroDeFogo && definicaoEfeito(v.efeito)?.id === "em-chamas"),
+  );
+  const efeitos =
+    alvo.pv > 0
+      ? dispararVinculos(estado, arma.nome, vinculosArma, alvo, {
+          gatilhos: ["acerto"],
+          critico: foiCritico,
+          usuario: atacante,
+        })
+          .map((r) => r.texto)
+          .filter(Boolean)
+      : [];
   return {
     acertou: true, dano, dado, bonus, total, defesa,
     critico: foiCritico, falhaCritica: false, defendeu: false, dadosDano,
     queimando,
+    efeitos,
   };
+}
+
+
+// ---------------------------------------------------------------------------
+// Ataque/efeito em ÁREA (area.ts): o jogador mira o centro (esfera/
+// quadrado/cilindro) ou a direção (cone/linha); todos com alguma casa
+// da pegada dentro da área são atingidos — aliados e o próprio usuário
+// inclusive (cone/linha nascem adjacentes e poupam quem usa). O dano é
+// rolado UMA vez; cada criatura faz seu teste de resistência (passou =
+// metade do dano, ou nada se a resistência anula; falhou = inteiro e os
+// efeitos ligados à fonte entram). Parede interrompe a área.
+// ---------------------------------------------------------------------------
+
+export interface FonteArea {
+  nome: string;
+  area: AreaEfetiva;
+  tipo: "dano" | "cura" | "buff" | "condicao";
+  /** [quantidade, faces, bônus] do dano/cura; quantidade 0 = sem dano. */
+  dados: [number, number, number];
+  /** Bônus extra somado ao dano (buffs de dano de quem usa). */
+  bonusExtra?: number;
+  /** Condição legada aplicada em quem falhar (habilidade.condicao). */
+  condicao?: string;
+  bonusDefesa?: number;
+  vinculos: VinculoEfeito[];
+  /** CD padrão quando a área não declara (habilidade.cd ou 10+Des). */
+  cdPadrao: number;
+}
+
+export interface ResultadoAreaAlvo {
+  alvo: Combatente;
+  dano: number;
+  cura: number;
+  resistiu: boolean;
+  resistencia?: { nome: string; dado: number; bonus: number; total: number; cd: number };
+  textosEfeito: string[];
+}
+
+export interface ResultadoArea {
+  casas: Set<string>;
+  atingidos: ResultadoAreaAlvo[];
+  dadosDano: { rotulo: string; dados: number[]; faces: number; total: number }[];
+  /** Efeitos em si/aliados disparados uma vez (não por alvo da área). */
+  textosGerais: string[];
+}
+
+/** Casas da área a partir da mira (centro ou direção), já sem parede. */
+export function casasDaMiraArea(
+  estado: Estado,
+  usuario: Combatente,
+  area: AreaEfetiva,
+  origem: { x: number; y: number },
+): Set<string> {
+  const t = terreno(estado);
+  return casasDaArea(
+    area,
+    origem,
+    centroDaPegada(usuario),
+    estado.mapa,
+    (x, y) => t.paredes.has(chave(x, y)),
+    (ax, ay, bx, by) => temVisao(t, ax, ay, bx, by),
+  );
+}
+
+/** Quem está na área: basta uma casa da pegada dentro dela. */
+export function alvosNaArea(
+  estado: Estado,
+  usuario: Combatente,
+  area: AreaEfetiva,
+  casas: Set<string>,
+  tipo: FonteArea["tipo"],
+): Combatente[] {
+  const ladoUsuario = usuario.lado;
+  const ehAliado = (c: Combatente) =>
+    ladoUsuario === "inimigo"
+      ? c.lado === "inimigo"
+      : c.lado === "heroi" || c.lado === "aliado";
+  return estado.combatentes.filter((c) => {
+    if (c.situacao === "fora" || c.vital === "morto" || c.vital === "fora") return false;
+    if (tipo === "buff" && c.pv <= 0) return false;
+    if (area.alvos === "aliados" && !ehAliado(c)) return false;
+    if (area.alvos === "inimigos" && ehAliado(c)) return false;
+    return casasDaPegada(c).some((casa) => casas.has(chave(casa.x, casa.y)));
+  });
+}
+
+export function resolverArea(
+  estado: Estado,
+  usuario: Combatente,
+  fonte: FonteArea,
+  origem: { x: number; y: number },
+): ResultadoArea {
+  const { area } = fonte;
+  const casas = casasDaMiraArea(estado, usuario, area, origem);
+  const atingidos = alvosNaArea(estado, usuario, area, casas, fonte.tipo);
+  const cd = cdDaArea(area, fonte.cdPadrao);
+  estado.log.push(
+    `💥 ${fonte.nome} (${textoArea(area, fonte.cdPadrao).replace("💥 Área: ", "")}) em ${posicaoTexto(origem.x, origem.y)}: ${
+      atingidos.length > 0
+        ? `na área: ${atingidos.map((c) => c.nome).join(", ")}`
+        : "ninguém na área"
+    }.`,
+  );
+  // Efeitos em si/aliados/todos da fonte disparam uma vez, não por alvo.
+  const textosGerais = dispararVinculos(
+    estado,
+    fonte.nome,
+    fonte.vinculos.filter((v) => v.alvo !== "alvo"),
+    usuario,
+    { gatilhos: ["uso", "acerto"], usuario },
+  )
+    .map((r) => r.texto)
+    .filter(Boolean);
+  const vinculosAlvo = fonte.vinculos.filter((v) => v.alvo === "alvo");
+  const [qtd, faces, bonusDados] = fonte.dados;
+  const dadosDano: ResultadoArea["dadosDano"] = [];
+  let totalRolado = 0;
+  if ((fonte.tipo === "dano" || fonte.tipo === "cura") && qtd > 0) {
+    const rolagem = rolarDados(qtd, faces);
+    totalRolado = Math.max(0, rolagem.soma + bonusDados + (fonte.bonusExtra ?? 0));
+    estado.log.push(
+      linhaDado(
+        `${qtd}d${faces} (${fonte.nome})`,
+        rolagem.dados,
+        bonusDados + (fonte.bonusExtra ?? 0),
+        totalRolado,
+      ),
+    );
+    dadosDano.push({ rotulo: `${qtd}d${faces}`, dados: rolagem.dados, faces, total: totalRolado });
+  }
+  const naoLetal = estado.naoLetal && usuario.lado !== "inimigo";
+  const resultados: ResultadoAreaAlvo[] = [];
+  for (const alvo of atingidos) {
+    let resistiu = false;
+    let resistencia: ResultadoAreaAlvo["resistencia"];
+    if (
+      area.resistencia !== "nenhuma" &&
+      (fonte.tipo === "dano" || fonte.tipo === "condicao")
+    ) {
+      const nomeResistencia = RESISTENCIA_ROTULO[area.resistencia];
+      let bonus = alvo[area.resistencia];
+      let tratamento = false;
+      if (area.resistencia === "fort" && alvo.tratamentoBonusFort > 0) {
+        bonus += alvo.tratamentoBonusFort;
+        tratamento = true;
+      }
+      const dado = rolar(20);
+      const total = dado + bonus;
+      resistiu = dado === 20 || (dado > 1 && total >= cd);
+      estado.log.push(
+        `${linhaDado(`1d20 (${nomeResistencia} de ${alvo.nome} — ${fonte.nome})`, [dado], bonus, total)} vs CD ${cd}${tratamento ? " (+5 do Tratamento)" : ""}`,
+      );
+      if (tratamento) {
+        alvo.tratamentoBonusFort = 0;
+        alvo.condicoes = alvo.condicoes.filter((q) => !/^tratamento/i.test(q));
+      }
+      resistencia = { nome: nomeResistencia, dado, bonus, total, cd };
+    }
+    let dano = 0;
+    let cura = 0;
+    if (fonte.tipo === "dano" && totalRolado > 0) {
+      dano = resistiu ? (area.metade ? Math.floor(totalRolado / 2) : 0) : totalRolado;
+      const pvAntes = alvo.pv;
+      if (dano > 0) aplicarDano(estado, alvo, dano, { naoLetal });
+      estado.log.push(
+        resistiu
+          ? `🛡️ ${alvo.nome} passa na resistência${dano > 0 ? ` e sofre metade: −${dano} PV (${alvo.pv}/${alvo.pvMax} PV)` : " e não sofre dano"}.`
+          : `${alvo.nome} sofre −${dano} PV (${alvo.pv}/${alvo.pvMax} PV${pvAntes > 0 && alvo.pv <= 0 ? (alvo.vital === "fora" ? " — fora de combate!" : alvo.vital === "morto" ? " — morreu! 💀" : " — caiu inconsciente e sangrando! 🩸") : ""}).`,
+      );
+    } else if (fonte.tipo === "cura" && totalRolado > 0) {
+      cura = totalRolado;
+      const rCura = aplicarCura(alvo, cura);
+      estado.log.push(
+        `✚ ${alvo.nome} recupera ${cura} PV (${alvo.pv}/${alvo.pvMax})${rCura.acordou ? " — recobra a consciência!" : rCura.estabilizou ? " — estabilizado, para de sangrar." : ""}`,
+      );
+    }
+    // Efeitos ligados entram em quem falhou (ou sem resistência da
+    // área, com a resistência própria do vínculo). Quem resistiu à
+    // área não recebe a condição dela.
+    const textosEfeito: string[] = [];
+    if (!resistiu && alvo.pv > 0) {
+      const vinculos =
+        area.resistencia !== "nenhuma"
+          ? vinculosAlvo.map((v) => ({ ...v, resistencia: "nenhuma" as const, cd: null }))
+          : vinculosAlvo;
+      textosEfeito.push(
+        ...dispararVinculos(estado, fonte.nome, vinculos, alvo, {
+          gatilhos: ["uso", "acerto"],
+          usuario,
+        })
+          .map((r) => r.texto)
+          .filter(Boolean),
+      );
+      if (textosEfeito.length === 0 && fonte.condicao) {
+        if (fonte.bonusDefesa) alvo.defesa += fonte.bonusDefesa;
+        aplicarEfeito(estado, alvo, fonte.condicao, { silencioso: true });
+        estado.log.push(`⚠️ ${alvo.nome}: ${fonte.condicao}.`);
+        textosEfeito.push(`⚠️ ${alvo.nome}: ${fonte.condicao.split(" (")[0]}!`);
+      }
+    } else if (resistiu && fonte.tipo === "condicao") {
+      estado.log.push(`🛡️ ${alvo.nome} resiste a ${fonte.nome}.`);
+    }
+    resultados.push({ alvo, dano, cura, resistiu, resistencia, textosEfeito });
+  }
+  return { casas, atingidos: resultados, dadosDano, textosGerais };
 }
 
 // ---------------------------------------------------------------------------
@@ -1047,7 +1785,10 @@ export function podeContraAtacar(
         ? atacante.lado === "inimigo"
         : false;
   if (!oponentesDeVerdade) return null;
-  if (dist(defensor.x, defensor.y, atacante.x, atacante.y) > (opcoes.distanciaMaxima ?? 1))
+  if (
+    distanciaEntre(defensor, atacante) >
+    (opcoes.distanciaMaxima ?? alcanceNatural(defensor))
+  )
     return null;
   if (defensor.condicoes.includes("Caído")) return null;
   if (defensor.condicoes.some((q) => CONDICAO_SEM_REACAO.test(q))) return null;
@@ -1076,11 +1817,14 @@ export function defensoresAoSair(
   if (quem.pv <= 0) return [];
   // Quem ainda está na casa `de` (adjacente): a reação interrompe o passo
   // e resolve em adjacência, distância 1 — nunca golpeando a 2 casas.
+  const n = pegada(quem);
   const defensores = estado.combatentes.filter(
     (c) =>
       c.id !== quem.id &&
-      dist(c.x, c.y, de.x, de.y) <= 1 &&
-      dist(c.x, c.y, para.x, para.y) > 1 &&
+      distanciaEntrePosicoes({ x: c.x, y: c.y, n: pegada(c) }, { x: de.x, y: de.y, n }) <=
+        alcanceNatural(c) &&
+      distanciaEntrePosicoes({ x: c.x, y: c.y, n: pegada(c) }, { x: para.x, y: para.y, n }) >
+        alcanceNatural(c) &&
       podeContraAtacar(estado, c, quem) !== null,
   );
   const ordem = new Map(estado.ordem.map((id, i) => [id, i]));
@@ -1217,6 +1961,91 @@ export function efeitosInicioTurno(estado: Estado, c: Combatente): ResultadoEfei
       eventos.push({ combatente: c, nome: "Sangrando", dado: rolagem.soma, faces: 6, dano: rolagem.soma, texto });
     }
   }
+  if (c.pv > 0 && c.vital === "consciente") {
+    // Situação/ambiente da cena: o que é de entrar entra; o que é de
+    // início do turno cobra agora (frio/calor extremo fatiga, gás
+    // venenoso envenena, praga adoece), com a resistência do vínculo.
+    aplicarSituacoesAmbiente(estado, c);
+    const situacoes = [...(estado.situacoes ?? []), ...situacoesDoAmbiente(estado)];
+    for (const situacao of situacoes) {
+      const vinculos = vinculosDaSituacao(situacao).filter(
+        (v) =>
+          v.gatilho === "inicio-turno" &&
+          // Fumaça tem cobrança própria abaixo (perder o turno engasgando).
+          definicaoEfeito(v.efeito)?.id !== "fumaca-densa",
+      );
+      if (vinculos.length === 0) continue;
+      const resultados = dispararVinculos(estado, situacao.nome, vinculos, c, {
+        gatilhos: ["inicio-turno"],
+      });
+      for (const r of resultados) {
+        if (!r.texto) continue;
+        eventos.push({
+          combatente: c, nome: situacao.nome,
+          dado: r.resistencia?.dado ?? null, faces: 20, dano: r.dano,
+          texto: r.texto,
+        });
+      }
+      if (c.pv <= 0) return eventos;
+    }
+    // Perigo contínuo onde ele está parado (lava, ácido, areia
+    // movediça, fumaça da casa...): se o efeito ainda não está ativo,
+    // o lugar cobra ao começar o turno dentro dele.
+    const celula = estado.mapa.perigo.find((p) => p.x === c.x && p.y === c.y);
+    if (celula) {
+      const vinculos = vinculosDaCelulaPerigo(celula).filter(
+        (v) =>
+          (v.gatilho === "entrar" || v.gatilho === "inicio-turno") &&
+          (!v.efeito || !temEfeito(c, v.efeito)),
+      );
+      if (vinculos.length > 0) {
+        const rotulo = celula.rotulo?.trim() || "Perigo";
+        const resultados = dispararVinculos(estado, rotulo, vinculos, c, {
+          gatilhos: ["entrar", "inicio-turno"],
+        });
+        for (const r of resultados) {
+          if (!r.texto) continue;
+          eventos.push({
+            combatente: c, nome: rotulo,
+            dado: r.resistencia?.dado ?? null, faces: 20, dano: r.dano,
+            texto: r.texto,
+          });
+        }
+        if (c.pv <= 0) return eventos;
+      }
+    }
+    // Fumaça densa (livro): Fortitude no início do turno (CD 10);
+    // falhar perde o turno engasgando. Suporte Ambiental é imune.
+    if (temEfeito(c, "Fumaça Densa") && !imuneAoEfeito(c, "Fumaça Densa")) {
+      const dado = rolar(20);
+      const total = dado + c.fort;
+      const passou = dado === 20 || (dado > 1 && total >= 10);
+      estado.log.push(
+        `${linhaDado(`1d20 (Fortitude de ${c.nome} — fumaça densa)`, [dado], c.fort, total)} vs CD 10`,
+      );
+      if (!passou) {
+        c.agiu = true;
+        c.moveu = true;
+        const texto = `🌫️ ${c.nome} engasga na fumaça densa (${total} < 10) e perde o turno!`;
+        estado.log.push(texto);
+        eventos.push({ combatente: c, nome: "Fumaça Densa", dado, faces: 20, dano: 0, texto });
+      } else {
+        const texto = `🌫️ ${c.nome} respira fundo na fumaça e age normalmente (${total} ≥ 10).`;
+        estado.log.push(texto);
+        eventos.push({ combatente: c, nome: "Fumaça Densa", dado, faces: 20, dano: 0, texto });
+      }
+    }
+    // Sufocamento já instalado: 1d6 por rodada até voltar a respirar
+    // (sair da água/situação remove o efeito pelo jogo/mestre).
+    if (c.pv > 0 && temEfeito(c, "Sufocamento") && !imuneAoEfeito(c, "Sufocamento")) {
+      const rolagem = rolarDados(1, 6);
+      estado.log.push(linhaDado(`1d6 (Sufocamento — ${c.nome})`, rolagem.dados, 0, rolagem.soma));
+      aplicarDano(estado, c, rolagem.soma);
+      const texto = `🫧 ${c.nome} está sufocando: −${rolagem.soma} PV (${c.pv}/${c.pvMax} PV${c.pv <= 0 ? " — caiu! 🩸" : ""}).`;
+      estado.log.push(texto);
+      eventos.push({ combatente: c, nome: "Sufocamento", dado: rolagem.soma, faces: 6, dano: rolagem.soma, texto });
+    }
+  }
   return eventos;
 }
 
@@ -1323,8 +2152,11 @@ export function planejarMestre(
   const alcancaveis = caminhos(estado, t, c, opcoes.semMovimento ? 0 : movimentoEfetivo(c));
   const destinos = [...alcancaveis.values()].filter((caminho) => {
     const [x, y] = caminho.passos[caminho.passos.length - 1] as [number, number];
-    const outro = ocupante(estado, x, y);
-    return !outro || outro.id === c.id;
+    // Destino final não pode sobrepor a pegada de ninguém.
+    return casasDaPegada(c, x, y).every((casa) => {
+      const outro = ocupante(estado, casa.x, casa.y);
+      return !outro || outro.id === c.id;
+    });
   });
 
   const armaDistancia = c.armas.findIndex((a) => a.alcance > 1);
@@ -1339,7 +2171,11 @@ export function planejarMestre(
 
   for (const caminho of destinos) {
     const [x, y] = caminho.passos[caminho.passos.length - 1] as [number, number];
-    const distMinima = Math.min(...herois.map((h) => dist(x, y, h.x, h.y)));
+    const distMinima = Math.min(
+      ...herois.map((h) =>
+        distanciaEntrePosicoes({ x, y, n: pegada(c) }, { x: h.x, y: h.y, n: pegada(h) }),
+      ),
+    );
     const cobertura = t.cobertura.has(chave(x, y)) ? 3 : 0;
 
     if (c.comportamento === "fugir") {
@@ -1441,9 +2277,18 @@ export function planejarAjudaAliado(
     let melhor: Caminho | null = null;
     for (const caminho of alcancaveis.values()) {
       const [x, y] = caminho.passos[caminho.passos.length - 1] as [number, number];
-      if (dist(x, y, alvo.x, alvo.y) > 1) continue;
-      const outro = ocupante(estado, x, y);
-      if (outro && outro.id !== c.id) continue;
+      if (
+        distanciaEntrePosicoes(
+          { x, y, n: pegada(c) },
+          { x: alvo.x, y: alvo.y, n: pegada(alvo) },
+        ) > 1
+      )
+        continue;
+      const sobrepoe = casasDaPegada(c, x, y).some((casa) => {
+        const outro = ocupante(estado, casa.x, casa.y);
+        return outro && outro.id !== c.id;
+      });
+      if (sobrepoe) continue;
       if (!melhor || caminho.custo < melhor.custo) melhor = caminho;
     }
     if (!melhor) continue;

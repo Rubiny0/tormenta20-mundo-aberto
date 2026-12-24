@@ -3,8 +3,10 @@
 // (Capítulo Quatro), venenos e preparados (págs. 160–162), doenças e
 // perigos (págs. 317–319) e habilidades de classe como Fúria e Inspiração.
 //
-// Como funciona no campo: o mestre (ou o jogador, pelo painel Efeitos)
-// grava o efeito pelo NOME em `condicoes` — "Fraco", "Bênção",
+// Como funciona no campo: o efeito entra espontaneamente pelo jogo —
+// ataque, magia, habilidade, item, ambiente ou o mestre gravando o
+// NOME em `condicoes` (o jogador não ativa efeito na mão; a Wiki de
+// Efeitos é só consulta) — "Fraco", "Bênção",
 // "Escudo da Fé (+2 Def)", "Envenenado (1d12/rodada · 3 rodadas)" — e o
 // motor daqui reconhece o nome, aplica a mecânica de verdade (Defesa,
 // ataque, dano, deslocamento, ações, custo em PM, dano por rodada) e
@@ -13,7 +15,7 @@
 // −5 na Defesa, não −7), como manda o livro. Bônus de buffs diferentes
 // somam. Duração em rodadas: "Nome · 3 rodadas" conta no início do turno
 // do dono e o efeito sai sozinho ao zerar; sem duração, vale até o fim
-// da cena (ou até ser removido no painel).
+// da cena (ou até o jogo/mestre encerrá-lo).
 
 export interface CombatenteEfeitos {
   nome: string;
@@ -514,9 +516,20 @@ export function aplicarEfeito(
   opcoes: { rodadas?: number | null; silencioso?: boolean } = {},
 ): ResultadoAplicarEfeito | null {
   const def = definicaoEfeito(nome);
-  const rotulo = def?.nome ?? nomeBaseEfeito(nome);
+  // Detalhe entre parênteses fica gravado ("Escudo da Fé (+4 Def)",
+  // "Envenenado (1d12/rodada)"): é dele que o motor lê o valor fora do
+  // padrão do catálogo e o dano recorrente do veneno.
+  const comDetalhe = nome.split("·")[0]?.trim() ?? nome.trim();
+  const rotulo = def
+    ? comDetalhe.includes("(")
+      ? comDetalhe
+      : def.nome
+    : nomeBaseEfeito(nome);
   if (!rotulo) return null;
-  const sufixo = opcoes.rodadas && opcoes.rodadas > 0 ? ` · ${opcoes.rodadas} rodada${opcoes.rodadas > 1 ? "s" : ""}` : "";
+  // Duração declarada na chamada manda; sem ela, vale a que já vem
+  // escrita no nome ("Fraco · 3 rodadas" enviado pelo mestre/fonte).
+  const rodadas = opcoes.rodadas ?? rodadasDoEfeito(nome);
+  const sufixo = rodadas && rodadas > 0 ? ` · ${rodadas} rodada${rodadas > 1 ? "s" : ""}` : "";
   const gravadoNovo = `${rotulo}${sufixo}`;
 
   // Bênção anula Perdição e vice-versa.
@@ -537,7 +550,7 @@ export function aplicarEfeito(
     const escalona = def?.mecanica.escalonaPara;
     if (escalona && !temEfeito(alvo, escalona)) {
       alvo.condicoes = alvo.condicoes.filter((q) => q !== existente);
-      const resultado = aplicarEfeito(estado, alvo, escalona, { rodadas: opcoes.rodadas, silencioso: true });
+      const resultado = aplicarEfeito(estado, alvo, escalona, { rodadas, silencioso: true });
       if (!opcoes.silencioso)
         estado.log.push(`⚠️ ${alvo.nome} já estava ${rotulo.toLowerCase()} e piora: agora está ${escalona}!`);
       return resultado ? { ...resultado, escalonouDe: rotulo, jaEstava: true } : null;
@@ -545,7 +558,7 @@ export function aplicarEfeito(
     // Renova a duração sem duplicar.
     alvo.condicoes = alvo.condicoes.map((q) => (q === existente ? gravadoNovo : q));
     if (!opcoes.silencioso)
-      estado.log.push(`✨ ${alvo.nome} continua sob efeito de ${rotulo}${sufixo ? ` (${opcoes.rodadas} rodadas)` : ""} — renovado, não acumula.`);
+      estado.log.push(`✨ ${alvo.nome} continua sob efeito de ${rotulo}${sufixo ? ` (${rodadas} rodadas)` : ""} — renovado, não acumula.`);
     return { gravado: gravadoNovo, jaEstava: true };
   }
   if (alvo.condicoes.length >= LIMITE_EFEITOS) return null;
@@ -553,7 +566,7 @@ export function aplicarEfeito(
   if (!opcoes.silencioso) {
     const icone = def?.categoria === "buff" ? "✨" : def?.categoria === "veneno" || def?.categoria === "doenca" ? "☠️" : "⚠️";
     estado.log.push(
-      `${icone} ${alvo.nome} está sob efeito de ${rotulo}${sufixo ? ` por ${opcoes.rodadas} rodada${(opcoes.rodadas ?? 0) > 1 ? "s" : ""}` : " até o fim da cena"}${def ? `: ${def.descricao}` : "."}`,
+      `${icone} ${alvo.nome} está sob efeito de ${rotulo}${sufixo ? ` por ${rodadas} rodada${(rodadas ?? 0) > 1 ? "s" : ""}` : " até o fim da cena"}${def ? `: ${def.descricao}` : "."}`,
     );
   }
   return { gravado: gravadoNovo, jaEstava: false };

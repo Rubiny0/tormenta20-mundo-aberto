@@ -60,19 +60,20 @@ export const characters = sqliteTable("characters", {
   // Só um definirSprite novo, fiel à foto atual, limpa para 0.
   spritePendente: integer("sprite_pendente").notNull().default(0),
   // Arte vitruviana personalizada do inventário: o próprio personagem
-  // imitando O Homem Vitruviano, 100% nu como no desenho original de
-  // Da Vinci (sem roupa/tecido/censura, no círculo e quadrado), fiel
-  // ao retrato atual —
+  // imitando O Homem Vitruviano, SEMINU apenas com panos de tecido
+  // cobrindo as partes íntimas (faixa no quadril e, nas femininas,
+  // faixa cobrindo os seios), resto do corpo visível, no círculo e
+  // quadrado, fiel ao retrato atual — gerada automaticamente assim
+  // que o personagem é salvo/criado —
   // cada personagem tem a sua no lugar do boneco genérico. Nasce
   // pendente (1) até ser definida; trocar a foto ou pedir nova arte
   // marca pendente de novo, mantendo a arte atual visível.
   vitruvianoBlobKey: text("vitruviano_blob_key"),
   vitruvianoPendente: integer("vitruviano_pendente").notNull().default(1),
-  // Mosaico de reserva (pedido do jogador): 1 = o gerador não conseguiu
-  // criar o personagem 100% nu (recusou ou censurou), então a arte final
-  // é o corpo nu com efeito de mosaico (pixelização) PEQUENO só sobre a
-  // pequena área íntima censurada — a tela do inventário aplica esse
-  // mosaico por cima da arte. 0 = arte 100% nu sem censura, sem mosaico.
+  // Mosaico: legado do padrão antigo (100% nu com mosaico de reserva).
+  // 1 = arte antiga em que a tela do inventário ainda aplica o efeito
+  // de mosaico pequeno sobre a área íntima. Arte nova é seminua com
+  // panos cobrindo as partes e sempre salva com 0 (sem mosaico).
   vitruvianoMosaico: integer("vitruviano_mosaico").notNull().default(0),
   // Geração vigente da arte vitruviana: cada pedido explícito de gerar
   // de novo ("cancela a que você está fazendo e começa uma nova") sobe

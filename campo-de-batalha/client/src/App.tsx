@@ -7,6 +7,8 @@ import {
   DESCANSO_NOMES,
   DIRECAO_ROTULO,
   alcanca,
+  alcanceEfetivoArma,
+  alvosNaArea,
   apagarChamas,
   aplicarCura,
   aplicarDano,
@@ -18,6 +20,9 @@ import {
   bonusCura,
   bonusCuraEfetivo,
   caminhos,
+  casasDaMiraArea,
+  categoriaTamanho,
+  centroDaPegada,
   chanceAcerto,
   chave,
   condicaoPadraoDescanso,
@@ -26,10 +31,14 @@ import {
   defensoresAoSair,
   defesaEfetiva,
   direcaoAtual,
+  distanciaAteCasa,
+  distanciaEntre,
+  dispararPerigoCelula,
+  dispararVinculos,
   direcaoPara,
-  dist,
   efeitoContinuo,
   estaCaidoInconsciente,
+  foraDeCombateDescanso,
   estaQueimando,
   estabilizar,
   iaQuerContraAtacar,
@@ -40,9 +49,13 @@ import {
   normalizarArteImagem,
   normalizarDescricoesFogo,
   normalizarDirecao,
+  normalizarSituacoes,
+  normalizarTamanhos,
   normalizarVitais,
+  ocupaCasa,
   ocupante,
   oponentes,
+  pegada,
   permissaoDescanso,
   podeContraAtacar,
   planejarAjudaAliado,
@@ -50,12 +63,16 @@ import {
   posicaoTexto,
   reacoesRestantes,
   recuperacaoDescanso,
+  resolverArea,
   resolverAtaque,
   rolarDados,
+  sairPerigoCelula,
   temMaleta,
+  TAMANHO_NOMES,
   temVisao,
   testeSangramento,
   terreno,
+  visaoEntre,
   verificarFim,
   virarPara,
   type Combatente,
@@ -65,11 +82,32 @@ import {
   type Estado,
   type EventoInicioTurno,
   type ResultadoApagarChamas,
+  type FonteArea,
+  type ResultadoArea,
   type ResultadoAtaque,
   type ResultadoQueimando,
   type ResultadoSangramento,
+  type ResultadoVinculo,
 } from "./batalha";
+import {
+  fontesDaCena,
+  fontesTipicasDoEfeito,
+  textoVinculos,
+  TIPO_FONTE_NOMES,
+  vinculosDaArma,
+  vinculosDaCelulaPerigo,
+  vinculosDaHabilidade,
+  vinculosDoItem,
+  type TipoFonte,
+  type VinculoEfeito,
+} from "./vinculos";
 import { categoriaTerreno, pisoDoCenario, TileArte, TokenArte } from "./tiles";
+import {
+  areaDaFonte,
+  areaDirecional,
+  cdDaArea,
+  textoArea,
+} from "./area";
 import {
   aplicarEfeito,
   CATEGORIA_NOMES,
@@ -78,12 +116,11 @@ import {
   EFEITOS_POR_CATEGORIA,
   efeitosAtivos,
   modificadoresEfeitos,
-  removerEfeito,
   resumoModificadores,
-  temEfeito,
   type CategoriaEfeito,
 } from "./efeitos";
 import { RetratoSprite, SpriteToken, type EstadoSprite } from "./sprites";
+import { TelaDescanso } from "./descanso";
 import {
   Icone,
   iconeArma,
@@ -142,6 +179,7 @@ type Pendente =
   | { tipo: "atacar"; alvoId: string }
   | { tipo: "marca"; alvoId: string }
   | { tipo: "plantas"; x: number; y: number }
+  | { tipo: "area"; fonte: "arma" | "habilidade" | "item"; id: string; x: number; y: number }
   | { tipo: "cura"; alvoId: string; itemId: string }
   | { tipo: "pocao"; alvoId: string; itemId: string }
   | { tipo: "habilidade"; habilidadeId: string; alvoId: string }
@@ -186,6 +224,13 @@ function faixaDados(dados: readonly number[], extra = 0): { min: number; max: nu
   return { min, max, media, texto: qtd > 0 ? `${rotulo} (${min}–${max}, média ${media.toLocaleString("pt-BR")})` : "—" };
 }
 const clonar = (estado: Estado): Estado => JSON.parse(JSON.stringify(estado)) as Estado;
+
+/** Centro da pegada em px da grade: foco, zoom, dado e impacto de
+ *  criatura grande miram o meio dela, não o canto superior esquerdo. */
+const centroPx = (c: Combatente): { x: number; y: number } => {
+  const centro = centroDaPegada(c);
+  return { x: (centro.x + 0.5) * CELULA, y: (centro.y + 0.5) * CELULA };
+};
 
 /** Referência (hash) de uma arte grande: o snapshot só omite a arte
  *  quando o servidor já confirmou ter exatamente esta referência;
@@ -525,7 +570,7 @@ function cenaDeAtaque(
     resultado: r.acertou
       ? {
           tipo: "dano",
-          texto: `−${r.dano} PV${r.queimando ? " · Queimando 🔥" : ""}`,
+          texto: `−${r.dano} PV${r.queimando ? " · Queimando 🔥" : ""}${r.efeitos?.length ? ` · ${r.efeitos.join(" · ")}` : ""}`,
           critico: r.critico,
         }
       : r.defendeu
@@ -558,6 +603,197 @@ function DadoRolando({ valor, critico, falha }: { valor: number; critico?: boole
       <span className="cine-dado-num">{mostrado}</span>
     </span>
   );
+}
+
+/**
+ * Wiki de Efeitos — somente consulta. Efeito nenhum se ativa na mão:
+ * condições, buffs, debuffs, venenos, doenças e perigos entram
+ * espontaneamente pelo jogo, ligados às fontes que os aplicam —
+ * habilidades, armas, magias, itens, armadilhas do cenário e
+ * situações/ambiente disparam sozinhos quando o gatilho cumpre
+ * (acerto, crítico, uso, pisar/entrar, início do turno), com
+ * resistência, CD e duração do vínculo. Aqui o jogador lê o que cada
+ * efeito faz, quem aplica cada um nesta cena e o que está ativo agora.
+ */
+function WikiEfeitos({
+  estado,
+  onFechar,
+}: {
+  estado: Estado | null;
+  onFechar: () => void;
+}) {
+  const combatentes = estado?.combatentes ?? [];
+  const [buscaTexto, setBuscaTexto] = useState("");
+  const busca = buscaTexto
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+  const combina = (texto: string) =>
+    !busca ||
+    texto
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .includes(busca);
+  const ativosPorCombatente = combatentes
+    .map((c) => ({ combatente: c, ativos: efeitosAtivos(c), resumo: resumoModificadores(c) }))
+    .filter(({ ativos }) => ativos.length > 0);
+  const ativosEm = new Map<string, string[]>();
+  for (const { combatente, ativos } of ativosPorCombatente) {
+    for (const { def } of ativos) {
+      if (!def) continue;
+      ativosEm.set(def.id, [...(ativosEm.get(def.id) ?? []), combatente.nome]);
+    }
+  }
+  // Fontes ligadas nesta cena: quem aplica o quê, com gatilho/CD/duração.
+  const fontes = estado ? fontesDaCena(estado) : [];
+  const fontesPorEfeito = new Map<string, string[]>();
+  for (const fonte of fontes) {
+    for (const vinculo of fonte.vinculos) {
+      const def = vinculo.efeito ? definicaoEfeito(vinculo.efeito) : null;
+      if (!def) continue;
+      const texto = `${fonte.nome}${fonte.dono ? ` (${fonte.dono})` : ""}: ${textoVinculos([vinculo])}`;
+      fontesPorEfeito.set(def.id, [...(fontesPorEfeito.get(def.id) ?? []), texto]);
+    }
+  }
+  const fontesFiltradas = fontes.filter((fonte) =>
+    combina(
+      `${fonte.nome} ${fonte.dono} ${TIPO_FONTE_NOMES[fonte.tipo]} ${textoVinculos(fonte.vinculos)}`,
+    ),
+  );
+  const secoes = (Object.keys(CATEGORIA_NOMES) as CategoriaEfeito[])
+    .map((cat) => ({
+      cat,
+      defs: EFEITOS_POR_CATEGORIA[cat].filter((def) =>
+        combina(
+          `${def.nome} ${def.tipo} ${def.descricao} ${CATEGORIA_NOMES[cat]} ${(fontesPorEfeito.get(def.id) ?? []).join(" ")}`,
+        ),
+      ),
+    }))
+    .filter(({ defs }) => defs.length > 0);
+  return (
+    <aside className="hud-painel hud-efeitos pb-safe" aria-label="Wiki de Efeitos">
+      <div className="hud-folha-cabeca">
+        <p className="hud-nome"><Icone nome="livro" tamanho={18} /> Wiki de Efeitos</p>
+        <button type="button" className="hud-botao" aria-label="Fechar Wiki de Efeitos" onClick={onFechar}>
+          ✕ Fechar
+        </button>
+      </div>
+      <p className="hud-suave">
+        Consulta do Livro Básico (condições págs. 394–395, magias, venenos, doenças e perigos).
+        Efeito não se ativa na mão: ele está ligado às fontes que o aplicam — habilidade, arma,
+        magia, item, armadilha do cenário e situação/ambiente disparam sozinhos ao acertar, ao
+        usar, ao pisar/entrar ou no início do turno, com resistência e duração — e a mecânica
+        roda sozinha na Defesa, ataque, dano, deslocamento, ações, custo em PM e dano por rodada.
+      </p>
+      {ativosPorCombatente.length > 0 && (
+        <div className="hud-efeitos-agora">
+          <p className="hud-efeitos-ativos-titulo"><strong>Ativos agora</strong></p>
+          {ativosPorCombatente.map(({ combatente, ativos, resumo }) => (
+            <div key={combatente.id}>
+              <p className="hud-efeitos-ativos-titulo">
+                <strong>{combatente.nome}</strong> — PV {combatente.pv}/{combatente.pvMax} · PM {combatente.pm}/{combatente.pmMax} · Defesa {combatente.defesa}
+                {resumo.length > 0 ? <> · <span className="hud-efeitos-resumo">{resumo.join(" · ")}</span></> : null}
+              </p>
+              <ul className="hud-efeitos-ativos">
+                {ativos.map(({ gravado, def, rodadas }) => (
+                  <li key={gravado}>
+                    <span className="hud-item-icone"><Icone nome={iconeCondicao(gravado)} tamanho={24} /></span>
+                    <span className="hud-item-texto">
+                      <strong>{gravado}</strong>
+                      {def ? <small>{def.tipo} — {def.descricao}</small> : <small>Efeito personalizado do mestre.</small>}
+                      <small>{rodadas ? `⏳ ${rodadas} rodada(s) restantes` : "Até o fim da cena"}</small>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="hud-efeitos-controles">
+        <input type="search" className="hud-efeitos-busca" aria-label="Buscar efeito ou fonte na wiki"
+          placeholder="Buscar efeito ou fonte… (ex.: fraco, bênção, armadilha, sono)"
+          value={buscaTexto} onChange={(e) => setBuscaTexto(e.target.value)} />
+      </div>
+      {fontesFiltradas.length > 0 && (
+        <section aria-label="Fontes ligadas nesta cena">
+          <p className="hud-efeitos-secao"><strong>Fontes ligadas nesta cena</strong> · {fontesFiltradas.length}</p>
+          <p className="hud-suave">
+            Habilidades, armas, magias, itens, armadilhas e situações que aplicam efeito
+            espontaneamente neste confronto — com gatilho, resistência, CD e duração de cada um.
+          </p>
+          {(Object.keys(TIPO_FONTE_NOMES) as TipoFonte[])
+            .map((tipo) => ({ tipo, lista: fontesFiltradas.filter((f) => f.tipo === tipo) }))
+            .filter(({ lista }) => lista.length > 0)
+            .map(({ tipo, lista }) => (
+              <div key={tipo}>
+                <p className="hud-efeitos-ativos-titulo"><strong>{TIPO_FONTE_NOMES[tipo]}</strong></p>
+                <ul className="hud-efeitos-ativos">
+                  {lista.map((fonte) => (
+                    <li key={`${fonte.tipo}-${fonte.dono}-${fonte.nome}`}>
+                      <span className="hud-item-icone"><Icone nome="estrela" tamanho={22} /></span>
+                      <span className="hud-item-texto">
+                        <strong>{fonte.nome}</strong>
+                        {fonte.dono ? <small>{fonte.dono}</small> : null}
+                        <small className="hud-efeitos-fonte">⚡ Aplica: {textoVinculos(fonte.vinculos)}</small>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+        </section>
+      )}
+      {secoes.length === 0 && <p className="hud-suave">Nenhum efeito com esse nome na wiki.</p>}
+      {secoes.map(({ cat, defs }) => (
+        <section key={cat} aria-label={CATEGORIA_NOMES[cat]}>
+          <p className="hud-efeitos-secao"><strong>{CATEGORIA_NOMES[cat]}</strong> · {defs.length}</p>
+          <div className="hud-efeitos-catalogo">
+            {defs.map((def) => {
+              const emQuem = ativosEm.get(def.id) ?? [];
+              const fontesDoEfeito = fontesPorEfeito.get(def.id) ?? [];
+              return (
+                <article key={def.id} className={`hud-efeitos-verbete ${emQuem.length > 0 ? "ativo" : ""}`}>
+                  <span className="hud-item-icone"><Icone nome={iconeCondicao(def.nome)} tamanho={26} /></span>
+                  <span className="hud-item-texto">
+                    <strong>{def.nome}</strong>
+                    <small>{def.tipo} — {def.descricao}</small>
+                    {fontesDoEfeito.length > 0 ? (
+                      <small className="hud-efeitos-fonte">⚡ Nesta cena, aplicado por: {fontesDoEfeito.join("; ")}</small>
+                    ) : (
+                      <small>Fontes típicas: {fontesTipicasDoEfeito(def.nome)}</small>
+                    )}
+                    {emQuem.length > 0 && <small className="hud-efeitos-resumo">Ativo em {emQuem.join(", ")}</small>}
+                  </span>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      ))}
+    </aside>
+  );
+}
+
+/** Linha "⚡ Aplica: ..." numa fonte (arma, habilidade, item, ficha). */
+function AplicaEfeitos({ vinculos }: { vinculos: VinculoEfeito[] }) {
+  if (vinculos.length === 0) return null;
+  return <small className="hud-efeitos-fonte">⚡ Aplica: {textoVinculos(vinculos)}</small>;
+}
+
+/** Linha "💥 Área: ..." numa fonte de área (arma, habilidade, item, ficha). */
+function MostraArea({
+  fonte,
+  cdPadrao,
+}: {
+  fonte: Parameters<typeof areaDaFonte>[0];
+  cdPadrao?: number;
+}) {
+  const area = areaDaFonte(fonte);
+  if (!area) return null;
+  return <small className="hud-efeitos-fonte">{textoArea(area, cdPadrao)}</small>;
 }
 
 export function App() {
@@ -611,18 +847,35 @@ export function App() {
   const [confirmarReiniciar, setConfirmarReiniciar] = useState(false);
   const [faixaTurno, setFaixaTurno] = useState<number | null>(null);
   const [mapaAberto, setMapaAberto] = useState(false);
-  // Painel de Efeitos: condições, buffs, debuffs, venenos, doenças e
-  // perigos do Livro Básico — aplicar/remover em qualquer combatente,
-  // em combate ou fora dele (a mecânica entra sozinha nas contas).
-  const [efeitosAberto, setEfeitosAberto] = useState(false);
-  const [efeitosAlvoId, setEfeitosAlvoId] = useState("");
-  const [efeitosCategoria, setEfeitosCategoria] = useState<CategoriaEfeito>("condicao");
-  const [efeitosBusca, setEfeitosBusca] = useState("");
-  const [efeitosDuracao, setEfeitosDuracao] = useState(0);
+  // Wiki de Efeitos: só consulta. Efeito nenhum se ativa na mão — entra
+  // espontaneamente pelo jogo/mestre e a mecânica roda sozinha.
+  const [wikiEfeitosAberta, setWikiEfeitosAberta] = useState(false);
   const [confirmarEncerrar, setConfirmarEncerrar] = useState(false);
   // Folha de descanso (só fora de combate): condição da noite, interrupção
   // e Cuidados Prolongados opcionais com cuidador e pacientes escolhidos.
   const [descansoAberto, setDescansoAberto] = useState(false);
+  // Tela de descanso animada (cena Lodoss com os presentes): abre pelo
+  // botão Descanso fora de combate, sozinha quando o mestre declara
+  // descansoCena ativa no encontro e de novo com o resultado ao dormir.
+  const [descansoTelaAberta, setDescansoTelaAberta] = useState(false);
+  const [descansoFase, setDescansoFase] = useState<"cena" | "resultado">("cena");
+  const descansoAutoRef = useRef("");
+  // Mestre declarou cena de descanso (grupo parou para descansar):
+  // a tela animada abre sozinha, uma vez por cena declarada. Encerrar
+  // grava ativa=false; redeclaração em cena nova reabre.
+  useEffect(() => {
+    if (!estado?.descansoCena?.ativa || ocupado) return;
+    const chaveAuto = `${estado.geracao}:${estado.cena}:${estado.descansoCena.local}`;
+    if (descansoAutoRef.current === chaveAuto) return;
+    if (!prepararDescanso()) return;
+    descansoAutoRef.current = chaveAuto;
+    setDescansoFase("cena");
+    setDescansoAberto(false);
+    setDescansoTelaAberta(true);
+    // prepararDescanso lê o estado atual; a chave evita reabrir.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [estado, ocupado]);
+
   const [descansoCondicaoSel, setDescansoCondicaoSel] = useState<CondicaoDescanso>("normal");
   const [descansoInterrompido, setDescansoInterrompido] = useState(false);
   const [cuidadosAtivos, setCuidadosAtivos] = useState(false);
@@ -1035,6 +1288,13 @@ export function App() {
 
   const adotar = useCallback((novo: Estado) => {
     normalizarVitais(novo);
+    // Criatura grande/enorme/colossal: a pegada inteira dentro da grade.
+    normalizarTamanhos(novo);
+    // Situação/ambiente da cena (escuridão, fumaça, Tormenta, frio/
+    // calor extremo) e perigo contínuo onde alguém já está parado
+    // entram como efeito visível; a cobrança com resistência/dano
+    // acontece no jogo (pisar, entrar, início do turno).
+    normalizarSituacoes(novo);
     // Descrição da arma/item de flecha de fogo ganha a regra do
     // Queimando 🔥 na leitura, sem alterar o combate guardado.
     normalizarDescricoesFogo(novo);
@@ -1515,10 +1775,8 @@ export function App() {
         novaCena.atacante.lado === "heroi" &&
         novaCena.golpe !== "nenhum" &&
         novaCena.alvo?.lado === "inimigo";
-      const ax = novaCena.atacante.x * CELULA + CELULA / 2;
-      const ay = novaCena.atacante.y * CELULA + CELULA / 2;
-      const tx = novaCena.alvo ? novaCena.alvo.x * CELULA + CELULA / 2 : ax;
-      const ty = novaCena.alvo ? novaCena.alvo.y * CELULA + CELULA / 2 : ay;
+      const { x: ax, y: ay } = centroPx(novaCena.atacante);
+      const { x: tx, y: ty } = novaCena.alvo ? centroPx(novaCena.alvo) : { x: ax, y: ay };
       let zoomCena = 1.4;
       let focoSequencial = false;
       try {
@@ -1619,6 +1877,9 @@ export function App() {
   // direção final. Sair da adjacência de um oponente abre a reação de
   // contra-ataque dele no meio do caminho (aoSairAdjacencia pausa o
   // movimento, resolve e só então o passo seguinte acontece).
+  // Quantos disparos de armadilha/perigo aconteceram andando: movimento
+  // que revelou armadilha não se desfaz.
+  const disparosPerigoRef = useRef(0);
   const moverComAnimacao = useCallback(
     async (
       trabalho: Estado,
@@ -1653,14 +1914,65 @@ export function App() {
               carregado.y = anterior.y;
             }
           }
+          // Armadilha/perigo do cenário dispara ao pisar/entrar, e o
+          // efeito do lugar contínuo sai ao deixar a casa. O aviso
+          // visual é a apresentação sobre quem pisou (dado da
+          // resistência, dano e efeito), sem mexer no zoom escolhido.
+          sairPerigoCelula(trabalho, quem, anterior, { x, y });
+          const celulaAnterior = trabalho.mapa.perigo.find(
+            (cel) => cel.x === anterior.x && cel.y === anterior.y,
+          );
+          const celulaAtual = trabalho.mapa.perigo.find(
+            (cel) => cel.x === x && cel.y === y,
+          );
+          const entrouEmPerigoNovo =
+            celulaAtual &&
+            (!celulaAnterior || (celulaAnterior.rotulo ?? "") !== (celulaAtual.rotulo ?? ""));
+          const disparos: ResultadoVinculo[] = entrouEmPerigoNovo
+            ? dispararPerigoCelula(trabalho, quem, x, y)
+            : [];
           setEstado(clonar(trabalho));
           await dormir(atraso);
+          if (disparos.length > 0) {
+            disparosPerigoRef.current += 1;
+            const primeiro = disparos[0] as ResultadoVinculo;
+            await apresentar({
+              atacante: quem,
+              alvo: quem,
+              titulo: `${primeiro.fonte} — ${quem.nome}`,
+              golpe: "magia",
+              dado: primeiro.resistencia
+                ? {
+                    valor: primeiro.resistencia.dado,
+                    bonus: primeiro.resistencia.bonus,
+                    total: primeiro.resistencia.total,
+                    contra: `vs CD ${primeiro.resistencia.cd}`,
+                    critico: primeiro.resistencia.dado === 20,
+                    falha: primeiro.resistencia.dado === 1,
+                    rotulo: `${primeiro.resistencia.nome} de ${quem.nome}`,
+                  }
+                : undefined,
+              dadosDano:
+                primeiro.dano > 0
+                  ? [{ rotulo: primeiro.fonte, dados: [primeiro.dano], faces: 6, total: primeiro.dano }]
+                  : undefined,
+              resultado: {
+                tipo: primeiro.resistiu ? "defendeu" : primeiro.dano > 0 ? "dano" : "condicao",
+                texto:
+                  disparos.map((d) => d.texto).filter(Boolean).join(" · ") ||
+                  `⚠️ ${primeiro.fonte}!`,
+                reacaoAlvo: primeiro.resistiu ? "esquiva" : "golpeado",
+              },
+            });
+            setEstado(clonar(trabalho));
+            if (quem.pv <= 0) break;
+          }
         }
       } finally {
         setMovendoId(null);
       }
     },
-    [virarLocal],
+    [virarLocal, apresentar],
   );
 
   // Dados animados do início do turno: sangramento (Constituição CD 15
@@ -1835,12 +2147,22 @@ export function App() {
           `${completa ? " (ação completa: dar poção a inconsciente)" : ""}` +
           `${r.acordou ? " — recobra a consciência, de volta à luta!" : r.estabilizou ? " — estabilizado, para de sangrar." : estavaCaido ? " — segue inconsciente." : ""}`,
       );
+      // Efeitos ligados ao item de cura (antídoto remove o veneno,
+      // bálsamo que também dá buff...).
+      const textosItemCura = dispararVinculos(trabalho, item.nome, vinculosDoItem(item), alvo, {
+        gatilhos: ["uso"],
+        usuario: ajudante,
+      })
+        .map((res) => res.texto)
+        .filter(Boolean);
       await apresentar({
         atacante: ajudante, alvo, titulo: item.nome, golpe: "magia",
         dadosDano: [{ rotulo: `${qtd}d${faces}`, dados: rolagem.dados, faces, total }],
         resultado: {
           tipo: "cura",
-          texto: r.acordou ? `+${total} PV — acordou!` : r.estabilizou ? `+${total} PV — estabilizado` : `+${total} PV`,
+          texto:
+            (r.acordou ? `+${total} PV — acordou!` : r.estabilizou ? `+${total} PV — estabilizado` : `+${total} PV`) +
+            (textosItemCura.length ? ` · ${textosItemCura.join(" · ")}` : ""),
           reacaoAlvo: "idle",
         },
       });
@@ -1958,7 +2280,7 @@ export function App() {
       resultado: ResultadoAtaque,
     ) => {
       if (resultado.acertou || arma.alcance !== 1) return;
-      if (dist(atacante.x, atacante.y, alvo.x, alvo.y) > 1) return;
+      if (distanciaEntre(atacante, alvo) > Math.max(1, pegada(alvo))) return;
       await processarContraAtaques(trabalho, atacante, [alvo], "erro");
     },
     [processarContraAtaques],
@@ -1986,6 +2308,211 @@ export function App() {
   );
   const vezDoHeroi = !!daVez && ehControlavel(daVez) && daVez.pv > 0 && !estado?.encerrado;
   const selecionadoEhDaVez = !!selecionado && !!daVez && selecionado.id === daVez.id;
+
+  // -------------------------------------------------------------------------
+  // Ataques em área: arma/magia empunhada, habilidade/magia e item com
+  // área declarada ou reconhecida (Bola de Fogo, Relâmpago, sopro,
+  // bomba...) miram centro/direção e pegam quem estiver na área.
+  // -------------------------------------------------------------------------
+  const fonteAreaDaArma = (usuario: Combatente, arma: Combatente["armas"][number]) => {
+    const area = areaDaFonte(arma);
+    if (!area) return null;
+    const mods = modificadoresEfeitos(usuario);
+    const fonte: FonteArea = {
+      nome: arma.nome, area, tipo: "dano", dados: arma.dano,
+      bonusExtra: mods.dano + (arma.alcance === 1 ? mods.danoCorpo : 0),
+      vinculos: vinculosDaArma(arma),
+      cdPadrao: 10 + usuario.atributos.des,
+    };
+    return { fonte, alcance: arma.alcance };
+  };
+  const fonteAreaDaHabilidade = (
+    usuario: Combatente,
+    hab: Combatente["habilidades"][number],
+  ) => {
+    const area = areaDaFonte(hab);
+    if (!area) return null;
+    const fonte: FonteArea = {
+      nome: hab.nome, area,
+      tipo:
+        hab.efeito === "cura" ? "cura"
+        : hab.efeito === "condicao" ? "condicao"
+        : hab.efeito === "ataque" ? "dano"
+        : "buff",
+      dados: hab.dano,
+      condicao: hab.condicao || (hab.efeito === "buff" ? hab.nome : ""),
+      bonusDefesa: hab.bonusDefesa,
+      vinculos: vinculosDaHabilidade(hab),
+      cdPadrao: hab.cd,
+    };
+    void usuario;
+    return { fonte, alcance: hab.alcance };
+  };
+  const fonteAreaDoItem = (usuario: Combatente, item: Estado["itens"][number]) => {
+    const area = areaDaFonte(item);
+    if (!area) return null;
+    const fonte: FonteArea = {
+      nome: item.nome, area,
+      tipo:
+        item.efeito === "cura" ? "cura"
+        : item.efeito === "dano" ? "dano"
+        : item.condicao ? "condicao"
+        : "buff",
+      dados: item.dados,
+      condicao: item.condicao,
+      vinculos: vinculosDoItem(item),
+      cdPadrao: 10 + usuario.atributos.des,
+    };
+    return { fonte, alcance: item.alcance };
+  };
+  /** Fonte de área do modo atual de mira (atacar/habilidade/item). */
+  const fonteAreaAtual = () => {
+    if (!estado || !daVez) return null;
+    if (modo === "atacar") {
+      const montada = fonteAreaDaArma(daVez, armaDe(daVez));
+      return montada ? { ...montada, tipoFonte: "arma" as const, id: "" } : null;
+    }
+    if (modo === "habilidade") {
+      const hab = daVez.habilidades.find((h) => h.id === habilidadeAtiva);
+      const montada = hab ? fonteAreaDaHabilidade(daVez, hab) : null;
+      return montada && hab ? { ...montada, tipoFonte: "habilidade" as const, id: hab.id } : null;
+    }
+    if (modo === "item" || modo === "cura") {
+      const item = estado.itens.find((i) => i.id === itemAtivo && i.quantidade > 0);
+      const montada = item ? fonteAreaDoItem(daVez, item) : null;
+      return montada && item ? { ...montada, tipoFonte: "item" as const, id: item.id } : null;
+    }
+    return null;
+  };
+  /** Mira válida? Centro dentro do alcance com visão; cone/linha é direção. */
+  const miraAreaValida = (
+    usuario: Combatente,
+    montada: { fonte: FonteArea; alcance: number },
+    x: number,
+    y: number,
+  ): boolean => {
+    if (!estado) return false;
+    const tMira = terreno(estado);
+    if (tMira.paredes.has(chave(x, y))) return false;
+    if (areaDirecional(montada.fonte.area)) {
+      // Direção a partir da pegada: tocar fora dela, até o comprimento.
+      return !ocupaCasa(usuario, x, y) && distanciaAteCasa(usuario, x, y) <= montada.fonte.area.tamanho;
+    }
+    if (distanciaAteCasa(usuario, x, y) > montada.alcance) return false;
+    const centro = centroDaPegada(usuario);
+    return temVisao(tMira, Math.round(centro.x), Math.round(centro.y), x, y);
+  };
+  /** Apresentação da área: explosão + resistência/dano de cada atingido. */
+  const apresentarArea = async (
+    usuario: Combatente,
+    fonte: FonteArea,
+    resultado: ResultadoArea,
+    opcoes: { especial?: boolean; cutinImagem?: string; golpe: CenaAcao["golpe"] },
+  ) => {
+    const primeiro = resultado.atingidos.find((r) => r.alvo.id !== usuario.id)?.alvo
+      ?? resultado.atingidos[0]?.alvo;
+    await apresentar({
+      atacante: usuario,
+      alvo: primeiro,
+      titulo: fonte.nome,
+      especial: opcoes.especial,
+      cutinImagem: opcoes.cutinImagem,
+      golpe: opcoes.golpe,
+      dadosDano: resultado.dadosDano,
+      resultado: {
+        tipo: fonte.tipo === "cura" ? "cura" : resultado.atingidos.length > 0 ? "dano" : "nada",
+        texto:
+          resultado.atingidos.length === 0
+            ? "💥 Ninguém na área!"
+            : `💥 ${resultado.atingidos.length} na área: ${resultado.atingidos.map((r) => r.alvo.nome).join(", ")}${resultado.textosGerais.length ? ` · ${resultado.textosGerais.join(" · ")}` : ""}`,
+        reacaoAlvo: "golpeado",
+      },
+    });
+    for (const r of resultado.atingidos) {
+      await apresentar({
+        atacante: r.alvo,
+        alvo: r.alvo,
+        titulo: fonte.nome,
+        golpe: "nenhum",
+        dado: r.resistencia
+          ? {
+              valor: r.resistencia.dado,
+              bonus: r.resistencia.bonus,
+              total: r.resistencia.total,
+              contra: `vs CD ${r.resistencia.cd}`,
+              critico: r.resistencia.dado === 20,
+              falha: r.resistencia.dado === 1,
+              rotulo: `${r.resistencia.nome} de ${r.alvo.nome}`,
+            }
+          : undefined,
+        resultado:
+          fonte.tipo === "cura"
+            ? { tipo: "cura", texto: `✚ +${r.cura} PV${r.textosEfeito.length ? ` · ${r.textosEfeito.join(" · ")}` : ""}` }
+            : r.dano > 0
+              ? {
+                  tipo: "dano",
+                  texto: `${r.resistiu ? "🛡️ Resistiu, metade: " : ""}−${r.dano} PV${r.textosEfeito.length ? ` · ${r.textosEfeito.join(" · ")}` : ""}`,
+                }
+              : r.resistiu
+                ? { tipo: "defendeu", texto: `🛡️ ${r.alvo.nome} resistiu!`, reacaoAlvo: "esquiva" }
+                : {
+                    tipo: "condicao",
+                    texto: r.textosEfeito.join(" · ") || `💥 ${r.alvo.nome} na área!`,
+                  },
+      });
+    }
+  };
+  /** Melhor mira de área da IA: mais oponentes, poupando os dela. */
+  const melhorMiraArea = (
+    est: Estado,
+    usuario: Combatente,
+    montada: { fonte: FonteArea; alcance: number },
+  ): { x: number; y: number; oponentes: number; pontos: number } | null => {
+    const tEst = terreno(est);
+    const candidatos: { x: number; y: number }[] = [];
+    if (areaDirecional(montada.fonte.area)) {
+      const centro = centroDaPegada(usuario);
+      for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]] as const) {
+        candidatos.push({
+          x: Math.round(centro.x + dx * montada.fonte.area.tamanho),
+          y: Math.round(centro.y + dy * montada.fonte.area.tamanho),
+        });
+      }
+    } else {
+      for (const oponente of oponentes(est, usuario)) {
+        for (let dy = -2; dy <= 2; dy++) {
+          for (let dx = -2; dx <= 2; dx++) {
+            const x = oponente.x + dx;
+            const y = oponente.y + dy;
+            if (x < 0 || y < 0 || x >= est.mapa.largura || y >= est.mapa.altura) continue;
+            if (tEst.paredes.has(chave(x, y))) continue;
+            if (distanciaAteCasa(usuario, x, y) > montada.alcance) continue;
+            const centro = centroDaPegada(usuario);
+            if (!temVisao(tEst, Math.round(centro.x), Math.round(centro.y), x, y)) continue;
+            candidatos.push({ x, y });
+          }
+        }
+      }
+    }
+    let melhor: { x: number; y: number; oponentes: number; pontos: number } | null = null;
+    const vistos = new Set<string>();
+    for (const candidato of candidatos) {
+      const k = chave(candidato.x, candidato.y);
+      if (vistos.has(k)) continue;
+      vistos.add(k);
+      const casas = casasDaMiraArea(est, usuario, montada.fonte.area, candidato);
+      const atingidos = alvosNaArea(est, usuario, montada.fonte.area, casas, montada.fonte.tipo);
+      const oponentesAtingidos = atingidos.filter((c) =>
+        usuario.lado === "inimigo" ? c.lado === "heroi" || c.lado === "aliado" : c.lado === "inimigo",
+      ).length;
+      if (oponentesAtingidos === 0) continue;
+      const proprios = atingidos.length - oponentesAtingidos;
+      const pontos = oponentesAtingidos * 3 - proprios * 3;
+      if (!melhor || pontos > melhor.pontos)
+        melhor = { ...candidato, oponentes: oponentesAtingidos, pontos };
+    }
+    return melhor;
+  };
 
   // Ao trocar a vez, seleciona quem age e limpa a prévia.
   const chaveTurno = estado ? `${estado.cena}|${estado.rodada}|${estado.turnoIndice}` : "";
@@ -2041,7 +2568,7 @@ export function App() {
         ))
       : escalaEscolhida();
     animarVista(
-      { ...cameraParaCentro(c.x * CELULA + CELULA / 2, c.y * CELULA + CELULA / 2, escala), escala },
+      { ...cameraParaCentro(centroPx(c).x, centroPx(c).y, escala), escala },
       340,
       { persistir: true, registrarZoom: opcoes?.aproximar === true },
     );
@@ -2401,8 +2928,64 @@ export function App() {
       } else if (alvo && alvo.pv > 0) {
         const t = terreno(trabalho);
         const arma = armaDe(inimigo);
+        // Ataque em área da IA: arma/magia empunhada em área (Bola de
+        // Fogo, sopro...) ou habilidade/magia em área mira onde pega
+        // mais oponentes poupando os dela — resistência de cada um.
+        const montadaArmaArea = fonteAreaDaArma(inimigo, arma);
+        const habArea = inimigo.habilidades
+          .filter(
+            (h) =>
+              h.id !== "controlar-plantas" &&
+              inimigo.pm >= custoPmComEfeitos(inimigo, h.custoPm) &&
+              (h.efeito === "ataque" || h.efeito === "condicao"),
+          )
+          .map((h) => ({ hab: h, montada: fonteAreaDaHabilidade(inimigo, h) }))
+          .find((x) => x.montada);
+        const miraArmaArea = montadaArmaArea
+          ? melhorMiraArea(trabalho, inimigo, montadaArmaArea)
+          : null;
+        const miraHabArea =
+          !miraArmaArea && habArea?.montada
+            ? melhorMiraArea(trabalho, inimigo, habArea.montada)
+            : null;
+        const usarHabArea =
+          !!habArea?.montada &&
+          !!miraHabArea &&
+          (miraHabArea.oponentes >= 2 || !alcanca(trabalho, t, inimigo, alvo, arma));
         if (gastouMovimentoApagando && modsInimigo.umaAcao && !modsInimigo.acaoExtra) {
           trabalho.log.push(`🤢 ${inimigo.nome} está enjoado e já gastou a única ação apagando as chamas.`);
+        } else if (montadaArmaArea && miraArmaArea && miraArmaArea.pontos > 0) {
+          setSelecionadoId(inimigo.id);
+          await dormir(450);
+          trabalho.log.push(`💥 ${inimigo.nome} usa ${arma.nome} em área!`);
+          const resultado = resolverArea(trabalho, inimigo, montadaArmaArea.fonte, miraArmaArea);
+          inimigo.agiu = true;
+          const especial =
+            (inimigo.lado === "aliado" && armaMagica(arma.nome)) ||
+            (inimigo.lado === "inimigo" && !!arteCutin(inimigo) && armaMagica(arma.nome));
+          await apresentarArea(inimigo, montadaArmaArea.fonte, resultado, {
+            especial,
+            golpe: golpeDaArma(arma.nome, arma.alcance),
+          });
+          setEstado(clonar(trabalho));
+          await dormir(350);
+        } else if (usarHabArea && habArea?.montada && miraHabArea) {
+          setSelecionadoId(inimigo.id);
+          await dormir(450);
+          const custoHab = custoPmComEfeitos(inimigo, habArea.hab.custoPm);
+          inimigo.pm = Math.max(0, inimigo.pm - custoHab);
+          trabalho.log.push(
+            `✨ ${inimigo.nome} usa ${habArea.hab.nome}${custoHab ? ` (−${custoHab} PM)` : ""} em área!`,
+          );
+          const resultado = resolverArea(trabalho, inimigo, habArea.montada.fonte, miraHabArea);
+          inimigo.agiu = true;
+          await apresentarArea(inimigo, habArea.montada.fonte, resultado, {
+            especial: habArea.hab.especial || habArea.hab.custoPm > 0,
+            cutinImagem: habArea.hab.cutin || undefined,
+            golpe: "magia",
+          });
+          setEstado(clonar(trabalho));
+          await dormir(350);
         } else if (alcanca(trabalho, t, inimigo, alvo, arma)) {
           setSelecionadoId(inimigo.id);
           await dormir(450);
@@ -2477,8 +3060,26 @@ export function App() {
     const ocup = ocupante(estado, x, y);
     setMensagem("");
 
+    // Ataque em área: tocar qualquer casa mira o centro (esfera/
+    // quadrado) ou a direção (cone/linha) — as casas da área pintam
+    // e a prévia lista quem está dentro, aliados inclusive.
+    const montadaArea =
+      vezDoHeroi && daVez && !daVez.agiu && selecionadoEhDaVez ? fonteAreaAtual() : null;
+    if (montadaArea && daVez) {
+      if (miraAreaValida(daVez, montadaArea, x, y)) {
+        setPendente({ tipo: "area", fonte: montadaArea.tipoFonte, id: montadaArea.id, x, y });
+      } else {
+        setMensagem(
+          areaDirecional(montadaArea.fonte.area)
+            ? `${montadaArea.fonte.nome}: toque numa casa na direção do ${montadaArea.fonte.area.forma} (até ${montadaArea.fonte.area.tamanho} quadros).`
+            : `${montadaArea.fonte.nome}: escolha o centro da área a até ${montadaArea.alcance} quadros, com visão livre.`,
+        );
+      }
+      return;
+    }
+
     if (modo === "plantas" && vezDoHeroi && daVez && !daVez.agiu) {
-      if (dist(daVez.x, daVez.y, x, y) <= 6 && temVisao(t, daVez.x, daVez.y, x, y) && !t.paredes.has(chave(x, y))) {
+      if (distanciaAteCasa(daVez, x, y) <= 6 && temVisao(t, Math.round(centroDaPegada(daVez).x), Math.round(centroDaPegada(daVez).y), x, y) && !t.paredes.has(chave(x, y))) {
         setPendente({ tipo: "plantas", x, y });
       } else {
         setMensagem("Controlar Plantas: escolha uma casa a até 6 quadros, com visão livre.");
@@ -2492,7 +3093,7 @@ export function App() {
           estado.itens.find((i) => i.id === itemAtivo && i.efeito === "cura" && i.quantidade > 0) ??
           estado.itens.find((i) => i.efeito === "cura" && i.quantidade > 0);
         const alcanceItem = item?.alcance ?? 1;
-        if (item && dist(daVez.x, daVez.y, ocup.x, ocup.y) <= alcanceItem) {
+        if (item && distanciaEntre(daVez, ocup) <= alcanceItem) {
           if (ocup.pv <= 0 && /po[çc][ãa]o/i.test(item.nome) && daVez.moveu) {
             setMensagem(`Dar ${item.nome} a ${ocup.nome} inconsciente é ação completa — ${daVez.nome} já se moveu neste turno.`);
             return;
@@ -2504,17 +3105,20 @@ export function App() {
         return;
       }
       if (modo === "habilidade" && vezDoHeroi && daVez && !daVez.agiu) {
-        const hab = daVez.habilidades.find((h) => h.efeito !== "texto" && h.id === habilidadeAtiva);
+        const hab = daVez.habilidades.find(
+          (h) => (h.efeito !== "texto" || vinculosDaHabilidade(h).length > 0) && h.id === habilidadeAtiva,
+        );
         if (hab) {
-          const alvoValido = hab.efeito === "cura" ? ocup.lado !== "inimigo" : ocup.lado === "inimigo";
+          const emAliado = hab.efeito === "cura" || hab.efeito === "buff";
+          const alvoValido = emAliado ? ocup.lado !== "inimigo" : ocup.lado === "inimigo";
           if (!alvoValido) {
-            setMensagem(hab.efeito === "cura" ? `${hab.nome}: escolha um aliado.` : `${hab.nome}: escolha um inimigo.`);
+            setMensagem(emAliado ? `${hab.nome}: escolha um aliado.` : `${hab.nome}: escolha um inimigo.`);
             return;
           }
-          if (dist(daVez.x, daVez.y, ocup.x, ocup.y) <= hab.alcance && temVisao(t, daVez.x, daVez.y, ocup.x, ocup.y)) {
+          if (distanciaEntre(daVez, ocup) <= hab.alcance && visaoEntre(t, daVez, ocup)) {
             setPendente({ tipo: "habilidade", habilidadeId: hab.id, alvoId: ocup.id });
           } else {
-            setMensagem(`${hab.nome} alcança ${hab.alcance} quadros com visão livre — ${ocup.nome} está a ${dist(daVez.x, daVez.y, ocup.x, ocup.y)}.`);
+            setMensagem(`${hab.nome} alcança ${hab.alcance} quadros com visão livre — ${ocup.nome} está a ${distanciaEntre(daVez, ocup)}.`);
           }
           return;
         }
@@ -2522,7 +3126,7 @@ export function App() {
       if (modo === "item" && vezDoHeroi && daVez && !daVez.agiu) {
         const item = estado.itens.find((i) => i.id === itemAtivo && i.quantidade > 0);
         if (item && ocup.lado === "inimigo") {
-          if (dist(daVez.x, daVez.y, ocup.x, ocup.y) <= item.alcance && temVisao(t, daVez.x, daVez.y, ocup.x, ocup.y)) {
+          if (distanciaEntre(daVez, ocup) <= item.alcance && visaoEntre(t, daVez, ocup)) {
             setPendente({ tipo: "item", itemId: item.id, alvoId: ocup.id });
           } else {
             setMensagem(`${item.nome} alcança ${item.alcance} quadros com visão livre.`);
@@ -2532,10 +3136,10 @@ export function App() {
       }
       if (ocup.lado === "inimigo" && vezDoHeroi && daVez && selecionadoEhDaVez) {
         if (modo === "marca" && !daVez.moveu) {
-          if (dist(daVez.x, daVez.y, ocup.x, ocup.y) <= 8 && temVisao(t, daVez.x, daVez.y, ocup.x, ocup.y)) {
+          if (distanciaEntre(daVez, ocup) <= 8 && visaoEntre(t, daVez, ocup)) {
             setPendente({ tipo: "marca", alvoId: ocup.id });
           } else {
-            setMensagem(`Marca da Presa alcança 8 quadros com visão livre — ${ocup.nome} está a ${dist(daVez.x, daVez.y, ocup.x, ocup.y)}.`);
+            setMensagem(`Marca da Presa alcança 8 quadros com visão livre — ${ocup.nome} está a ${distanciaEntre(daVez, ocup)}.`);
           }
           return;
         }
@@ -2544,12 +3148,12 @@ export function App() {
           if (alcanca(estado, t, daVez, ocup, arma)) {
             setPendente({ tipo: "atacar", alvoId: ocup.id });
           } else {
-            const d = dist(daVez.x, daVez.y, ocup.x, ocup.y);
-            const visao = temVisao(t, daVez.x, daVez.y, ocup.x, ocup.y);
+            const d = distanciaEntre(daVez, ocup);
+            const visao = visaoEntre(t, daVez, ocup);
             setMensagem(
               !visao
                 ? `Sem linha de visão até ${ocup.nome} — um obstáculo bloqueia o caminho.`
-                : `${ocup.nome} está a ${d} quadros; ${arma.nome} alcança ${arma.alcance}. Mova-se ou troque de arma.`,
+                : `${ocup.nome} está a ${d} quadros; ${arma.nome} alcança ${alcanceEfetivoArma(daVez, arma)}. Mova-se ou troque de arma.`,
             );
           }
           return;
@@ -2587,7 +3191,11 @@ export function App() {
                 : t.objetos.has(chave(x, y))
                   ? "objeto da cena"
                   : "";
-        setMensagem(`${rotulo} em ${posicaoTexto(x, y)}${tipo ? ` — ${tipo}` : ""}.`);
+        const celulaTocada = estado.mapa.perigo.find((cel) => cel.x === x && cel.y === y);
+        const vinculosCasa = celulaTocada ? vinculosDaCelulaPerigo(celulaTocada) : [];
+        setMensagem(
+          `${rotulo} em ${posicaoTexto(x, y)}${tipo ? ` — ${tipo}` : ""}${vinculosCasa.length > 0 ? `. ⚡ ${textoVinculos(vinculosCasa)}` : ""}.`,
+        );
         if (modo !== "mover") return;
       }
     }
@@ -2653,6 +3261,7 @@ export function App() {
         direcao: direcoesRef.current[heroi.id] ?? direcaoAtual(heroi),
       };
       setOcupado(true);
+      const disparosAntes = disparosPerigoRef.current;
       await moverComAnimacao(trabalho, heroi, p.passos, 200, {
         aoSairAdjacencia: aoSairAdjacenciaDe(trabalho, heroi),
       });
@@ -2661,14 +3270,14 @@ export function App() {
         `${heroi.nome} se move para ${posicaoTexto(p.x, p.y)} (${p.custo} de ${movimentoEfetivo(heroi)} quadros).`,
       );
       const tMov = terreno(trabalho);
-      if (tMov.perigo.has(chave(p.x, p.y)))
-        trabalho.log.push(`⚠️ ${heroi.nome} termina o movimento em perigo: ${tMov.rotuloCelula.get(chave(p.x, p.y)) ?? "perigo"}!`);
-      else if (tMov.agua.has(chave(p.x, p.y)))
+      if (tMov.agua.has(chave(p.x, p.y)) && !tMov.perigo.has(chave(p.x, p.y)))
         trabalho.log.push(`🌊 ${heroi.nome} está na água: ${tMov.rotuloCelula.get(chave(p.x, p.y)) ?? "água"}.`);
       if (heroi.pv <= 0) verificarFim(trabalho);
       setOcupado(false);
-      // Desfazer o movimento enquanto nada foi acionado/revelado depois.
-      if (!heroi.agiu && heroi.pv > 0) setDesfazerMov(origem);
+      // Desfazer o movimento enquanto nada foi acionado/revelado depois
+      // (armadilha disparada no caminho não se desfaz).
+      if (!heroi.agiu && heroi.pv > 0 && disparosPerigoRef.current === disparosAntes)
+        setDesfazerMov(origem);
       setModo(heroi.agiu ? "mover" : "atacar");
       salvar(trabalho);
       return;
@@ -2712,7 +3321,13 @@ export function App() {
       const custo = heroi.habilidades.find((h) => h.id === "marca-da-presa")?.custoPm ?? 1;
       heroi.pm = Math.max(0, heroi.pm - custo);
       heroi.moveu = true;
+      const presaAnterior = trabalho.combatentes.find((c) => c.id === heroi.marcaAlvoId);
+      if (presaAnterior && presaAnterior.id !== alvo.id)
+        presaAnterior.condicoes = presaAnterior.condicoes.filter(
+          (q) => definicaoEfeito(q)?.id !== "marca-da-presa",
+        );
       heroi.marcaAlvoId = alvo.id;
+      aplicarEfeito(trabalho, alvo, "Marca da Presa", { silencioso: true });
       trabalho.log.push(
         `🎯 ${heroi.nome} marca ${alvo.nome} como presa (−${custo} PM, ação de movimento): +1d4 de dano contra ele até o fim da cena.`,
       );
@@ -2735,7 +3350,7 @@ export function App() {
       heroi.agiu = true;
       trabalho.log.push(`🌿 ${heroi.nome} usa Controlar Plantas (−${custo} PM) em ${posicaoTexto(p.x, p.y)}: raízes brotam do chão!`);
       const atingidos = trabalho.combatentes.filter(
-        (c) => c.lado === "inimigo" && c.pv > 0 && dist(p.x, p.y, c.x, c.y) <= 2,
+        (c) => c.lado === "inimigo" && c.pv > 0 && distanciaAteCasa(c, p.x, p.y) <= 2,
       );
       if (atingidos.length === 0) trabalho.log.push("Nenhum inimigo estava na área das raízes.");
       const cenasPlantas: CenaAcao[] = [];
@@ -2747,8 +3362,19 @@ export function App() {
         if (escapou) {
           trabalho.log.push(`${alvo.nome} escapa das raízes (${total} ≥ ${cd}).`);
         } else {
-          if (!alvo.condicoes.includes("Enredado")) alvo.condicoes.push("Enredado");
+          aplicarEfeito(trabalho, alvo, "Enredado", { silencioso: true });
           trabalho.log.push(`${alvo.nome} fica Enredado: movimento reduzido para ${movimentoEfetivo(alvo)} quadros.`);
+          // Vínculos extras declarados na habilidade (além do Enredado).
+          if (habPlantas)
+            dispararVinculos(
+              trabalho,
+              habPlantas.nome,
+              vinculosDaHabilidade(habPlantas).filter(
+                (v) => definicaoEfeito(v.efeito)?.id !== "enredado",
+              ),
+              alvo,
+              { gatilhos: ["acerto", "uso"], usuario: heroi },
+            );
         }
         cenasPlantas.push({
           atacante: alvo, alvo, titulo: "Controlar Plantas", golpe: "nenhum",
@@ -2776,6 +3402,54 @@ export function App() {
       return;
     }
 
+    if (p.tipo === "area") {
+      // Ataque/efeito em área confirmado: resolve todos na área de uma
+      // vez (dano rolado uma vez, resistência de cada um, efeitos
+      // ligados em quem falhar) e apresenta explosão + cada atingido.
+      let montada: { fonte: FonteArea; alcance: number } | null = null;
+      let especial = false;
+      let cutinImagem: string | undefined;
+      let golpe: CenaAcao["golpe"] = "magia";
+      if (p.fonte === "arma") {
+        const arma = armaDe(heroi);
+        montada = fonteAreaDaArma(heroi, arma);
+        especial = armaMagica(arma.nome);
+        golpe = golpeDaArma(arma.nome, arma.alcance);
+        trabalho.log.push(`💥 ${heroi.nome} usa ${arma.nome} em área!`);
+      } else if (p.fonte === "habilidade") {
+        const hab = heroi.habilidades.find((h) => h.id === p.id);
+        if (!hab) return;
+        montada = fonteAreaDaHabilidade(heroi, hab);
+        const custoHab = custoPmComEfeitos(heroi, hab.custoPm);
+        heroi.pm = Math.max(0, heroi.pm - custoHab);
+        especial = hab.especial || hab.custoPm > 0;
+        cutinImagem = hab.cutin || undefined;
+        golpe = hab.alcance > 1 || armaMagica(hab.nome) ? "magia" : "corte";
+        trabalho.log.push(
+          `✨ ${heroi.nome} usa ${hab.nome}${custoHab ? ` (−${custoHab} PM)` : ""} em área!`,
+        );
+      } else {
+        const item = trabalho.itens.find((i) => i.id === p.id);
+        if (!item || item.quantidade <= 0) return;
+        montada = fonteAreaDoItem(heroi, item);
+        item.quantidade = Math.max(0, item.quantidade - 1);
+        golpe = "projetil";
+        trabalho.log.push(`🎒 ${heroi.nome} usa ${item.nome} em área!`);
+      }
+      if (!montada) return;
+      heroi.agiu = true;
+      setGolpeArmado(false);
+      const resultado = resolverArea(trabalho, heroi, montada.fonte, { x: p.x, y: p.y });
+      verificarFim(trabalho);
+      setOcupado(true);
+      await apresentarArea(heroi, montada.fonte, resultado, { especial, cutinImagem, golpe });
+      virarLocal(heroi, p.x, p.y);
+      setModo(heroi.moveu ? "atacar" : "mover");
+      setOcupado(false);
+      salvar(trabalho);
+      return;
+    }
+
     if (p.tipo === "cura") {
       const alvo = trabalho.combatentes.find((c) => c.id === p.alvoId) as Combatente;
       const item = trabalho.itens.find((i) => i.id === p.itemId);
@@ -2793,15 +3467,26 @@ export function App() {
       const item = trabalho.itens.find((i) => i.id === p.itemId);
       if (item) item.quantidade = Math.max(0, item.quantidade - 1);
       const condicao = item?.condicao || "Força do Touro (+2 ataque/dano corpo a corpo)";
-      if (!alvo.condicoes.some((c) => c.startsWith(condicao.split(" (")[0] ?? condicao))) {
-        alvo.condicoes.push(condicao);
-      }
       heroi.agiu = true;
       trabalho.log.push(`🧪 ${heroi.nome} usa ${item?.nome ?? "a poção"}: ${condicao}.`);
+      const resultadosPocao = item
+        ? dispararVinculos(trabalho, item.nome, vinculosDoItem(item), alvo, {
+            gatilhos: ["uso"],
+            usuario: heroi,
+          })
+        : [];
+      if (resultadosPocao.length === 0)
+        aplicarEfeito(trabalho, alvo, condicao, { silencioso: true });
       setOcupado(true);
       await apresentar({
         atacante: heroi, alvo, titulo: item?.nome ?? "Poção", golpe: "magia",
-        resultado: { tipo: "condicao", texto: `🧪 ${condicao.split(" (")[0]}`, reacaoAlvo: "idle" },
+        resultado: {
+          tipo: "condicao",
+          texto:
+            resultadosPocao.map((r) => r.texto).filter(Boolean).join(" · ") ||
+            `🧪 ${condicao.split(" (")[0]}`,
+          reacaoAlvo: "idle",
+        },
       });
       setOcupado(false);
       salvar(trabalho);
@@ -2814,7 +3499,9 @@ export function App() {
       if (!hab) return;
       const custoHab = custoPmComEfeitos(heroi, hab.custoPm);
       heroi.pm = Math.max(0, heroi.pm - custoHab);
-      heroi.agiu = true;
+      // Fúria é ação livre no livro; o resto gasta a ação padrão.
+      if (!/furia/i.test(hab.nome.normalize("NFD").replace(/[\u0300-\u036f]/g, "")))
+        heroi.agiu = true;
       trabalho.log.push(`✨ ${heroi.nome} usa ${hab.nome}${custoHab ? ` (−${custoHab} PM${custoHab !== hab.custoPm ? ", com efeito que encarece" : ""})` : ""} em ${alvo.nome}.`);
       // Habilidade especial: cut-in + flash. Vale para especial marcada
       // pelo mestre e para habilidade com custo em PM do principal/aliado.
@@ -2825,6 +3512,23 @@ export function App() {
         cutinImagem: hab.cutin || undefined,
         golpe: hab.alcance > 1 || armaMagica(hab.nome) ? "magia" : "corte",
       };
+      // Efeitos ligados à habilidade/magia: disparam sozinhos quando o
+      // gatilho cumpre (uso, acerto, crítico), com resistência/CD/
+      // duração do vínculo — buff em si/aliados, condição no alvo.
+      const vinculosHab = vinculosDaHabilidade(hab);
+      const dispararHab = (
+        gatilhos: ("uso" | "acerto")[],
+        critico = false,
+        somenteAlvos?: ("si" | "aliados")[],
+      ) =>
+        dispararVinculos(trabalho, hab.nome, vinculosHab, alvo, {
+          gatilhos,
+          critico,
+          usuario: heroi,
+          somenteAlvos,
+        })
+          .map((r) => r.texto)
+          .filter(Boolean);
       if (hab.efeito === "cura") {
         const [qtd, faces, bonus] = hab.dano;
         const rolagem = rolarDados(qtd, faces);
@@ -2832,14 +3536,27 @@ export function App() {
         trabalho.log.push(linhaDado(`${qtd}d${faces} (${hab.nome})`, rolagem.dados, bonus, total));
         const rCura = aplicarCura(alvo, total);
         trabalho.log.push(`✚ ${alvo.nome} recupera ${total} PV (${alvo.pv}/${alvo.pvMax})${rCura.acordou ? " — recobra a consciência, de volta à luta!" : rCura.estabilizou ? " — estabilizado, para de sangrar." : ""}`);
+        const textosEfeito = dispararHab(["uso"]);
         cenaHab.dadosDano = [{ rotulo: `${qtd}d${faces}`, dados: rolagem.dados, faces, total }];
-        cenaHab.resultado = { tipo: "cura", texto: `+${total} PV` };
-      } else if (hab.efeito === "buff") {
-        if (hab.bonusDefesa) alvo.defesa += hab.bonusDefesa;
-        const condicao = hab.condicao || hab.nome;
-        aplicarEfeito(trabalho, alvo, condicao, { silencioso: true });
-        trabalho.log.push(`🛡️ ${alvo.nome}: ${condicao}${hab.bonusDefesa ? ` (Defesa ${alvo.defesa})` : ""}.`);
-        cenaHab.resultado = { tipo: "condicao", texto: `🛡️ ${condicao}`, reacaoAlvo: "idle" };
+        cenaHab.resultado = {
+          tipo: "cura",
+          texto: `+${total} PV${textosEfeito.length ? ` · ${textosEfeito.join(" · ")}` : ""}`,
+        };
+      } else if (hab.efeito === "buff" || hab.efeito === "texto") {
+        const textosEfeito = dispararHab(["uso"]);
+        if (textosEfeito.length === 0 && hab.efeito === "buff") {
+          // Legado sem vínculo reconhecido: condição/bônus de Defesa direto.
+          if (hab.bonusDefesa) alvo.defesa += hab.bonusDefesa;
+          const condicao = hab.condicao || hab.nome;
+          aplicarEfeito(trabalho, alvo, condicao, { silencioso: true });
+          trabalho.log.push(`🛡️ ${alvo.nome}: ${condicao}${hab.bonusDefesa ? ` (Defesa ${alvo.defesa})` : ""}.`);
+          textosEfeito.push(`🛡️ ${condicao}`);
+        }
+        cenaHab.resultado = {
+          tipo: "condicao",
+          texto: textosEfeito.join(" · ") || `✨ ${hab.nome}!`,
+          reacaoAlvo: "idle",
+        };
       } else {
         // ataque ou condição: 1d20 contra a Defesa, como no original
         const tHab = terreno(trabalho);
@@ -2854,10 +3571,12 @@ export function App() {
         if (dado.soma === 1 || total < defesa) {
           if (hab.alcance === 1) habilidadeErrouCorpoACorpo = true;
           trabalho.log.push(`${hab.nome} não atinge ${alvo.nome}.`);
+          // Errou o alvo, mas vínculo em si/aliados ainda entra.
+          const textosEfeito = dispararHab(["uso"], false, ["si", "aliados"]);
           cenaHab.resultado =
             dado.soma !== 1 && total >= defesa - 3
-              ? { tipo: "defendeu", texto: "🛡️ Defendeu!" }
-              : { tipo: "esquivou", texto: "💨 Esquivou!" };
+              ? { tipo: "defendeu", texto: `🛡️ Defendeu!${textosEfeito.length ? ` · ${textosEfeito.join(" · ")}` : ""}` }
+              : { tipo: "esquivou", texto: `💨 Esquivou!${textosEfeito.length ? ` · ${textosEfeito.join(" · ")}` : ""}` };
         } else {
           const [qtd, faces, bonus] = hab.dano;
           if (qtd > 0) {
@@ -2869,16 +3588,13 @@ export function App() {
             cenaHab.dadosDano = [{ rotulo: `${qtd}d${faces}`, dados: rolagem.dados, faces, total: dano }];
             cenaHab.resultado = { tipo: "dano", texto: `−${dano} PV`, critico: dado.soma === 20 };
           }
-          if (hab.condicao && alvo.vital !== "morto" && alvo.vital !== "fora") {
-            aplicarEfeito(trabalho, alvo, hab.condicao, { silencioso: true });
-            // Veneno/doença contínuo: guarda nome e CD para o Tratamento.
-            if (/envenenad|doente|doença|veneno/i.test(hab.condicao)) {
-              alvo.efeitoContinuoNome = hab.condicao;
-              alvo.efeitoContinuoCd = hab.cd;
-            }
-            trabalho.log.push(`${alvo.nome} fica ${hab.condicao}.`);
-            if (!cenaHab.resultado) cenaHab.resultado = { tipo: "condicao", texto: `⚠️ ${hab.condicao}!` };
-            else if (cenaHab.resultado.tipo === "dano") cenaHab.resultado.texto += ` · ${hab.condicao}!`;
+          // Acertou: os efeitos ligados entram (resistência pode evitar).
+          const textosEfeito = dispararHab(["acerto", "uso"], dado.soma === 20);
+          if (textosEfeito.length > 0) {
+            if (!cenaHab.resultado)
+              cenaHab.resultado = { tipo: "condicao", texto: textosEfeito.join(" · ") };
+            else if (cenaHab.resultado.tipo === "dano")
+              cenaHab.resultado.texto += ` · ${textosEfeito.join(" · ")}`;
           }
           if (!cenaHab.resultado) cenaHab.resultado = { tipo: "condicao", texto: `✨ ${hab.nome}!` };
         }
@@ -2906,12 +3622,22 @@ export function App() {
       trabalho.log.push(linhaDado(`${qtd}d${faces} (${item.nome})`, rolagem.dados, bonus, dano));
       aplicarDano(trabalho, alvo, dano, { naoLetal: trabalho.naoLetal });
       trabalho.log.push(`${alvo.nome} sofre −${dano} PV (${alvo.pv}/${alvo.pvMax})${alvo.vital === "sangrando" ? " — caiu inconsciente e sangrando! 🩸" : alvo.vital === "morto" ? " — morreu! 💀" : alvo.vital === "fora" ? " — fora de combate!" : ""}.`);
+      // Efeitos ligados ao item (veneno, fogo, condição declarada).
+      const textosItem = dispararVinculos(trabalho, item.nome, vinculosDoItem(item), alvo, {
+        gatilhos: ["uso", "acerto"],
+        usuario: heroi,
+      })
+        .map((r) => r.texto)
+        .filter(Boolean);
       verificarFim(trabalho);
       setOcupado(true);
       await apresentar({
         atacante: heroi, alvo, titulo: item.nome, golpe: "projetil",
         dadosDano: [{ rotulo: `${qtd}d${faces}`, dados: rolagem.dados, faces, total: dano }],
-        resultado: { tipo: "dano", texto: `−${dano} PV` },
+        resultado: {
+          tipo: "dano",
+          texto: `−${dano} PV${textosItem.length ? ` · ${textosItem.join(" · ")}` : ""}`,
+        },
       });
       setOcupado(false);
       salvar(trabalho);
@@ -3071,6 +3797,7 @@ export function App() {
   function cancelarUmPasso() {
     if (ofertaContra) { responderContraAtaque(false); return; }
     if (descansoAberto) { setDescansoAberto(false); return; }
+    if (descansoTelaAberta) return;
     if (fichaAberta) { setFichaAberta(false); return; }
     if (mapaAberto) { setMapaAberto(false); return; }
     if (esperandoDirecao) { setEsperandoDirecao(false); setMensagem(""); return; }
@@ -3168,12 +3895,12 @@ export function App() {
   // passar recupera +1 PV por nível a mais nesse dia. Interrompido
   // (menos de 8h) não recupera nada. O resultado fica em ultimoDescanso
   // para o mestre ler em batalhaEstado e atualizar o Painel.
-  function abrirDescanso() {
-    if (!estado || ocupado) return;
+  function prepararDescanso(): boolean {
+    if (!estado || ocupado) return false;
     const permissao = permissaoDescanso(estado);
-    if (!estado.encerrado) {
+    if (!foraDeCombateDescanso(estado)) {
       setMensagem(permissao.motivo);
-      return;
+      return false;
     }
     // Fora de combate sem local do mestre e sem item de dormir: descanso
     // travado. A folha só abre para socorrer aliado caído (sem dormir);
@@ -3183,7 +3910,7 @@ export function App() {
     );
     if (!permissao.liberado && !temCaido) {
       setMensagem(`🔒 ${permissao.motivo}`);
-      return;
+      return false;
     }
     setDescansoCondicaoSel(condicaoPadraoDescanso(estado));
     setDescansoInterrompido(false);
@@ -3196,11 +3923,40 @@ export function App() {
     );
     setCuidadosAtivos(false);
     setFimVisto(true);
+    return true;
+  }
+
+  // Botão Descanso: abre a TELA animada (fogueira/mesa/camas conforme
+  // a cena, presentes descansando/cozinhando/conversando). Cuidados,
+  // interrupção e socorro continuam na folha de opções.
+  function abrirDescanso() {
+    if (!prepararDescanso()) return;
+    setDescansoFase("cena");
+    setDescansoAberto(false);
+    setDescansoTelaAberta(true);
+  }
+
+  function abrirOpcoesDescanso() {
+    setDescansoTelaAberta(false);
     setDescansoAberto(true);
   }
 
+  // Encerrar descanso: fecha a tela; se o mestre declarou a cena,
+  // grava ativa=false + log para ele ler em batalhaResumo e seguir o
+  // chat. Sem cena declarada (pós-combate), só fecha.
+  function encerrarDescanso() {
+    setDescansoTelaAberta(false);
+    setDescansoAberto(false);
+    setFimVisto(true);
+    if (!estado?.descansoCena?.ativa) return;
+    const trabalho = clonar(estado);
+    if (trabalho.descansoCena) trabalho.descansoCena.ativa = false;
+    trabalho.log.push("🌅 Descanso encerrado — o grupo segue a história.");
+    salvar(trabalho);
+  }
+
   async function descansar() {
-    if (!estado || ocupado || !estado.encerrado) return;
+    if (!estado || ocupado || !foraDeCombateDescanso(estado)) return;
     const permissao = permissaoDescanso(estado);
     if (!permissao.liberado) {
       setMensagem(`🔒 ${permissao.motivo}`);
@@ -3300,6 +4056,8 @@ export function App() {
       resultados,
     };
     setDescansoAberto(false);
+    setDescansoFase("resultado");
+    setDescansoTelaAberta(true);
     setOcupado(false);
     setMensagem(
       descansoInterrompido
@@ -3312,7 +4070,7 @@ export function App() {
   // Socorro fora de combate (antes do descanso): quem está de pé estabiliza
   // ou cura o aliado caído, com as mesmas regras do menu Ajuda.
   async function socorrerForaDeCombate(alvoId: string, acao: "primeiros-socorros" | string) {
-    if (!estado || ocupado || !estado.encerrado) return;
+    if (!estado || ocupado || !foraDeCombateDescanso(estado)) return;
     const trabalho = clonar(estado);
     normalizarVitais(trabalho);
     const alvo = trabalho.combatentes.find((c) => c.id === alvoId);
@@ -3448,46 +4206,6 @@ export function App() {
     salvar(trabalho);
   }
 
-  // Painel de Efeitos: aplicar/remover condição, buff, debuff, veneno,
-  // doença ou perigo em qualquer combatente — em combate ou fora dele.
-  // A mecânica (Defesa, ataque, dano, movimento, ações, PM, dano por
-  // rodada, escalonamento) entra sozinha nas contas do campo.
-  function abrirEfeitos(alvoId?: string) {
-    setEfeitosAlvoId(alvoId ?? selecionadoId ?? daVez?.id ?? estado?.combatentes[0]?.id ?? "");
-    setEfeitosAberto(true);
-  }
-  function aplicarEfeitoPainel(nome: string) {
-    if (!estado || ocupado) return;
-    const trabalho = clonar(estado);
-    const alvo = trabalho.combatentes.find((c) => c.id === efeitosAlvoId)
-      ?? trabalho.combatentes[0];
-    if (!alvo) return;
-    const resultado = aplicarEfeito(trabalho, alvo, nome, {
-      rodadas: efeitosDuracao > 0 ? efeitosDuracao : null,
-    });
-    if (!resultado) {
-      setMensagem(`${alvo.nome} já tem efeitos demais (máximo 16). Remova um antes.`);
-      return;
-    }
-    salvar(trabalho);
-    setMensagem(
-      resultado.escalonouDe
-        ? `${alvo.nome} piorou de ${resultado.escalonouDe} para ${resultado.gravado}!`
-        : `${resultado.gravado} aplicado em ${alvo.nome}.`,
-    );
-  }
-  function removerEfeitoPainel(gravado: string) {
-    if (!estado || ocupado) return;
-    const trabalho = clonar(estado);
-    const alvo = trabalho.combatentes.find((c) => c.id === efeitosAlvoId)
-      ?? trabalho.combatentes[0];
-    if (!alvo) return;
-    if (removerEfeito(trabalho, alvo, gravado)) {
-      salvar(trabalho);
-      setMensagem(`${gravado} removido de ${alvo.nome}.`);
-    }
-  }
-
   function alternarNaoLetal() {
     if (!estado || ocupado) return;
     const trabalho = clonar(estado);
@@ -3521,6 +4239,15 @@ export function App() {
               >
                 <Icone nome="caixa-seta" tamanho={19} /> Verificar de novo
               </button>
+              <button
+                type="button"
+                className="hud-botao mt-3"
+                aria-expanded={wikiEfeitosAberta}
+                aria-label="Wiki de Efeitos: consultar condições, buffs, debuffs, venenos, doenças e perigos"
+                onClick={() => setWikiEfeitosAberta((v) => !v)}
+              >
+                <Icone nome="livro" tamanho={19} /> Wiki de Efeitos
+              </button>
             </div>
           ) : consulta.isError ? (
             <div className="hud-fim-painel">
@@ -3533,6 +4260,9 @@ export function App() {
             <p className="hud-fim-titulo"><Icone nome="dado" tamanho={26} /> Preparando o campo de batalha…</p>
           )}
         </div>
+        {wikiEfeitosAberta && (
+          <WikiEfeitos estado={estado} onFechar={() => setWikiEfeitosAberta(false)} />
+        )}
       </OneScreen>
     );
   }
@@ -3570,10 +4300,21 @@ export function App() {
   const obstaculoProximo = (() => {
     let melhor: { rotulo: string; d: number } | null = null;
     for (const parede of estado.mapa.paredes) {
-      const d = dist(selecionado.x, selecionado.y, parede.x, parede.y);
+      const d = distanciaAteCasa(selecionado, parede.x, parede.y);
       if (!melhor || d < melhor.d) melhor = { rotulo: parede.rotulo ?? "Parede", d };
     }
     return melhor;
+  })();
+
+  const montadaDoPendenteArea = (() => {
+    if (!pendente || pendente.tipo !== "area" || !daVez) return null;
+    if (pendente.fonte === "arma") return fonteAreaDaArma(daVez, armaDe(daVez));
+    if (pendente.fonte === "habilidade") {
+      const hab = daVez.habilidades.find((h) => h.id === pendente.id);
+      return hab ? fonteAreaDaHabilidade(daVez, hab) : null;
+    }
+    const item = estado.itens.find((i) => i.id === pendente.id);
+    return item ? fonteAreaDoItem(daVez, item) : null;
   })();
 
   const textoPendente = (() => {
@@ -3593,6 +4334,17 @@ export function App() {
     }
     if (pendente.tipo === "plantas")
       return `Controlar Plantas em ${posicaoTexto(pendente.x, pendente.y)} (raio 2, −1 PM): inimigos na área fazem Reflexos CD 14 ou ficam Enredados.`;
+    if (pendente.tipo === "area" && montadaDoPendenteArea) {
+      const { fonte } = montadaDoPendenteArea;
+      const casas = casasDaMiraArea(estado, daVez, fonte.area, pendente);
+      const atingidos = alvosNaArea(estado, daVez, fonte.area, casas, fonte.tipo);
+      const cd = cdDaArea(fonte.area, fonte.cdPadrao);
+      const resistencia =
+        fonte.area.resistencia === "nenhuma"
+          ? "sem resistência"
+          : `${{ fort: "Fortitude", ref: "Reflexos", von: "Vontade" }[fonte.area.resistencia]} CD ${cd}${fonte.area.metade ? " reduz à metade" : " anula"}`;
+      return `${daVez.nome} usa ${fonte.nome} — ${textoArea(fonte.area, fonte.cdPadrao).replace("💥 Área: ", "")}, mirando ${posicaoTexto(pendente.x, pendente.y)} (${resistencia}). Na área: ${atingidos.length > 0 ? atingidos.map((c) => c.nome).join(", ") : "ninguém"}.`;
+    }
     if (pendente.tipo === "cura") {
       const alvo = estado.combatentes.find((c) => c.id === pendente.alvoId);
       const item = estado.itens.find((i) => i.id === pendente.itemId);
@@ -3630,6 +4382,7 @@ export function App() {
       const item = estado.itens.find((i) => i.id === pendente.itemId);
       return `Usar ${item?.nome} em ${alvo?.nome}: ${item?.descricao}`;
     }
+    if (pendente.tipo === "area") return "Ataque em área — confira quem está na área e confirme.";
     const itemPocao = estado.itens.find((i) => i.id === pendente.itemId);
     return `Usar ${itemPocao?.nome ?? "poção"}: ${itemPocao?.descricao}`;
   })();
@@ -3651,6 +4404,12 @@ export function App() {
       linhas.push({ rotulo: "Custo", valor: `${pendente.custo} de ${movimentoEfetivo(daVez)} quadros` });
       const k = chave(pendente.x, pendente.y);
       linhas.push({ rotulo: "Terreno", valor: `${t.rotuloCelula.get(k) ?? CENARIO_NOMES[estado.cenario] ?? "Casa livre"} · altura ${t.elevacao.get(k) ?? 0}h${t.perigo.has(k) ? " · ⚠️ perigo" : ""}${t.cobertura.has(k) ? " · cobertura +4 Def" : ""}` });
+      const celulaDestino = estado.mapa.perigo.find((cel) => cel.x === pendente.x && cel.y === pendente.y);
+      if (celulaDestino && vinculosDaCelulaPerigo(celulaDestino).length > 0)
+        linhas.push({
+          rotulo: "⚠️ Ao pisar/entrar",
+          valor: textoVinculos(vinculosDaCelulaPerigo(celulaDestino)),
+        });
       linhas.push({ rotulo: "Depois", valor: daVez.agiu ? "ação já usada — resta Esperar" : "ainda pode agir (Agir) ou desfazer o movimento" });
     } else if (pendente.tipo === "atacar") {
       const alvo = alvoDe(pendente.alvoId);
@@ -3675,6 +4434,8 @@ export function App() {
             rotulo: "Queimando 🔥",
             valor: "se acertar, o alvo fica Queimando: 1d6 de fogo no início do turno dele; apagar = ação de movimento (Reflexos CD 15); não acumula",
           });
+        if (vinculosDaArma(arma).length > 0)
+          linhas.push({ rotulo: "⚡ Efeitos ligados", valor: textoVinculos(vinculosDaArma(arma)) });
         linhas.push({ rotulo: "Crítico", valor: `${arma.criticoMargem}–20, confirma vs Defesa, dano ×${arma.criticoMult}` });
         if (golpeArmado) { linhas.push({ rotulo: "Golpe Relâmpago", valor: "segundo ataque igual, −1 PM" }); custoPm = 1; }
         barra = { alvo, delta: faixa.media + (marca ? 2.5 : 0) + (flechaFogo ? 3.5 : 0), tipo: "dano" };
@@ -3690,7 +4451,7 @@ export function App() {
       titulo = `Controlar Plantas — ${posicaoTexto(pendente.x, pendente.y)} (raio 2)`;
       custoPm = hab?.custoPm ?? 1;
       const cd = hab?.cd ?? 14;
-      const atingidos = estado.combatentes.filter((c) => c.lado === "inimigo" && c.pv > 0 && dist(pendente.x, pendente.y, c.x, c.y) <= 2);
+      const atingidos = estado.combatentes.filter((c) => c.lado === "inimigo" && c.pv > 0 && distanciaAteCasa(c, pendente.x, pendente.y) <= 2);
       if (atingidos.length === 0) linhas.push({ rotulo: "Na área", valor: "nenhum inimigo" });
       for (const alvo of atingidos) {
         let faces = 0;
@@ -3698,6 +4459,42 @@ export function App() {
         linhas.push({ rotulo: alvo.nome, valor: `${faces * 5}% de ficar Enredado (Reflexos ${alvo.ref >= 0 ? "+" : ""}${alvo.ref} vs CD ${cd})` });
       }
       linhas.push({ rotulo: "Condição", valor: "Enredado: movimento reduzido à metade" });
+    } else if (pendente.tipo === "area" && montadaDoPendenteArea) {
+      const { fonte } = montadaDoPendenteArea;
+      titulo = `${fonte.nome} — área em ${posicaoTexto(pendente.x, pendente.y)}`;
+      if (pendente.fonte === "habilidade")
+        custoPm = daVez.habilidades.find((h) => h.id === pendente.id)?.custoPm ?? 0;
+      linhas.push({ rotulo: "Área", valor: textoArea(fonte.area, fonte.cdPadrao).replace("💥 Área: ", "") });
+      const faixa = faixaDados(fonte.dados, fonte.bonusExtra ?? 0);
+      if (fonte.tipo === "dano" && fonte.dados[0] > 0)
+        linhas.push({ rotulo: "Dano (rolado 1×)", valor: `${faixa.texto} em todos na área${fonte.area.metade && fonte.area.resistencia !== "nenhuma" ? "; quem passar na resistência sofre metade" : ""}` });
+      if (fonte.tipo === "cura" && fonte.dados[0] > 0)
+        linhas.push({ rotulo: "Cura (rolada 1×)", valor: `${faixa.texto} em todos na área` });
+      if (fonte.condicao && fonte.tipo === "condicao")
+        linhas.push({ rotulo: "Condição", valor: `${fonte.condicao} em quem falhar na resistência` });
+      const casas = casasDaMiraArea(estado, daVez, fonte.area, pendente);
+      const atingidos = alvosNaArea(estado, daVez, fonte.area, casas, fonte.tipo);
+      if (atingidos.length === 0)
+        linhas.push({ rotulo: "Na área", valor: "ninguém — a área cai vazia" });
+      const cd = cdDaArea(fonte.area, fonte.cdPadrao);
+      for (const alvo of atingidos) {
+        const aliado = alvo.lado !== "inimigo";
+        let detalhe = `${alvo.pv}/${alvo.pvMax} PV`;
+        if (fonte.area.resistencia !== "nenhuma" && (fonte.tipo === "dano" || fonte.tipo === "condicao")) {
+          const bonus = alvo[fonte.area.resistencia];
+          const nomeRes = { fort: "Fortitude", ref: "Reflexos", von: "Vontade" }[fonte.area.resistencia];
+          detalhe += ` · ${chanceTeste(bonus, cd)}% de resistir (${nomeRes} ${sinal(bonus)} vs CD ${cd})`;
+        }
+        if (aliado && fonte.tipo === "dano") detalhe += " · ⚠️ aliado na área!";
+        if (alvo.id === daVez.id && fonte.tipo === "dano") detalhe += " · ⚠️ você mesmo na área!";
+        linhas.push({ rotulo: alvo.nome, valor: detalhe });
+      }
+      if (fonte.vinculos.length > 0)
+        linhas.push({ rotulo: "⚡ Efeitos ligados", valor: `${textoVinculos(fonte.vinculos)} (em quem falhar na resistência)` });
+      if (pendente.fonte === "item") {
+        const item = estado.itens.find((i) => i.id === pendente.id);
+        if (item) linhas.push({ rotulo: "Estoque", valor: `${item.quantidade} → ${Math.max(0, item.quantidade - 1)}` });
+      }
     } else if (pendente.tipo === "cura" || pendente.tipo === "pocao" || pendente.tipo === "item") {
       const alvo = alvoDe(pendente.alvoId);
       const item = estado.itens.find((i) => i.id === pendente.itemId);
@@ -3719,6 +4516,8 @@ export function App() {
         } else {
           linhas.push({ rotulo: "Efeito", valor: item.condicao || item.descricao });
         }
+        if (vinculosDoItem(item).length > 0)
+          linhas.push({ rotulo: "⚡ Efeitos ligados", valor: textoVinculos(vinculosDoItem(item)) });
         linhas.push({ rotulo: "Estoque", valor: `${item.quantidade} → ${Math.max(0, item.quantidade - 1)}` });
       }
     } else if (pendente.tipo === "ajuda") {
@@ -3763,7 +4562,7 @@ export function App() {
           const faixa = faixaDados(hab.dano);
           linhas.push({ rotulo: "Cura esperada", valor: faixa.texto });
           barra = { alvo, delta: faixa.media, tipo: "cura" };
-        } else if (hab.efeito === "buff") {
+        } else if (hab.efeito === "buff" || hab.efeito === "texto") {
           linhas.push({ rotulo: "Efeito", valor: `${hab.condicao || hab.nome}${hab.bonusDefesa ? ` (+${hab.bonusDefesa} na Defesa)` : ""}` });
         } else {
           const defesa = defesaEfetiva(t, alvo);
@@ -3775,6 +4574,11 @@ export function App() {
           }
           if (hab.condicao) linhas.push({ rotulo: "Condição", valor: `${hab.condicao} se acertar` });
         }
+        if (vinculosDaHabilidade(hab).length > 0)
+          linhas.push({
+            rotulo: "⚡ Efeitos ligados",
+            valor: textoVinculos(vinculosDaHabilidade(hab)),
+          });
       }
     }
     return { titulo, linhas, custoPm, barra };
@@ -3832,14 +4636,30 @@ export function App() {
       alcance = estado.itens.find((i) => i.id === itemAtivo)?.alcance ?? 0;
     else if (modo === "cura" && !daVez.agiu)
       alcance = estado.itens.find((i) => i.efeito === "cura" && i.quantidade > 0)?.alcance ?? 1;
+    const montada = fonteAreaAtual();
+    if (montada && areaDirecional(montada.fonte.area))
+      alcance = montada.fonte.area.tamanho;
     if (alcance <= 0) return casas;
-    for (let y = Math.max(0, daVez.y - alcance); y <= Math.min(estado.mapa.altura - 1, daVez.y + alcance); y++) {
-      for (let x = Math.max(0, daVez.x - alcance); x <= Math.min(estado.mapa.largura - 1, daVez.x + alcance); x++) {
-        if (dist(daVez.x, daVez.y, x, y) <= alcance && !t.paredes.has(chave(x, y)) && temVisao(t, daVez.x, daVez.y, x, y))
+    const centro = centroDaPegada(daVez);
+    for (let y = Math.max(0, daVez.y - alcance - pegada(daVez)); y <= Math.min(estado.mapa.altura - 1, daVez.y + alcance + pegada(daVez)); y++) {
+      for (let x = Math.max(0, daVez.x - alcance - pegada(daVez)); x <= Math.min(estado.mapa.largura - 1, daVez.x + alcance + pegada(daVez)); x++) {
+        if (distanciaAteCasa(daVez, x, y) <= alcance && !t.paredes.has(chave(x, y)) && temVisao(t, Math.round(centro.x), Math.round(centro.y), x, y))
           casas.add(chave(x, y));
       }
     }
     return casas;
+  })();
+  // Casas da área mirando (cursor) ou confirmando (pendente): pintam
+  // por cima do alcance para o jogador ver exatamente quem pega.
+  const casasAreaMira = (() => {
+    if (!vezDoHeroi || !daVez || daVez.agiu) return new Set<string>();
+    if (pendente?.tipo === "area" && montadaDoPendenteArea)
+      return casasDaMiraArea(estado, daVez, montadaDoPendenteArea.fonte.area, pendente);
+    if (pendente) return new Set<string>();
+    const montada = fonteAreaAtual();
+    if (!montada || !casaFoco) return new Set<string>();
+    if (!miraAreaValida(daVez, montada, casaFoco.x, casaFoco.y)) return new Set<string>();
+    return casasDaMiraArea(estado, daVez, montada.fonte.area, casaFoco);
   })();
   const ameacaInimigo = (() => {
     const casas = new Set<string>();
@@ -3851,13 +4671,17 @@ export function App() {
         ? selecionado
         : undefined;
     if (!inimigo) return casas;
-    const alcanceArma = Math.max(...inimigo.armas.map((a) => a.alcance), 1);
+    const alcanceArma = Math.max(...inimigo.armas.map((a) => alcanceEfetivoArma(inimigo, a)), 1);
     const alcancaveis = caminhos(estado, t, inimigo, movimentoEfetivo(inimigo));
     for (const caminho of alcancaveis.values()) {
       const [cx, cy] = caminho.passos[caminho.passos.length - 1] as [number, number];
-      for (let y = Math.max(0, cy - alcanceArma); y <= Math.min(estado.mapa.altura - 1, cy + alcanceArma); y++) {
-        for (let x = Math.max(0, cx - alcanceArma); x <= Math.min(estado.mapa.largura - 1, cx + alcanceArma); x++) {
-          if (dist(cx, cy, x, y) <= alcanceArma && !t.paredes.has(chave(x, y))) casas.add(chave(x, y));
+      for (let y = Math.max(0, cy - alcanceArma); y <= Math.min(estado.mapa.altura - 1, cy + alcanceArma + pegada(inimigo)); y++) {
+        for (let x = Math.max(0, cx - alcanceArma); x <= Math.min(estado.mapa.largura - 1, cx + alcanceArma + pegada(inimigo)); x++) {
+          const dPegada = Math.max(
+            Math.max(0, Math.max(cx - x, x - (cx + pegada(inimigo) - 1))),
+            Math.max(0, Math.max(cy - y, y - (cy + pegada(inimigo) - 1))),
+          );
+          if (dPegada <= alcanceArma && !t.paredes.has(chave(x, y))) casas.add(chave(x, y));
         }
       }
     }
@@ -3892,17 +4716,21 @@ export function App() {
         selecionadoEhDaVez &&
         daVez !== undefined &&
         ((modo === "atacar" && !daVez.agiu && alcanca(estado, t, daVez, ocup, armaDe(daVez))) ||
-          (modo === "marca" && !daVez.moveu && dist(daVez.x, daVez.y, ocup.x, ocup.y) <= 8 && temVisao(t, daVez.x, daVez.y, ocup.x, ocup.y)) ||
+          (modo === "marca" && !daVez.moveu && distanciaEntre(daVez, ocup) <= 8 && visaoEntre(t, daVez, ocup)) ||
           (modo === "habilidade" && !daVez.agiu) ||
           (modo === "item" && !daVez.agiu));
       const naArea =
-        (pendente?.tipo === "plantas" && dist(pendente.x, pendente.y, x, y) <= 2) ||
-        (modo === "plantas" && vezDoHeroi && !!casaFoco && dist(casaFoco.x, casaFoco.y, x, y) <= 2 &&
-          dist(daVez?.x ?? -99, daVez?.y ?? -99, casaFoco.x, casaFoco.y) <= 6);
+        casasAreaMira.has(k) ||
+        (pendente?.tipo === "plantas" &&
+          Math.max(Math.abs(pendente.x - x), Math.abs(pendente.y - y)) <= 2) ||
+        (modo === "plantas" && vezDoHeroi && !!casaFoco &&
+          Math.max(Math.abs(casaFoco.x - x), Math.abs(casaFoco.y - y)) <= 2 &&
+          !!daVez && distanciaAteCasa(daVez, casaFoco.x, casaFoco.y) <= 6);
       const ehDestino =
         (pendente?.tipo === "mover" && pendente.x === x && pendente.y === y) ||
         (pendente?.tipo === "arrastar" && pendente.x === x && pendente.y === y) ||
-        (pendente?.tipo === "plantas" && pendente.x === x && pendente.y === y);
+        (pendente?.tipo === "plantas" && pendente.x === x && pendente.y === y) ||
+        (pendente?.tipo === "area" && pendente.x === x && pendente.y === y);
       const tipoCelula = parede
         ? "parede"
         : perigo
@@ -4242,7 +5070,9 @@ export function App() {
                 ? "Movimento usado — escolha uma ação ou encerre o turno."
                 : "Escolha para onde mover e confirme."
               : modo === "atacar"
-                ? "Selecione um alvo e confirme."
+                ? areaDaFonte(armaDe(daVez))
+                  ? `${armaDe(daVez).nome} é em área: toque numa casa para mirar o centro/direção.`
+                  : "Selecione um alvo e confirme."
                 : modo === "marca"
                   ? "Selecione um inimigo para marcar como presa."
                   : modo === "plantas"
@@ -4302,9 +5132,10 @@ export function App() {
   const posTela = (c: Combatente) => {
     const celCena = CELULA * (escalaEstadoRef.current || escala);
     const cam = cameraEstadoRef.current;
+    const centro = centroDaPegada(c);
     return {
-      left: Math.min(Math.max(c.x * celCena + celCena / 2 + cam.x, 84), Math.max(84, janelaW - 84)),
-      top: Math.min(Math.max(c.y * celCena + celCena / 2 + cam.y, 170), Math.max(170, janelaH - 150)),
+      left: Math.min(Math.max((centro.x + 0.5) * celCena + cam.x, 84), Math.max(84, janelaW - 84)),
+      top: Math.min(Math.max((centro.y + 0.5) * celCena + cam.y, 170), Math.max(170, janelaH - 150)),
     };
   };
   // Zoom pelos botões ancorado no PERSONAGEM em foco (selecionado ou
@@ -4317,7 +5148,7 @@ export function App() {
     const nova = limitarEscala(escalaEscolhida() * fator);
     const alvo = selecionado ?? daVez;
     const destino = alvo
-      ? cameraParaCentro(alvo.x * CELULA + CELULA / 2, alvo.y * CELULA + CELULA / 2, nova)
+      ? cameraParaCentro(centroPx(alvo).x, centroPx(alvo).y, nova)
       : (() => {
           const d = garantirDimensoes();
           const gx = (d.vw / 2 - cameraRef.current.x) / escalaRef.current;
@@ -4335,7 +5166,7 @@ export function App() {
     vistaAntesCenaRef.current = null;
     if (zoomTudo) {
       animarVista(
-        { ...cameraParaCentro(selecionado.x * CELULA + CELULA / 2, selecionado.y * CELULA + CELULA / 2, zoom), escala: zoom },
+        { ...cameraParaCentro(centroPx(selecionado).x, centroPx(selecionado).y, zoom), escala: zoom },
         340, { registrarZoom: true, persistir: true },
       );
     } else {
@@ -4468,7 +5299,7 @@ export function App() {
                 : `✚ Estabilizado e inconsciente · ${c.pv} PV · morre em ${limiarMorte(c)}`}
             {estaCaidoInconsciente(c) && (() => {
               const ajudantes = estado.combatentes.filter(
-                (o) => o.id !== c.id && o.pv > 0 && (o.lado === "heroi" || o.lado === "aliado") && dist(o.x, o.y, c.x, c.y) <= 1,
+                (o) => o.id !== c.id && o.pv > 0 && (o.lado === "heroi" || o.lado === "aliado") && distanciaEntre(o, c) <= 1,
               );
               const carregador = c.carregadoPorId
                 ? estado.combatentes.find((o) => o.id === c.carregadoPorId)
@@ -4576,7 +5407,7 @@ export function App() {
               >
                 {(pendente?.tipo === "mover" || pendente?.tipo === "arrastar") && (
                   <polyline
-                    points={pendente.passos.map(([x, y]) => `${x * CELULA + 22},${y * CELULA + 22}`).join(" ")}
+                    points={pendente.passos.map(([x, y]) => `${x * CELULA + (pegada(daVez ?? selecionado) * CELULA) / 2},${y * CELULA + (pegada(daVez ?? selecionado) * CELULA) / 2}`).join(" ")}
                     fill="none"
                     stroke="#e07b1f"
                     strokeWidth={5}
@@ -4587,10 +5418,10 @@ export function App() {
                 )}
                 {linhaVisao && daVez && (
                   <line
-                    x1={daVez.x * CELULA + 22}
-                    y1={daVez.y * CELULA + 22}
-                    x2={linhaVisao.x * CELULA + 22}
-                    y2={linhaVisao.y * CELULA + 22}
+                    x1={centroPx(daVez).x}
+                    y1={centroPx(daVez).y}
+                    x2={centroPx(linhaVisao).x}
+                    y2={centroPx(linhaVisao).y}
                     stroke="#d63c2a"
                     strokeWidth={3}
                     strokeDasharray="7 5"
@@ -4601,8 +5432,8 @@ export function App() {
 
               {estado.luz !== "clara" && (() => {
                 const heroi = estado.combatentes.find((c) => c.lado === "heroi") ?? daVez;
-                const cx = heroi ? heroi.x * CELULA + 22 : larguraGrade / 2;
-                const cy = heroi ? heroi.y * CELULA + 22 : alturaGrade / 2;
+                const cx = heroi ? centroPx(heroi).x : larguraGrade / 2;
+                const cy = heroi ? centroPx(heroi).y : alturaGrade / 2;
                 const forca = estado.luz === "escuridao" ? 0.62 : 0.38;
                 return (
                   <div
@@ -4635,6 +5466,7 @@ export function App() {
                         selecionado.id === c.id ? "selecionado" : "",
                         daVez?.id === c.id && !estado.encerrado ? "vez" : "",
                         c.pv <= 0 ? "caido" : "",
+                        pegada(c) > 1 ? "grande" : "",
                         c.situacao === "escondido" ? "escondido" : "",
                         c.situacao === "fora" ? "fora" : "",
                         `sprite-${estadoAnim}`,
@@ -4653,10 +5485,14 @@ export function App() {
                         .join(" ")}
                       style={
                         {
-                          // Token exatamente sobre a casa (44×44): o sprite
-                          // nunca vaza para as casas vizinhas.
+                          // Token sobre a pegada inteira (44×44 por casa):
+                          // criatura grande 2×2, enorme 3×3, colossal 6×6
+                          // — sprite preenche a área ocupada sem vazar.
                           left: c.x * CELULA,
                           top: c.y * CELULA,
+                          width: pegada(c) * CELULA,
+                          height: pegada(c) * CELULA,
+                          "--pegada": `${pegada(c) * CELULA}px`,
                           // Desvio curto para longe de quem atacou, sem
                           // sair do quadrado da casa.
                           "--esquiva-x": `${-(direcao === "oeste" ? -1 : 1) * 5}px`,
@@ -4723,7 +5559,7 @@ export function App() {
                   className="setas-direcao"
                   role="group"
                   aria-label={`Direção final de ${daVez.nome}: escolha para onde ele olha`}
-                  style={{ left: daVez.x * CELULA - CELULA, top: daVez.y * CELULA - CELULA }}
+                  style={{ left: centroPx(daVez).x - 66, top: centroPx(daVez).y - 66 }}
                 >
                   <button type="button" className="seta-dir dir-n" aria-label="Olhar para o norte" onClick={() => void confirmarDirecao("norte")}>▲</button>
                   <button type="button" className="seta-dir dir-w" aria-label="Olhar para o oeste" onClick={() => void confirmarDirecao("oeste")}>◀</button>
@@ -5113,7 +5949,7 @@ export function App() {
                 }}
               >
                 <span className="hud-item-icone"><Icone nome="espadas-cruzadas" tamanho={28} /></span>
-                <span className="hud-item-texto"><strong>Atacar</strong><small>{armaDe(daVez).nome} +{armaDe(daVez).ataque} · dano {danoTexto(armaDe(daVez))}{/flecha de fogo/i.test(armaDe(daVez).nome) ? " + 1d6 de fogo e Queimando 🔥 ao acertar" : ""} · alcance {armaDe(daVez).alcance} (casas vermelhas)</small></span>
+                <span className="hud-item-texto"><strong>Atacar</strong><small>{armaDe(daVez).nome} +{armaDe(daVez).ataque} · dano {danoTexto(armaDe(daVez))}{/flecha de fogo/i.test(armaDe(daVez).nome) ? " + 1d6 de fogo e Queimando 🔥 ao acertar" : ""} · alcance {alcanceEfetivoArma(daVez, armaDe(daVez))} (casas vermelhas)</small><MostraArea fonte={armaDe(daVez)} cdPadrao={10 + daVez.atributos.des} /><AplicaEfeitos vinculos={vinculosDaArma(armaDe(daVez))} /></span>
               </button>
               <button type="button" className="hud-botao largo" disabled={ocupado}
                 aria-haspopup="true"
@@ -5143,12 +5979,6 @@ export function App() {
                 <span className="hud-item-texto"><strong>{estado.naoLetal ? "Não-letal" : "Letal"}</strong><small>{estado.naoLetal ? "−5 nos ataques, alvo cai sem morrer" : "Dano normal"}</small></span>
               </button>
               <button type="button" className="hud-botao largo" disabled={ocupado}
-                aria-haspopup="true"
-                onClick={() => { setSubmenu(null); abrirEfeitos(daVez.id); }}>
-                <span className="hud-item-icone"><Icone nome="estrela" tamanho={28} /></span>
-                <span className="hud-item-texto"><strong>Efeitos</strong><small>Condições, buffs, debuffs, venenos, doenças e perigos do livro — aplicar/remover em qualquer um</small></span>
-              </button>
-              <button type="button" className="hud-botao largo" disabled={ocupado}
                 onClick={() => { setSubmenu(null); void rolarLivre(); }}>
                 <span className="hud-item-icone"><Icone nome="dado" tamanho={28} /></span>
                 <span className="hud-item-texto"><strong>Rolar</strong><small>1d20 livre, registrado no log</small></span>
@@ -5175,7 +6005,7 @@ export function App() {
                       aria-pressed={modo === "marca"} disabled={ocupado || daVez.moveu || daVez.pm < custoPmComEfeitos(daVez, h.custoPm)}
                       onClick={() => { setSubmenu(null); setModo("marca"); setPendente(null); setSelecionadoId(daVez.id); setMensagem("Toque num inimigo a até 8 quadros para marcar como presa."); }}>
                       <span className="hud-item-icone"><Icone nome={iconeHabilidade(h)} tamanho={30} /></span>
-                      <span className="hud-item-texto"><strong>{h.nome}</strong>{h.custoPm ? <span className={`hud-custo-pm${daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " sem-pm" : ""}`}>{custoPmComEfeitos(daVez, h.custoPm)} PM{daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " · sem PM" : ""}</span> : null}<small>{h.descricao}</small></span>
+                      <span className="hud-item-texto"><strong>{h.nome}</strong>{h.custoPm ? <span className={`hud-custo-pm${daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " sem-pm" : ""}`}>{custoPmComEfeitos(daVez, h.custoPm)} PM{daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " · sem PM" : ""}</span> : null}<small>{h.descricao}</small><MostraArea fonte={h} cdPadrao={h.cd} /><AplicaEfeitos vinculos={vinculosDaHabilidade(h)} /></span>
                     </button>
                   );
                 }
@@ -5185,7 +6015,7 @@ export function App() {
                       aria-pressed={golpeArmado} disabled={ocupado || daVez.agiu || daVez.pm < custoPmComEfeitos(daVez, h.custoPm)}
                       onClick={() => { setSubmenu(null); setGolpeArmado((v) => !v); setModo("atacar"); setSelecionadoId(daVez.id); setMensagem(golpeArmado ? "Golpe Relâmpago desarmado." : "Golpe Relâmpago armado: o próximo ataque será duplo (−1 PM). Toque no alvo."); }}>
                       <span className="hud-item-icone"><Icone nome={iconeHabilidade(h)} tamanho={30} /></span>
-                      <span className="hud-item-texto"><strong>{h.nome}</strong>{h.custoPm ? <span className={`hud-custo-pm${daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " sem-pm" : ""}`}>{custoPmComEfeitos(daVez, h.custoPm)} PM{daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " · sem PM" : ""}</span> : null}<small>{h.descricao}</small></span>
+                      <span className="hud-item-texto"><strong>{h.nome}</strong>{h.custoPm ? <span className={`hud-custo-pm${daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " sem-pm" : ""}`}>{custoPmComEfeitos(daVez, h.custoPm)} PM{daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " · sem PM" : ""}</span> : null}<small>{h.descricao}</small><MostraArea fonte={h} cdPadrao={h.cd} /><AplicaEfeitos vinculos={vinculosDaHabilidade(h)} /></span>
                     </button>
                   );
                 }
@@ -5195,7 +6025,7 @@ export function App() {
                       aria-pressed={modo === "plantas"} disabled={ocupado || daVez.agiu || daVez.pm < custoPmComEfeitos(daVez, h.custoPm)}
                       onClick={() => { setSubmenu(null); setModo("plantas"); setPendente(null); setSelecionadoId(daVez.id); setMensagem("Toque numa casa a até 6 quadros: as raízes prendem quem estiver no raio de 2."); }}>
                       <span className="hud-item-icone"><Icone nome={iconeHabilidade(h)} tamanho={30} /></span>
-                      <span className="hud-item-texto"><strong>{h.nome}</strong>{h.custoPm ? <span className={`hud-custo-pm${daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " sem-pm" : ""}`}>{custoPmComEfeitos(daVez, h.custoPm)} PM{daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " · sem PM" : ""}</span> : null}<small>{h.descricao}</small></span>
+                      <span className="hud-item-texto"><strong>{h.nome}</strong>{h.custoPm ? <span className={`hud-custo-pm${daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " sem-pm" : ""}`}>{custoPmComEfeitos(daVez, h.custoPm)} PM{daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " · sem PM" : ""}</span> : null}<small>{h.descricao}</small><MostraArea fonte={h} cdPadrao={h.cd} /><AplicaEfeitos vinculos={vinculosDaHabilidade(h)} /></span>
                     </button>
                   );
                 }
@@ -5205,18 +6035,22 @@ export function App() {
                     <button key={h.id} type="button" className="hud-botao largo"
                       disabled={ocupado || ativa || daVez.moveu || daVez.pm < custoPmComEfeitos(daVez, h.custoPm)} onClick={ativarArmadura}>
                       <span className="hud-item-icone"><Icone nome={iconeHabilidade(h)} tamanho={30} /></span>
-                      <span className="hud-item-texto"><strong>{h.nome}{ativa ? " (ativa)" : ""}</strong>{h.custoPm ? <span className={`hud-custo-pm${daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " sem-pm" : ""}`}>{custoPmComEfeitos(daVez, h.custoPm)} PM{daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " · sem PM" : ""}</span> : null}<small>{h.descricao}</small></span>
+                      <span className="hud-item-texto"><strong>{h.nome}{ativa ? " (ativa)" : ""}</strong>{h.custoPm ? <span className={`hud-custo-pm${daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " sem-pm" : ""}`}>{custoPmComEfeitos(daVez, h.custoPm)} PM{daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " · sem PM" : ""}</span> : null}<small>{h.descricao}</small><MostraArea fonte={h} cdPadrao={h.cd} /><AplicaEfeitos vinculos={vinculosDaHabilidade(h)} /></span>
                     </button>
                   );
                 }
-                if (h.efeito !== "texto") {
+                if (h.efeito !== "texto" || vinculosDaHabilidade(h).length > 0 || areaDaFonte(h)) {
+                  const vinculosH = vinculosDaHabilidade(h);
+                  const emSiOuAliados =
+                    vinculosH.length > 0 &&
+                    vinculosH.every((v) => v.alvo === "si" || v.alvo === "aliados" || v.alvo === "todos");
                   return (
                     <button key={h.id} type="button"
                       className={`hud-botao largo ${modo === "habilidade" && habilidadeAtiva === h.id ? "ativo" : ""}`}
                       aria-pressed={modo === "habilidade" && habilidadeAtiva === h.id}
                       disabled={ocupado || daVez.agiu || daVez.pm < custoPmComEfeitos(daVez, h.custoPm)}
                       onClick={() => {
-                        if (h.efeito === "buff" && h.alcance === 0) {
+                        if (!areaDaFonte(h) && ((h.efeito === "buff" && h.alcance === 0) || emSiOuAliados)) {
                           setPendente({ tipo: "habilidade", habilidadeId: h.id, alvoId: daVez.id });
                           return;
                         }
@@ -5225,15 +6059,21 @@ export function App() {
                         setModo("habilidade");
                         setPendente(null);
                         setSelecionadoId(daVez.id);
-                        setMensagem(h.efeito === "cura" ? `${h.nome}: toque num aliado a até ${h.alcance} quadros.` : `${h.nome}: toque num inimigo a até ${h.alcance} quadros.`);
+                        setMensagem(
+                          areaDaFonte(h)
+                            ? `${h.nome} é em área: toque numa casa para mirar o centro/direção — quem estiver na área é atingido.`
+                            : h.efeito === "cura" || h.efeito === "buff"
+                              ? `${h.nome}: toque num aliado a até ${h.alcance} quadros.`
+                              : `${h.nome}: toque num inimigo a até ${h.alcance} quadros.`,
+                        );
                       }}>
                       <span className="hud-item-icone"><Icone nome={iconeHabilidade(h)} tamanho={30} /></span>
-                      <span className="hud-item-texto"><strong>{h.nome}</strong>{h.custoPm ? <span className={`hud-custo-pm${daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " sem-pm" : ""}`}>{custoPmComEfeitos(daVez, h.custoPm)} PM{daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " · sem PM" : ""}</span> : null}<small>{h.descricao}</small></span>
+                      <span className="hud-item-texto"><strong>{h.nome}</strong>{h.custoPm ? <span className={`hud-custo-pm${daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " sem-pm" : ""}`}>{custoPmComEfeitos(daVez, h.custoPm)} PM{daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " · sem PM" : ""}</span> : null}<small>{h.descricao}</small><MostraArea fonte={h} cdPadrao={h.cd} /><AplicaEfeitos vinculos={vinculosDaHabilidade(h)} /></span>
                     </button>
                   );
                 }
                 return (
-                  <p key={h.id} className="hud-linha-icone"><span className="hud-item-icone"><Icone nome={iconeHabilidade(h)} tamanho={28} /></span><span><strong>{h.nome}:</strong> {h.descricao}</span></p>
+                  <p key={h.id} className="hud-linha-icone"><span className="hud-item-icone"><Icone nome={iconeHabilidade(h)} tamanho={28} /></span><span><strong>{h.nome}:</strong> {h.descricao}<MostraArea fonte={h} cdPadrao={h.cd} /><AplicaEfeitos vinculos={vinculosDaHabilidade(h)} /></span></p>
                 );
               })}
             </div>
@@ -5247,11 +6087,14 @@ export function App() {
               {estado.itens.map((item) => (
                 <button key={item.id} type="button"
                   className={`hud-botao largo ${(modo === "cura" || modo === "item") && itemAtivo === item.id ? "ativo" : ""}`}
-                  disabled={ocupado || item.quantidade <= 0 || daVez.agiu || item.efeito === "texto"}
+                  disabled={ocupado || item.quantidade <= 0 || daVez.agiu || (item.efeito === "texto" && !areaDaFonte(item))}
                   onClick={() => {
                     setItemAtivo(item.id);
                     setSubmenu(null);
-                    if (item.efeito === "cura") {
+                    if (areaDaFonte(item)) {
+                      setModo("item"); setPendente(null); setSelecionadoId(daVez.id);
+                      setMensagem(`${item.nome} é em área: toque numa casa para mirar o centro/direção — quem estiver na área é atingido.`);
+                    } else if (item.efeito === "cura") {
                       setModo("cura"); setPendente(null); setSelecionadoId(daVez.id);
                       setMensagem(`Toque num aliado a até ${item.alcance} quadro(s) (ou em si mesmo) para usar ${item.nome}.`);
                     } else if (item.efeito === "dano") {
@@ -5262,7 +6105,7 @@ export function App() {
                     }
                   }}>
                   <span className="hud-item-icone"><Icone nome={iconeItem(item)} tamanho={30} /></span>
-                  <span className="hud-item-texto"><strong>{item.nome}</strong><span className="hud-qtd">×{item.quantidade}</span><small>{item.descricao}</small></span>
+                  <span className="hud-item-texto"><strong>{item.nome}</strong><span className="hud-qtd">×{item.quantidade}</span><small>{item.descricao}</small><MostraArea fonte={item} cdPadrao={10 + daVez.atributos.des} /><AplicaEfeitos vinculos={vinculosDoItem(item)} /></span>
                 </button>
               ))}
               {estado.itens.length === 0 && <p>Bolsa vazia.</p>}
@@ -5271,7 +6114,7 @@ export function App() {
 
           {vezDoHeroi && daVez && hudVisivel && submenu === "ajuda" && (() => {
             const adjacentes = estado.combatentes.filter(
-              (c) => c.id !== daVez.id && (c.lado === "heroi" || c.lado === "aliado") && dist(daVez.x, daVez.y, c.x, c.y) <= 1,
+              (c) => c.id !== daVez.id && (c.lado === "heroi" || c.lado === "aliado") && distanciaEntre(daVez, c) <= 1,
             );
             const itensCura = estado.itens.filter((i) => i.efeito === "cura" && i.quantidade > 0);
             const { bonus: bonusCuraAtual, semMaleta } = bonusCuraEfetivo(estado, daVez);
@@ -5390,7 +6233,7 @@ export function App() {
             }
             const caidosLonge = estado.combatentes.filter(
               (c) => c.id !== daVez.id && (c.lado === "heroi" || c.lado === "aliado") &&
-                estaCaidoInconsciente(c) && dist(daVez.x, daVez.y, c.x, c.y) > 1,
+                estaCaidoInconsciente(c) && distanciaEntre(daVez, c) > 1,
             );
             return (
               <div className="hud-submenu" role="group" aria-label="Ajuda a aliado">
@@ -5406,7 +6249,7 @@ export function App() {
                   <p>
                     Nenhum aliado adjacente precisando de ajuda agora.
                     {caidosLonge.length > 0
-                      ? ` ${caidosLonge.map((c) => `${c.nome} está ${c.vital === "sangrando" ? `sangrando (${c.pv} PV)` : `estabilizado (${c.pv} PV)`} a ${dist(daVez.x, daVez.y, c.x, c.y)} quadros`).join("; ")} — mova-se até ficar ao lado dele.`
+                      ? ` ${caidosLonge.map((c) => `${c.nome} está ${c.vital === "sangrando" ? `sangrando (${c.pv} PV)` : `estabilizado (${c.pv} PV)`} a ${distanciaEntre(daVez, c)} quadros`).join("; ")} — mova-se até ficar ao lado dele.`
                       : " Primeiros Socorros, item de cura, levantar, arrastar e tratamento pedem aliado adjacente."}
                   </p>
                 )}
@@ -5510,13 +6353,13 @@ export function App() {
               onClick={() => setFichaAberta((v) => !v)}>
               <Icone nome="livro" tamanho={17} /> Status
             </button>
-            <button type="button" className={`hud-rodape-botao ${efeitosAberto ? "ativo" : ""}`} aria-expanded={efeitosAberto}
-              aria-label="Efeitos: condições, buffs, debuffs, venenos, doenças e perigos"
-              title="Condições, buffs e efeitos do Livro Básico — em combate e fora dele"
-              onClick={() => (efeitosAberto ? setEfeitosAberto(false) : abrirEfeitos())}>
-              <Icone nome="estrela" tamanho={17} /> Efeitos
+            <button type="button" className={`hud-rodape-botao ${wikiEfeitosAberta ? "ativo" : ""}`} aria-expanded={wikiEfeitosAberta}
+              aria-label="Wiki de Efeitos: consultar condições, buffs, debuffs, venenos, doenças e perigos"
+              title="Wiki de Efeitos — só consulta; os efeitos entram espontaneamente pelo jogo"
+              onClick={() => setWikiEfeitosAberta((v) => !v)}>
+              <Icone nome="livro" tamanho={17} /> Wiki
             </button>
-            {estado.encerrado && (() => {
+            {foraDeCombateDescanso(estado) && (() => {
               const permissao = permissaoDescanso(estado);
               return (
             <button type="button" className="hud-rodape-botao" disabled={ocupado}
@@ -5542,7 +6385,7 @@ export function App() {
 
         {/* Descanso fora de combate: folha inferior com condição da noite,
             socorro a aliado caído, cuidados prolongados e antes → depois */}
-        {descansoAberto && estado.encerrado && (() => {
+        {descansoAberto && foraDeCombateDescanso(estado) && (() => {
           const grupo = estado.combatentes.filter((c) => c.lado === "heroi" || c.lado === "aliado");
           const caidos = grupo.filter((c) => estaCaidoInconsciente(c));
           const itensCura = estado.itens.filter((i) => i.efeito === "cura" && i.quantidade > 0);
@@ -5555,7 +6398,7 @@ export function App() {
             <aside className="hud-painel hud-descanso pb-safe" aria-label={permissao.liberado ? "Descanso de 8 horas fora de combate" : "Socorro fora de combate, descanso travado"}>
               <div className="hud-folha-cabeca">
                 <p className="hud-nome"><Icone nome="sono" tamanho={18} /> {permissao.liberado ? "Descanso — noite de 8h" : "Socorro fora de combate"}</p>
-                <button type="button" className="hud-botao" aria-label="Fechar descanso" onClick={() => setDescansoAberto(false)}>
+                <button type="button" className="hud-botao" aria-label="Voltar à tela de descanso" onClick={() => { setDescansoAberto(false); setDescansoTelaAberta(true); }}>
                   ✕ Fechar
                 </button>
               </div>
@@ -5697,7 +6540,7 @@ export function App() {
                   <Icone nome="sono" tamanho={19} /> {descansoInterrompido ? "Registrar descanso interrompido" : "Dormir 8h e recuperar"}
                 </button>
                 )}
-                <button type="button" className="hud-botao cancelar flex-1" disabled={ocupado} onClick={() => setDescansoAberto(false)}>
+                <button type="button" className="hud-botao cancelar flex-1" disabled={ocupado} onClick={() => { setDescansoAberto(false); setDescansoTelaAberta(true); }}>
                   <Icone nome="caixa-x" tamanho={19} /> Cancelar
                 </button>
               </div>
@@ -5735,7 +6578,7 @@ export function App() {
                     <span className="hud-item-icone"><Icone nome={iconeArmadura(selecionado.armadura || selecionado.aparencia)} tamanho={28} /></span>
                     <span>{selecionado.armadura || selecionado.aparencia}</span>
                     <span className="hud-item-icone"><Icone nome={iconeArma(armaSelecionado.nome, armaSelecionado.icone)} tamanho={28} /></span>
-                    <span>{armaSelecionado.nome}</span>
+                    <span>{armaSelecionado.nome}<AplicaEfeitos vinculos={vinculosDaArma(armaSelecionado)} /></span>
                   </span>
                 )}
               </p>
@@ -5802,9 +6645,10 @@ export function App() {
                 <p className="hud-linha-icone">
                   <span className="hud-item-icone"><Icone nome={iconeArma(armaSelecionado.nome, armaSelecionado.icone)} tamanho={30} /></span>
                   <span><strong>Ataque:</strong> {armaSelecionado.nome} +{armaSelecionado.ataque} · dano{" "}
-                  {danoTexto(armaSelecionado)} · alcance {armaSelecionado.alcance} quadro
-                  {armaSelecionado.alcance > 1 ? "s" : ""} ({(armaSelecionado.alcance * 1.5).toLocaleString("pt-BR")}{" "}
+                  {danoTexto(armaSelecionado)} · alcance {alcanceEfetivoArma(selecionado, armaSelecionado)} quadro
+                  {alcanceEfetivoArma(selecionado, armaSelecionado) > 1 ? "s" : ""} ({(alcanceEfetivoArma(selecionado, armaSelecionado) * 1.5).toLocaleString("pt-BR")}{" "}
                   m) · crítico {armaSelecionado.criticoMargem}/x{armaSelecionado.criticoMult}
+                  <MostraArea fonte={armaSelecionado} cdPadrao={10 + selecionado.atributos.des} />
                   {selecionado.marcaAlvoId
                     ? ` · presa marcada: ${estado.combatentes.find((c) => c.id === selecionado.marcaAlvoId)?.nome ?? ""} (+1d4)`
                     : ""}</span>
@@ -5812,17 +6656,27 @@ export function App() {
                 {armaSelecionado.descricao && (
                   <p className="hud-suave">{armaSelecionado.descricao}</p>
                 )}
+                {vinculosDaArma(armaSelecionado).length > 0 && (
+                  <p className="hud-suave">
+                    <AplicaEfeitos vinculos={vinculosDaArma(armaSelecionado)} />
+                  </p>
+                )}
                 {selecionadoEhDaVez && vezDoHeroi && selecionado.armas.length > 1 && (
                   <p className="flex flex-wrap gap-1.5">
                     {selecionado.armas.map((arma, i) => (
                       <button key={arma.nome} type="button"
                         className={`hud-botao ${i === selecionado.armaAtual ? "ativo" : ""}`}
                         aria-pressed={i === selecionado.armaAtual} onClick={() => trocarArma(i)}>
-                        <Icone nome={iconeArma(arma.nome, arma.icone)} tamanho={19} /> {arma.nome} (alcance {arma.alcance})
+                        <Icone nome={iconeArma(arma.nome, arma.icone)} tamanho={19} /> {arma.nome} (alcance {alcanceEfetivoArma(selecionado, arma)}{areaDaFonte(arma) ? ", em área" : ""})
                       </button>
                     ))}
                   </p>
                 )}
+                <p>
+                  <Icone nome="pedra" tamanho={17} /> <strong>Tamanho:</strong>{" "}
+                  {TAMANHO_NOMES[categoriaTamanho(selecionado)]} — ocupa {pegada(selecionado)}×{pegada(selecionado)} quadro{pegada(selecionado) > 1 ? "s" : ""}
+                  {pegada(selecionado) > 1 ? ` (${(pegada(selecionado) * 1.5).toLocaleString("pt-BR")} m de espaço e alcance natural)` : ""}
+                </p>
                 <p>
                   <Icone nome="botas" tamanho={17} /> <strong>Movimento:</strong>{" "}
                   {selecionadoEhDaVez && vezDoHeroi
@@ -5835,8 +6689,8 @@ export function App() {
                 <p className="hud-linha-icone"><Icone nome="olho" tamanho={17} /> <strong>Alvos e visão:</strong></p>
                 <ul className="ml-4 list-disc">
                   {alvosDoSelecionado.map((alvo) => {
-                    const d = dist(selecionado.x, selecionado.y, alvo.x, alvo.y);
-                    const visao = temVisao(t, selecionado.x, selecionado.y, alvo.x, alvo.y);
+                    const d = distanciaEntre(selecionado, alvo);
+                    const visao = visaoEntre(t, selecionado, alvo);
                     const noAlcance = alcanca(estado, t, selecionado, alvo, armaSelecionado);
                     const precisa = Math.max(2, defesaEfetiva(t, alvo) - armaSelecionado.ataque);
                     return (
@@ -5845,7 +6699,7 @@ export function App() {
                         {visao ? "livre" : "bloqueada por obstáculo"}
                         {t.cobertura.has(chave(alvo.x, alvo.y)) ? " · em cobertura (+4 Def)" : ""} · Defesa{" "}
                         {defesaEfetiva(t, alvo)} —{" "}
-                        {noAlcance ? `pode atacar agora (precisa ${precisa}+)` : d > armaSelecionado.alcance ? "fora do alcance da arma" : "sem visão para atacar"}
+                        {noAlcance ? `pode atacar agora (precisa ${precisa}+)` : d > alcanceEfetivoArma(selecionado, armaSelecionado) ? "fora do alcance da arma" : "sem visão para atacar"}
                       </li>
                     );
                   })}
@@ -5860,7 +6714,7 @@ export function App() {
                 {selecionado.habilidades.map((h) => (
                   <p key={h.id} className="hud-linha-icone">
                     <span className="hud-item-icone"><Icone nome={iconeHabilidade(h)} tamanho={28} /></span>
-                    <span><strong>{h.nome}</strong>{h.custoPm ? ` (${h.custoPm} PM)` : ""}: {h.descricao}</span>
+                    <span><strong>{h.nome}</strong>{h.custoPm ? ` (${h.custoPm} PM)` : ""}: {h.descricao}<MostraArea fonte={h} cdPadrao={h.cd} /><AplicaEfeitos vinculos={vinculosDaHabilidade(h)} /></span>
                   </p>
                 ))}
                 {!ehControlavel(selecionado) && (
@@ -5883,112 +6737,10 @@ export function App() {
         )}
 
 
-        {/* Painel de Efeitos: catálogo completo do Livro Básico */}
-        {efeitosAberto && (() => {
-          const alvo = estado.combatentes.find((c) => c.id === efeitosAlvoId) ?? estado.combatentes[0];
-          if (!alvo) return null;
-          const busca = efeitosBusca.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-          const catalogo = EFEITOS_POR_CATEGORIA[efeitosCategoria].filter((def) =>
-            !busca || `${def.nome} ${def.tipo} ${def.descricao}`.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(busca),
-          );
-          const resumo = resumoModificadores(alvo);
-          return (
-            <aside className="hud-painel hud-efeitos pb-safe" aria-label="Efeitos, condições e buffs">
-              <div className="hud-folha-cabeca">
-                <p className="hud-nome"><Icone nome="estrela" tamanho={18} /> Efeitos — condições, buffs e mais</p>
-                <button type="button" className="hud-botao" aria-label="Fechar painel de efeitos" onClick={() => setEfeitosAberto(false)}>
-                  ✕ Fechar
-                </button>
-              </div>
-              <p className="hud-suave">
-                Catálogo do Livro Básico (condições págs. 394–395, magias, venenos, doenças e perigos).
-                Toque num efeito para aplicar em {alvo.nome}: a mecânica entra sozinha na Defesa, ataque,
-                dano, deslocamento, ações, custo em PM e dano por rodada. Reaplicar condição que piora
-                sobe o degrau (abalado → apavorado, fraco → debilitado…). Vale em combate e fora dele.
-              </p>
-              <div className="hud-efeitos-alvos" role="group" aria-label="Quem recebe o efeito">
-                {estado.combatentes.map((c) => (
-                  <button key={c.id} type="button"
-                    className={`hud-botao ${c.id === alvo.id ? "ativo" : ""}`}
-                    aria-pressed={c.id === alvo.id}
-                    onClick={() => setEfeitosAlvoId(c.id)}>
-                    {c.nome}{c.condicoes.length > 0 ? ` (${c.condicoes.length})` : ""}
-                  </button>
-                ))}
-              </div>
-              <p className="hud-efeitos-ativos-titulo">
-                <strong>{alvo.nome}</strong> — PV {alvo.pv}/{alvo.pvMax} · PM {alvo.pm}/{alvo.pmMax} · Defesa {alvo.defesa}
-                {resumo.length > 0 ? <> · <span className="hud-efeitos-resumo">{resumo.join(" · ")}</span></> : " · sem modificadores de efeito"}
-              </p>
-              {efeitosAtivos(alvo).length === 0 ? (
-                <p className="hud-suave">Nenhum efeito ativo em {alvo.nome}.</p>
-              ) : (
-                <ul className="hud-efeitos-ativos">
-                  {efeitosAtivos(alvo).map(({ gravado, def, rodadas }) => (
-                    <li key={gravado}>
-                      <span className="hud-item-icone"><Icone nome={iconeCondicao(gravado)} tamanho={24} /></span>
-                      <span className="hud-item-texto">
-                        <strong>{gravado}</strong>
-                        {def ? <small>{def.tipo} — {def.descricao}</small> : <small>Efeito personalizado do mestre.</small>}
-                        {rodadas ? <small>⏳ {rodadas} rodada(s) restantes</small> : null}
-                      </span>
-                      <button type="button" className="hud-botao cancelar" disabled={ocupado}
-                        aria-label={`Remover ${gravado} de ${alvo.nome}`}
-                        onClick={() => removerEfeitoPainel(gravado)}>
-                        Remover
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <div className="hud-efeitos-controles">
-                <div className="hud-efeitos-abas" role="group" aria-label="Categoria de efeitos">
-                  {(Object.keys(CATEGORIA_NOMES) as CategoriaEfeito[]).map((cat) => (
-                    <button key={cat} type="button"
-                      className={`hud-botao ${efeitosCategoria === cat ? "ativo" : ""}`}
-                      aria-pressed={efeitosCategoria === cat}
-                      onClick={() => setEfeitosCategoria(cat)}>
-                      {CATEGORIA_NOMES[cat]}
-                    </button>
-                  ))}
-                </div>
-                <label className="hud-efeitos-duracao">
-                  Duração
-                  <select aria-label="Duração do efeito em rodadas" className="hud-botao" value={efeitosDuracao}
-                    onChange={(e) => setEfeitosDuracao(Number(e.target.value))}>
-                    <option value={0}>Até o fim da cena</option>
-                    <option value={1}>1 rodada</option>
-                    <option value={2}>2 rodadas</option>
-                    <option value={3}>3 rodadas</option>
-                    <option value={5}>5 rodadas</option>
-                    <option value={10}>10 rodadas</option>
-                  </select>
-                </label>
-                <input type="search" className="hud-efeitos-busca" aria-label="Buscar efeito pelo nome"
-                  placeholder="Buscar efeito… (ex.: fraco, bênção, veneno)"
-                  value={efeitosBusca} onChange={(e) => setEfeitosBusca(e.target.value)} />
-              </div>
-              <div className="hud-efeitos-catalogo">
-                {catalogo.map((def) => {
-                  const ativo = temEfeito(alvo, def.nome);
-                  return (
-                    <button key={def.id} type="button" className={`hud-botao largo ${ativo ? "ativo" : ""}`}
-                      disabled={ocupado}
-                      aria-label={`Aplicar ${def.nome} em ${alvo.nome}${ativo ? " (já ativo: renova ou piora)" : ""}`}
-                      onClick={() => aplicarEfeitoPainel(def.nome)}>
-                      <span className="hud-item-icone"><Icone nome={iconeCondicao(def.nome)} tamanho={26} /></span>
-                      <span className="hud-item-texto">
-                        <strong>{def.nome}{ativo ? " ✓ ativo" : ""}</strong>
-                        <small>{def.tipo} — {def.descricao}</small>
-                      </span>
-                    </button>
-                  );
-                })}
-                {catalogo.length === 0 && <p className="hud-suave">Nenhum efeito com esse nome nesta categoria.</p>}
-              </div>
-            </aside>
-          );
-        })()}
+        {/* Wiki de Efeitos: só consulta, sem aplicar/remover nada */}
+        {wikiEfeitosAberta && (
+          <WikiEfeitos estado={estado} onFechar={() => setWikiEfeitosAberta(false)} />
+        )}
 
         {/* Menu Mapa (sobreposto) */}
         {mapaAberto && (
@@ -6128,7 +6880,7 @@ export function App() {
         </button>
       )}
 
-      {estado.encerrado && !fimVisto && (
+      {estado.encerrado && !fimVisto && !descansoTelaAberta && (
         <div
           className="hud-fim fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 p-6 pb-safe text-center"
           role="dialog"
@@ -6162,6 +6914,20 @@ export function App() {
           </div>
           </div>
         </div>
+      )}
+      {descansoTelaAberta && foraDeCombateDescanso(estado) && (
+        <TelaDescanso
+          estado={estado}
+          fase={descansoFase}
+          condicaoSel={descansoCondicaoSel}
+          onCondicao={setDescansoCondicaoSel}
+          interrompido={descansoInterrompido}
+          ocupado={ocupado}
+          animacoesAtivas={animacoesAtivas}
+          onDormir={() => void descansar()}
+          onOpcoes={abrirOpcoesDescanso}
+          onEncerrar={encerrarDescanso}
+        />
       )}
     </OneScreen>
   );

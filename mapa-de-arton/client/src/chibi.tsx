@@ -1,19 +1,16 @@
 // Cabecinhas chibi da party: o ícone que representa o jogador (e cada
-// companheiro) no mapa, no design de adesivo pedido pelo jogador — só a
-// cabeça, olhos enormes e brilhantes, bochechas rosadas, contorno escuro
-// grosso e borda branca de adesivo recortado. Os personagens do Painel de
-// Cada personagem do painel ganha arte própria gerada fiel ao retrato
-// nesse design; enquanto ela não existe, usam os estilos prontos
-// em SVG no mesmo espírito, ou a arte enviada pelo jogador (headUrl),
-// recortada em círculo.
+// companheiro) no mapa, no design de adesivo — só a cabeça, olhos enormes
+// e brilhantes, bochechas rosadas, contorno escuro grosso e borda branca
+// de adesivo recortado. A cabecinha de cada personagem do Painel de
+// Personagens é gerada automaticamente, fiel ao retrato dele, nesse
+// design (headUrl com headOrigem "gerada"); enquanto ela não chega, ou
+// para companheiros manuais, valem os estilos prontos em SVG no mesmo
+// espírito, ou a arte enviada pelo jogador (headUrl), recortada em círculo.
 
-// Arte adesivo chibi de cada personagem do painel: gerada fiel ao retrato
-// e definida por membro (headUrl). Sem arte própria, vale o estilo pronto.
-const PANEL_HEADS: Record<string, string> = {};
-export function panelHeadFor(name: string): string | null {
-  const first = name.normalize("NFD").replace(/[̀-ͯ]/g, "")
-    .trim().toLowerCase().split(/\s+/)[0] ?? "";
-  return PANEL_HEADS[first] ?? null;
+// Sem artes de personagem embutidas nesta cópia: toda cabecinha vem da
+// geração automática a partir do retrato do painel (ou do estilo pronto).
+export function panelHeadFor(_name: string): string | null {
+  return null;
 }
 export const HEAD_STYLES = [
   { id: "guerreiro", label: "Guerreiro" },
@@ -31,6 +28,10 @@ export const asHeadStyle = (s: string): HeadStyle =>
 
 export interface PartyMemberLike {
   id: number; name: string; headStyle: string; headUrl: string | null; isMain: boolean;
+  // Cabecinha sendo gerada automaticamente a partir do retrato do painel
+  headPendente?: boolean;
+  // "gerada" (adesivo automático, aparece inteiro) ou "enviada" (arte do jogador, recorte circular)
+  headOrigem?: string | null;
 }
 
 const SKIN: Record<HeadStyle, string> = {
@@ -149,6 +150,14 @@ export function ChibiHead({ member, size = 36 }: { member: PartyMemberLike; size
   if (panel) {
     return (
       <img src={panel} alt="" aria-hidden width={size} height={size}
+        className="shrink-0 object-contain"
+        style={{ width: size, height: size, filter: "drop-shadow(0 2px 3px rgba(0,0,0,0.45))" }} />
+    );
+  }
+  if (member.headUrl && member.headOrigem === "gerada") {
+    // Cabecinha gerada automaticamente: adesivo recortado, aparece inteira
+    return (
+      <img src={member.headUrl} alt="" aria-hidden width={size} height={size}
         className="shrink-0 object-contain"
         style={{ width: size, height: size, filter: "drop-shadow(0 2px 3px rgba(0,0,0,0.45))" }} />
     );

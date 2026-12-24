@@ -28,7 +28,8 @@ import {
 import { RetratoPersonagem } from "./retrato";
 import { DiarioTab } from "./diario";
 import { ContadorNovidades, SeloNovo, useNovidadesVistas } from "./novidades";
-import { EfeitosTab } from "./efeitos";
+import { EfeitosAtivosStatus, EfeitosLigados, WikiEfeitosTab } from "./efeitos";
+import type { TipoFonteEfeito } from "../../server/src/efeitos-vinculos";
 import bonecoVitruvianoUrl from "./assets/boneco-vitruviano.webp";
 import {
   calcularModificadores, efeitoDoCatalogo,
@@ -59,7 +60,7 @@ type Item = Personagem["itens"][number];
 type Habilidade = Personagem["habilidades"][number];
 
 type Acao = (fn: () => Promise<unknown>) => void;
-type Aba = "status" | "atributos" | "efeitos" | "historia" | "inventario" | "wiki" | "habilidades" | "conquistas";
+type Aba = "status" | "atributos" | "historia" | "inventario" | "wiki" | "wiki-efeitos" | "habilidades" | "conquistas";
 
 type Modal =
   | { kind: "personagem"; papel: "principal" | "aliado"; personagem?: Personagem }
@@ -69,12 +70,12 @@ type Modal =
 const ABAS: { id: Aba; rotulo: string; icone: string }[] = [
   { id: "status", rotulo: "Status", icone: "hud-status" },
   { id: "atributos", rotulo: "Atributos", icone: "hud-atributos" },
-  { id: "efeitos", rotulo: "Efeitos", icone: "hab-magia" },
   { id: "historia", rotulo: "História", icone: "hud-historia" },
   { id: "inventario", rotulo: "Inventário", icone: "hud-inventario" },
   { id: "habilidades", rotulo: "Habilidades", icone: "hud-habilidades" },
   { id: "conquistas", rotulo: "Diário", icone: "hud-conquistas" },
   { id: "wiki", rotulo: "Wiki de Itens", icone: "hud-wiki" },
+  { id: "wiki-efeitos", rotulo: "Wiki de Efeitos", icone: "hab-magia" },
 ];
 
 const ROTULO_CATEGORIA_ITEM: Record<Item["categoria"], string> = {
@@ -2567,7 +2568,9 @@ function VisualizadorSprite({ p }: { p: Personagem }) {
   );
 }
 
-function StatusTabBase({ p }: { p: Personagem }) {
+function StatusTabBase({ p, abrirEfeito }: {
+  p: Personagem; abrirEfeito: (efeitoId: string) => void;
+}) {
   const proximo = xpProximoNivel(p);
   const inicio = xpInicioDoNivel(p.nivel);
   const faltam = Math.max(0, proximo - p.xp);
@@ -2669,17 +2672,14 @@ function StatusTabBase({ p }: { p: Personagem }) {
           ))
         )}
       </div>
-      {p.efeitos.length > 0 && (
-        <p className="text-sm text-[var(--dim)]">
-          Detalhes, durações e modificadores somados na aba <strong className="text-[#7fe3f2]">Efeitos</strong>.
-        </p>
-      )}
+      <EfeitosAtivosStatus p={p} abrirEfeito={abrirEfeito} />
 
       <p className="flex items-start gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-2.5 text-sm text-[var(--dim)]">
         <Lock size={15} aria-hidden className="mt-0.5 shrink-0" />
         <span>PV e PM mudam na história — o mestre registra dano, cura e descanso.
-        XP, nível, Defesa, condições e dinheiro também só mudam pelo que
-        acontece na campanha.</span>
+        XP, nível, Defesa, condições, efeitos e dinheiro também só mudam pelo que
+        acontece na campanha: efeito nenhum se ativa pela tela, eles acontecem
+        espontaneamente no jogo (a Wiki de Efeitos é só para consultar).</span>
       </p>
     </div>
   );
@@ -2905,13 +2905,14 @@ function atribuirEquipados(itens: Item[]): {
   return { porSlot, slotDoItem, excedentes };
 }
 
-function DetalheItemInventario({ item, slot, acao, onClose, onWiki, itensLivro }: {
+function DetalheItemInventario({ item, slot, acao, onClose, onWiki, itensLivro, abrirEfeito }: {
   item: Item;
   slot?: SlotEquipDef;
   acao: Acao;
   onClose: () => void;
   onWiki: (nome: string) => void;
   itensLivro?: ItemLivro[];
+  abrirEfeito: (efeitoId: string) => void;
 }) {
   const [confirmandoSaida, setConfirmandoSaida] = useState<"venda" | "descarte" | null>(null);
   const valorVendaTO = Math.round((item.valorTO / 2) * 100) / 100;
@@ -2981,6 +2982,9 @@ function DetalheItemInventario({ item, slot, acao, onClose, onWiki, itensLivro }
             {item.descricao || (livro ? descricaoItemLivro(livro) : "")}
           </p>
         )}
+        <EfeitosLigados fonteTipo="item" nome={item.nome} detalhado
+          descricao={`${item.descricao} ${livro ? descricaoItemLivro(livro) : ""} ${livro?.propriedades ?? ""}`}
+          abrirEfeito={(efeitoId) => { onClose(); abrirEfeito(efeitoId); }} />
         {confirmandoSaida ? (
           <div className="mt-5 rounded-md border border-[#35d0e6]/70 bg-black/35 p-3">
             <p className="font-medium text-[#eafcff]">
@@ -3053,7 +3057,49 @@ function DetalheItemInventario({ item, slot, acao, onClose, onWiki, itensLivro }
   );
 }
 
-function InventarioTabBase({ p, acao, abrirWiki }: { p: Personagem; acao: Acao; abrirWiki: (nome?: string) => void }) {
+// Arte vitruviana do boneco de equipamentos. Nunca pode ficar em
+// branco na tela do jogador: contêiner com tamanho próprio (não
+// depende da imagem carregar para ter largura), elemento novo a cada
+// URL nova (não reaproveita um <img> que já falhou), uma nova
+// tentativa automática se o blob falhar ao carregar e, se falhar de
+// novo, o boneco genérico no lugar — nunca um espaço vazio. A
+// máscara que funde as bordas no painel fica em .arte-vitruviana-img
+// (theme.css), com o prefixo -webkit- para o Safari/WebKit.
+function ArteVitruvianaInventario({ p }: { p: Personagem }) {
+  const url = p.vitruvianoUrl;
+  // etapa: 0 = primeira carga, 1 = nova tentativa, 2 = boneco genérico.
+  const [falha, setFalha] = useState<{ url: string; etapa: number } | null>(null);
+  const etapa = url && falha?.url === url ? falha.etapa : 0;
+  const mostrarGenerico = !url || etapa >= 2;
+  const src = mostrarGenerico ? bonecoVitruvianoUrl : url;
+  const aoFalhar = () => {
+    if (url && !mostrarGenerico) setFalha({ url, etapa: etapa + 1 });
+  };
+  return (
+    <span aria-hidden
+      className="pointer-events-none absolute left-1/2 top-1/2 aspect-square h-[98%] -translate-x-1/2 -translate-y-1/2 select-none">
+      <img key={`${src}-${etapa}`} src={src}
+        alt={mostrarGenerico ? "" : `Arte vitruviana de ${p.nome}`}
+        draggable={false} loading="eager" decoding="async"
+        onError={aoFalhar}
+        onLoad={(e) => { if (e.currentTarget.naturalWidth === 0) aoFalhar(); }}
+        className="arte-vitruviana-img h-full w-full object-contain opacity-95" />
+      {!mostrarGenerico && p.vitruvianoMosaico && (
+        // Logo abaixo do espaço do cinto (que cobre a cintura no
+        // centro), para o mosaico ficar visível sobre a área
+        // íntima em vez de escondido atrás do botão do slot.
+        // Legado das artes antigas 100% nuas; arte nova é seminua
+        // com panos cobrindo as partes e nunca leva mosaico.
+        <span className="mosaico-vitruviano absolute left-1/2 top-[59.5%] z-[5] h-[7.5%] w-[15%] -translate-x-1/2 -translate-y-1/2 rounded-[3px]" />
+      )}
+    </span>
+  );
+}
+
+function InventarioTabBase({ p, acao, abrirWiki, abrirEfeito }: {
+  p: Personagem; acao: Acao; abrirWiki: (nome?: string) => void;
+  abrirEfeito: (efeitoId: string) => void;
+}) {
   const destaqueItens = useNovidadesVistas("item", p.itens);
   const catalogoItens = useItensCatalogo();
   const [bolsa, setBolsa] = useState<BolsaId>("mochila");
@@ -3154,26 +3200,20 @@ function InventarioTabBase({ p, acao, abrirWiki }: { p: Personagem; acao: Acao; 
               ))}
             </svg>
             {/* Boneco de equipamentos: arte vitruviana PERSONALIZADA deste
-                personagem (ele mesmo imitando O Homem Vitruviano, 100% nu
-                como no desenho original de Da Vinci, no círculo e
-                quadrado). Enquanto a arte dele gera — ou atualiza para o
-                padrão novo/seguindo uma foto nova — aparece o boneco
-                genérico; a arte antiga fica visível
-                até a nova entrar. Plano B do jogador: se o gerador não
-                conseguiu criar nu (vitruvianoMosaico), um efeito de
-                mosaico (pixelização) PEQUENO cobre só a pequena área
-                íntima censurada, o resto do corpo nu e visível. */}
-            <span aria-hidden
-              className="pointer-events-none absolute left-1/2 top-1/2 h-[98%] -translate-x-1/2 -translate-y-1/2 select-none">
-              <img src={p.vitruvianoUrl ?? bonecoVitruvianoUrl} alt="" draggable={false}
-                className="h-full w-auto max-w-none object-contain opacity-95 [mask-image:radial-gradient(ellipse_72%_68%_at_50%_50%,black_72%,transparent_99%)]" />
-              {p.vitruvianoUrl && p.vitruvianoMosaico && (
-                // Logo abaixo do espaço do cinto (que cobre a cintura no
-                // centro), para o mosaico ficar visível sobre a área
-                // íntima em vez de escondido atrás do botão do slot.
-                <span className="mosaico-vitruviano absolute left-1/2 top-[59.5%] z-[5] h-[7.5%] w-[15%] -translate-x-1/2 -translate-y-1/2 rounded-[3px]" />
-              )}
-            </span>
+                personagem (ele mesmo imitando O Homem Vitruviano, SEMINU
+                apenas com panos de tecido cobrindo as partes íntimas,
+                resto do corpo visível, no círculo e quadrado; gerada
+                automaticamente assim que o personagem é salvo/criado).
+                Enquanto a arte dele gera — ou atualiza seguindo uma foto
+                nova — aparece o boneco genérico; a arte antiga fica
+                visível até a nova entrar. Arte fora do estilo Record of
+                Lodoss War (ou que apareceu em branco na tela) volta a
+                ficar pendente e é refeita nesse estilo, sem sumir da
+                tela. O mosaico é só legado das artes antigas do padrão
+                100% nu (vitruvianoMosaico); arte nova é seminua com
+                panos e nunca leva mosaico. Os espaços de equipamento
+                sobre a arte ficam transparentes. */}
+            <ArteVitruvianaInventario p={p} />
             <span className="font-grimorio absolute left-2 top-[34%] text-[10px] font-bold uppercase tracking-[0.14em] text-[#7fe3f2]">
               Relíquias
             </span>
@@ -3181,7 +3221,7 @@ function InventarioTabBase({ p, acao, abrirWiki }: { p: Personagem; acao: Acao; 
               const item = porSlot.get(slot.id);
               return (
                 <button key={slot.id} type="button"
-                  className={`slot-inventario absolute flex h-[58px] w-[58px] -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-md sm:h-16 sm:w-16 ${item && itemMagico(item) ? "slot-magico" : ""} ${item && destaqueItens.has(item.id) ? "quadro-novo" : ""}`}
+                  className={`slot-inventario slot-sobre-vitruviano absolute flex h-[58px] w-[58px] -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-md sm:h-16 sm:w-16 ${item && itemMagico(item) ? "slot-magico" : ""} ${item && destaqueItens.has(item.id) ? "quadro-novo" : ""}`}
                   style={{ left: `${slot.x}%`, top: `${slot.y}%` }}
                   aria-label={item
                     ? `${slot.rotulo}: ${item.nome}${destaqueItens.has(item.id) ? ", item novo" : ""}${item.quantidade > 1 ? `, quantidade ${item.quantidade}` : ""}. Ver detalhe`
@@ -3352,6 +3392,7 @@ function InventarioTabBase({ p, acao, abrirWiki }: { p: Personagem; acao: Acao; 
           onClose={() => setItemSelecionadoId(null)}
           onWiki={abrirWiki}
           itensLivro={catalogoItens.dados?.itensLivro}
+          abrirEfeito={abrirEfeito}
         />
       )}
       {slotVazio && (
@@ -3391,8 +3432,9 @@ const InventarioTab = memo(InventarioTabBase);
 // detalhe, comparação e lista de desejos. Não há botão de adicionar ao
 // inventário — posse só na criação ou pelo mestre na história.
 
-function WikiItensTabBase({ p, acao, buscaInicial }: {
+function WikiItensTabBase({ p, acao, buscaInicial, abrirEfeito }: {
   p?: Personagem; acao: Acao; buscaInicial: string;
+  abrirEfeito?: (efeitoId: string) => void;
 }) {
   const catalogo = useItensCatalogo();
   if (!catalogo.dados) {
@@ -3403,15 +3445,16 @@ function WikiItensTabBase({ p, acao, buscaInicial }: {
   }
   return (
     <WikiItensInterno p={p} acao={acao} buscaInicial={buscaInicial}
-      dadosItens={catalogo.dados} />
+      dadosItens={catalogo.dados} abrirEfeito={abrirEfeito} />
   );
 }
 const WikiItensTab = memo(WikiItensTabBase);
 
 const WIKI_PAGINA = 36;
 
-function WikiItensInterno({ p, acao, buscaInicial, dadosItens }: {
+function WikiItensInterno({ p, acao, buscaInicial, dadosItens, abrirEfeito }: {
   p?: Personagem; acao: Acao; buscaInicial: string; dadosItens: DadosItens;
+  abrirEfeito?: (efeitoId: string) => void;
 }) {
   const itensCatalogo = useMemo(() => montarItensCatalogo(dadosItens), [dadosItens]);
   const [busca, setBusca] = useState(buscaInicial);
@@ -3771,6 +3814,11 @@ function WikiItensInterno({ p, acao, buscaInicial, dadosItens }: {
             {detalhe.descricao && (
               <p className="mt-3 whitespace-pre-wrap leading-relaxed text-[#cfe9ef]">{detalhe.descricao}</p>
             )}
+            <EfeitosLigados fonteTipo="item" nome={detalhe.nome} detalhado
+              descricao={`${detalhe.descricao ?? ""} ${detalhe.propriedades ?? ""}`}
+              abrirEfeito={abrirEfeito
+                ? (efeitoId) => { setDetalheNome(null); abrirEfeito(efeitoId); }
+                : undefined} />
             <p className="mt-4 flex items-start gap-1.5 text-sm text-[#8fc6d4]">
               <Lock size={15} aria-hidden className="mt-0.5 shrink-0" />
               Consulta apenas: para ter este item, compre, saqueie ou receba como recompensa
@@ -4125,7 +4173,9 @@ type FiltroGalho = "todos" | GalhoId;
 type FiltroNatureza = "todas" | Natureza;
 type FiltroStatus = "todos" | StatusNo;
 
-function ArvoreHabilidades({ p, acao }: { p: Personagem; acao: Acao }) {
+function ArvoreHabilidades({ p, acao, abrirEfeito, buscaInicial = "" }: {
+  p: Personagem; acao: Acao; abrirEfeito: (efeitoId: string) => void; buscaInicial?: string;
+}) {
   const catalogo = useRegras();
   if (!catalogo.dados) {
     return (
@@ -4133,16 +4183,20 @@ function ArvoreHabilidades({ p, acao }: { p: Personagem; acao: Acao }) {
         oQue="a árvore de habilidades (1.884 poderes do catálogo)" />
     );
   }
-  return <ArvoreHabilidadesInterna p={p} acao={acao} regras={catalogo.dados} />;
+  return <ArvoreHabilidadesInterna p={p} acao={acao} regras={catalogo.dados}
+    abrirEfeito={abrirEfeito} buscaInicial={buscaInicial} />;
 }
 
-function ArvoreHabilidadesInterna({ p, acao, regras }: {
+function ArvoreHabilidadesInterna({ p, acao, regras, abrirEfeito, buscaInicial = "" }: {
   p: Personagem; acao: Acao; regras: DadosRegras;
+  abrirEfeito: (efeitoId: string) => void; buscaInicial?: string;
 }) {
   const destaqueHabilidades = useNovidadesVistas("habilidade", p.habilidades);
   const nosTodos = useMemo(() => montarNosArvore(p, regras), [p, regras]);
-  const [busca, setBusca] = useState("");
+  const [busca, setBusca] = useState(buscaInicial);
   const [mostrarTodas, setMostrarTodas] = useState(false);
+  // Chegou da Wiki de Efeitos tocando numa habilidade-fonte: busca por ela.
+  useEffect(() => { if (buscaInicial) { setBusca(buscaInicial); setListaAberta(true); } }, [buscaInicial]);
   const [filtroGalho, setFiltroGalho] = useState<FiltroGalho>("todos");
   const [filtroNatureza, setFiltroNatureza] = useState<FiltroNatureza>("todas");
   const [filtroStatus, setFiltroStatus] = useState<FiltroStatus>("todos");
@@ -4986,6 +5040,10 @@ function ArvoreHabilidadesInterna({ p, acao, regras }: {
                 && " Automática: entra sozinha quando o nível é alcançado, sem gastar escolha."}
             </p>
 
+            <EfeitosLigados fonteTipo="habilidade" nome={selecionado.nome} detalhado
+              descricao={selecionado.descricao}
+              abrirEfeito={(efeitoId) => { fecharDetalhe(); abrirEfeito(efeitoId); }} />
+
             <h4 className="mt-5 font-grimorio text-lg font-bold">Pré-requisitos</h4>
             {selecionado.requisitos.length === 0 ? (
               <p className="mt-1 inline-flex items-center gap-1.5 text-base text-emerald-300">
@@ -5163,6 +5221,11 @@ function ArvoreHabilidadesInterna({ p, acao, regras }: {
                     {ROTULO_STATUS_HABILIDADE[h.status]}
                   </span>
                 </button>
+                <div className="px-3 pb-2">
+                  <EfeitosLigados fonteTipo="habilidade" nome={h.nome}
+                    descricao={h.descricao || descricaoPorNome.get(normalizar(h.nome)) || ""}
+                    abrirEfeito={abrirEfeito} />
+                </div>
                 {(h.cutinUrl || h.cutinPendente) && (
                   <div className="px-3 pb-3">
                     <CutInExibicao nomePersonagem={p.nome} nome={h.nome}
@@ -5178,9 +5241,13 @@ function ArvoreHabilidadesInterna({ p, acao, regras }: {
   );
 }
 
-function HabilidadesTabBase({ p, acao }: { p: Personagem; acao: Acao }) {
+function HabilidadesTabBase({ p, acao, abrirEfeito, buscaFonte = "", buscaMagiaFonte = "" }: {
+  p: Personagem; acao: Acao; abrirEfeito: (efeitoId: string) => void;
+  buscaFonte?: string; buscaMagiaFonte?: string;
+}) {
   const destaqueMagias = useNovidadesVistas("magia", p.magias);
   const [buscaMagia, setBuscaMagia] = useState("");
+  useEffect(() => { if (buscaMagiaFonte) setBuscaMagia(buscaMagiaFonte); }, [buscaMagiaFonte]);
   const buscaMagiaAdiada = normalizar(useDeferredValue(buscaMagia).trim());
   const magias = p.magias.filter((m) =>
     !buscaMagiaAdiada
@@ -5195,7 +5262,8 @@ function HabilidadesTabBase({ p, acao }: { p: Personagem; acao: Acao }) {
           com escolha de poder pendente (1 por nível ganho). Toque em qualquer
           habilidade para ler o que ela faz, o custo e os requisitos.
         </p>
-        <ArvoreHabilidades key={p.id} p={p} acao={acao} />
+        <ArvoreHabilidades key={p.id} p={p} acao={acao} abrirEfeito={abrirEfeito}
+          buscaInicial={buscaFonte} />
       </section>
 
       <section>
@@ -5231,6 +5299,8 @@ function HabilidadesTabBase({ p, acao }: { p: Personagem; acao: Acao }) {
                   </p>
                   {m.escola && <p className="text-sm text-[var(--dim)]">{m.escola}</p>}
                   {m.descricao && <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed">{m.descricao}</p>}
+                  <EfeitosLigados fonteTipo="magia" nome={m.nome}
+                    descricao={m.descricao} abrirEfeito={abrirEfeito} />
                   </div>
                 </div>
                 {(m.cutinUrl || m.cutinPendente) && (
@@ -5510,14 +5580,49 @@ export function App() {
   const [modal, setModal] = useState<Modal>(null);
   const [aviso, setAviso] = useState("");
   const [wikiBusca, setWikiBusca] = useState("");
-  const [wikiSemPersonagem, setWikiSemPersonagem] = useState(false);
+  const [wikiSemPersonagem, setWikiSemPersonagem] = useState<"itens" | "efeitos" | null>(null);
   const abrirWiki = useCallback((nome = "") => {
     setWikiBusca(nome); setAba("wiki"); setTela("ficha");
+    window.scrollTo({ top: 0 });
   }, []);
+  // Vínculos efeito ↔ fonte: tocar num efeito ligado (habilidade/arma/
+  // magia/status) abre a Wiki de Efeitos focada nele; tocar numa fonte na
+  // Wiki volta para a habilidade/magia/item que pode aplicá-lo.
+  const [efeitoFoco, setEfeitoFoco] = useState<string | null>(null);
+  const [buscaFonteHabilidade, setBuscaFonteHabilidade] = useState("");
+  const [buscaFonteMagia, setBuscaFonteMagia] = useState("");
+  const abrirEfeito = useCallback((efeitoId: string) => {
+    setEfeitoFoco(efeitoId);
+    setWikiSemPersonagem((atual) => (atual ? "efeitos" : atual));
+    setAba("wiki-efeitos");
+    setTela("ficha");
+  }, []);
+  const abrirFonteEfeito = useCallback((tipo: TipoFonteEfeito, nome: string) => {
+    if (tipo === "item") {
+      abrirWiki(nome);
+    } else if (tipo === "habilidade" || tipo === "magia") {
+      setBuscaFonteHabilidade(tipo === "habilidade" ? nome : "");
+      setBuscaFonteMagia(tipo === "magia" ? nome : "");
+      setAba("habilidades");
+      setTela("ficha");
+      window.scrollTo({ top: 0 });
+    }
+  }, [abrirWiki]);
 
   const painel = useQuery({
     queryKey: ["personagens"],
     queryFn: () => api.listarPersonagens({}),
+    // Arte gerando em segundo plano (retrato/sprite/vitruviano/cut-ins)
+    // aparece sozinha na tela aberta, sem fechar e abrir o painel:
+    // enquanto houver pendência, relê a ficha a cada 15 segundos.
+    refetchInterval: (query) => {
+      const dados = query.state.data;
+      const gerando = dados?.personagens.some((p) =>
+        p.artePendente || p.spritePendente || p.novaArtePedida || p.vitruvianoPendente
+        || p.habilidades.some((h) => h.cutinPendente)
+        || p.magias.some((m) => m.cutinPendente));
+      return gerando ? 15000 : false;
+    },
   });
 
   const acaoMutation = useMutation({
@@ -5539,8 +5644,8 @@ export function App() {
   );
   const novidadesDiario = painel.data?.novidadesDiario;
   const novidadesPorAba: Partial<Record<Aba, number>> = selecionado ? {
+    status: contarNovos(selecionado.efeitos),
     atributos: contarNovos(selecionado.pericias),
-    efeitos: contarNovos(selecionado.efeitos),
     inventario: contarNovos(selecionado.itens),
     habilidades: contarNovos(selecionado.habilidades) + contarNovos(selecionado.magias),
     conquistas: contarNovos(selecionado.conquistas)
@@ -5559,6 +5664,13 @@ export function App() {
   const abrirSecaoDoGrupo = useCallback((a: Aba) => {
     if (selecionado) abrirFicha(selecionado, a);
   }, [selecionado, abrirFicha]);
+  // Troca manual de seção limpa o foco vindo dos vínculos efeito ↔ fonte.
+  const escolherAba = useCallback((a: Aba) => {
+    setEfeitoFoco(null);
+    setBuscaFonteHabilidade("");
+    setBuscaFonteMagia("");
+    setAba(a);
+  }, []);
 
   return (
     <div className="fundo-jrpg min-h-screen text-[var(--text)]">
@@ -5607,12 +5719,18 @@ export function App() {
             </button>
           </div>
         ) : personagens.length === 0 && wikiSemPersonagem ? (
-          <section className="painel-jrpg p-4 sm:p-6" aria-label="Wiki de Itens">
+          <section className="painel-jrpg p-4 sm:p-6"
+            aria-label={wikiSemPersonagem === "efeitos" ? "Wiki de Efeitos" : "Wiki de Itens"}>
             <button type="button" className={`${btnSecundario} mb-4`}
-              onClick={() => setWikiSemPersonagem(false)}>
+              onClick={() => setWikiSemPersonagem(null)}>
               Voltar
             </button>
-            <WikiItensTab acao={acao} buscaInicial={wikiBusca} />
+            {wikiSemPersonagem === "efeitos"
+              ? <WikiEfeitosTab efeitoFoco={efeitoFoco}
+                  onAbrirFonte={(tipo, nome) => {
+                    if (tipo === "item") { setWikiBusca(nome); setWikiSemPersonagem("itens"); }
+                  }} />
+              : <WikiItensTab acao={acao} buscaInicial={wikiBusca} abrirEfeito={abrirEfeito} />}
           </section>
         ) : personagens.length === 0 ? (
           <section className="painel-jrpg px-5 py-12 text-center">
@@ -5635,13 +5753,18 @@ export function App() {
                 <Plus size={16} /> Adicionar aliado
               </button>
               <button type="button" className={btnSecundario}
-                onClick={() => { setWikiBusca(""); setWikiSemPersonagem(true); }}>
+                onClick={() => { setWikiBusca(""); setWikiSemPersonagem("itens"); }}>
                 <IconePixel nome="hud-wiki" size={20} /> Consultar Wiki de Itens
+              </button>
+              <button type="button" className={btnSecundario}
+                onClick={() => setWikiSemPersonagem("efeitos")}>
+                <IconePixel nome="hab-magia" size={20} /> Consultar Wiki de Efeitos
               </button>
             </div>
             <p className="mx-auto mt-4 max-w-md text-sm text-[var(--dim)]">
-              Na Wiki você descobre armas e itens para planejar a build, sem pegar nada de graça:
-              equipamento entra na criação ou pelo mestre na história.
+              Nas Wikis você descobre armas e itens para planejar a build e consulta
+              condições, buffs e perigos, sem pegar nem ativar nada de graça:
+              equipamento e efeitos entram na criação ou espontaneamente na história, pelo mestre.
             </p>
           </section>
         ) : tela === "grupo" || !selecionado ? (
@@ -5747,22 +5870,34 @@ export function App() {
               </p>
 
               <div className="mt-4 hidden lg:block">
-                <MenuSecoes aba={aba} onEscolher={setAba} novidades={novidadesPorAba} />
+                <MenuSecoes aba={aba} onEscolher={escolherAba} novidades={novidadesPorAba} />
               </div>
             </aside>
 
             <section className="min-w-0" aria-label={`Ficha de ${selecionado.nome}`}>
               <div className="mb-3 lg:hidden">
-                <MenuSecoes aba={aba} onEscolher={setAba} novidades={novidadesPorAba} />
+                <MenuSecoes aba={aba} onEscolher={escolherAba} novidades={novidadesPorAba} />
               </div>
               <div key={`${selecionado.id}-${aba}`} className="entrar-ficha painel-jrpg p-3 sm:p-5 xl:p-6">
-                {aba === "status" && <StatusTab p={selecionado} />}
+                {aba === "status" && <StatusTab p={selecionado} abrirEfeito={abrirEfeito} />}
                 {aba === "atributos" && <AtributosTab p={selecionado} />}
-                {aba === "efeitos" && <EfeitosTab p={selecionado} acao={acao} />}
+                {aba === "wiki-efeitos" && (
+                  <WikiEfeitosTab p={selecionado} efeitoFoco={efeitoFoco}
+                    onAbrirFonte={abrirFonteEfeito} />
+                )}
                 {aba === "historia" && <HistoriaTab p={selecionado} abrir={setModal} />}
-                {aba === "inventario" && <InventarioTab p={selecionado} acao={acao} abrirWiki={abrirWiki} />}
-                {aba === "wiki" && <WikiItensTab p={selecionado} acao={acao} buscaInicial={wikiBusca} />}
-                {aba === "habilidades" && <HabilidadesTab p={selecionado} acao={acao} />}
+                {aba === "inventario" && (
+                  <InventarioTab p={selecionado} acao={acao} abrirWiki={abrirWiki}
+                    abrirEfeito={abrirEfeito} />
+                )}
+                {aba === "wiki" && (
+                  <WikiItensTab p={selecionado} acao={acao} buscaInicial={wikiBusca}
+                    abrirEfeito={abrirEfeito} />
+                )}
+                {aba === "habilidades" && (
+                  <HabilidadesTab p={selecionado} acao={acao} abrirEfeito={abrirEfeito}
+                    buscaFonte={buscaFonteHabilidade} buscaMagiaFonte={buscaFonteMagia} />
+                )}
                 {aba === "conquistas" && (
                   <DiarioTab nomePersonagem={selecionado.nome} conquistas={selecionado.conquistas} />
                 )}

@@ -333,7 +333,7 @@ const NOMES_POR_SABOR: Record<string, NomesRaca> = {
   },
   qareen: {
     masculino: ["Amir", "Basim", "Cem", "Dawud", "Emir", "Farid", "Hakim", "Idris", "Jamil", "Karim", "Nasir", "Rashid"],
-    feminino: ["Amira", "Basima", "Cemile", "Dalia", "Emira", "Farida", "Hakima", "Idrisa", "Jamila", "Kamila", "Nasira", "Rashida"],
+    feminino: ["Amira", "Basima", "Cemile", "Dalia", "Emira", "Farida", "Hakima", "Idrisa", "Jamila", "Layla", "Nasira", "Rashida"],
     neutro: ["Amir", "Cem", "Dalia", "Emir", "Jamil", "Karim", "Nasir", "Rashid"],
     epitetos: ["da Lâmpada", "do Deserto", "da Caravana", "do Oásis", "das Dunas"],
   },
@@ -350,9 +350,9 @@ const NOMES_POR_SABOR: Record<string, NomesRaca> = {
     epitetos: ["da Clareira", "do Bosque", "da Nascente", "das Folhas", "do Carvalho Velho"],
   },
   grego: {
-    masculino: ["Adonis", "Basilio", "Cirilo", "Damiao", "Elias", "Fotis", "Gregorio", "Hector", "Icaro", "Leandro", "Nestor", "Orfeu"],
-    feminino: ["Agata", "Basilia", "Circe", "Danae", "Electra", "Fotini", "Galatea", "Helena", "Ifigenia", "Leda", "Medusa", "Penelope"],
-    neutro: ["Adonis", "Cirilo", "Danae", "Elias", "Hector", "Leda", "Nestor", "Orfeu"],
+    masculino: ["Adonis", "Basilio", "Cirilo", "Tales", "Elias", "Fotis", "Gregorio", "Hector", "Icaro", "Leandro", "Nestor", "Orfeu"],
+    feminino: ["Agata", "Basilia", "Circe", "Cloris", "Electra", "Fotini", "Galatea", "Helena", "Ifigenia", "Leda", "Medusa", "Penelope"],
+    neutro: ["Adonis", "Cirilo", "Cloris", "Elias", "Hector", "Leda", "Nestor", "Orfeu"],
     epitetos: ["do Mar Egeu", "das Ilhas", "do Olimpo", "da Costa Serena", "do Vento Norte"],
   },
   oriental: {
@@ -362,9 +362,9 @@ const NOMES_POR_SABOR: Record<string, NomesRaca> = {
     epitetos: ["do Rio Sereno", "da Montanha Névoa", "do Bambuzal", "da Lagoa", "do Vento Leste"],
   },
   fera: {
-    masculino: ["Argos", "Breno", "Corvo", "Dente", "Fera", "Garra", "Lobo", "Mordida", "Presa", "Rugido", "Trovão", "Uivo"],
-    feminino: ["Arga", "Brena", "Corva", "Dente", "Fera", "Garra", "Loba", "Mordida", "Presa", "Rugido", "Trovoada", "Uivo"],
-    neutro: ["Argos", "Corvo", "Dente", "Fera", "Lobo", "Presa", "Rugido", "Uivo"],
+    masculino: ["Faro", "Breno", "Corvo", "Canino", "Fera", "Garra", "Lobo", "Mordida", "Presa", "Rugido", "Trovão", "Uivo"],
+    feminino: ["Brisa", "Brena", "Corva", "Canino", "Fera", "Garra", "Loba", "Mordida", "Presa", "Rugido", "Tempestade", "Uivo"],
+    neutro: ["Faro", "Corvo", "Canino", "Fera", "Lobo", "Presa", "Rugido", "Uivo"],
     epitetos: ["da Alcateia", "da Savana", "do Ermo", "da Mata Fechada", "do Rio Bravo"],
   },
 };
@@ -394,7 +394,7 @@ function sortearNome(
   let nome = escolha(rng, lista);
   // Sobrenome ou epíteto em parte dos sorteios, para variar a ficha.
   if (rng() < 0.45) {
-    const sobrenomes = ["Almeida", "Barros", "Cardoso", "Duarte", "Esteves", "Ferreira", "Gomes", "Henriques", "Macedo", "Nogueira", "Ponteiro", "Queiroz", "Ribeiro", "Sales", "Tavares", "Valente"];
+    const sobrenomes = ["Almeida", "Barros", "Cardoso", "Duarte", "Freitas", "Ferreira", "Gomes", "Henriques", "Moura", "Nogueira", "Peixoto", "Queiroz", "Ribeiro", "Sales", "Tavares", "Valente"];
     nome = rng() < 0.5
       ? `${nome} ${escolha(rng, sobrenomes)}`
       : `${nome} ${escolha(rng, nomes.epitetos)}`;

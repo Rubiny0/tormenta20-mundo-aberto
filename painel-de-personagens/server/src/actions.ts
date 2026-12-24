@@ -679,7 +679,7 @@ async function salvarSprite(
 // Lodoss: retrato, sprite, vitruviano, cut-ins e Diário continuam
 // todos nesse estilo.
 const ESTILO_LODOSS =
-  "estilo Record of Lodoss War (OVA clássico de fantasia medieval de 1990, design de personagens de Yutaka Izubuchi, como no pôster de referência do jogador): anime clássico dos anos 90, traço fino e detalhado, rostos expressivos com olhos marcantes e sobrancelhas bem desenhadas, cabelo em mechas longas e bem definidas, proporções heroicas elegantes, armaduras e roupas medievais detalhadas e verossímeis (placas de metal, couro gasto, tecidos pesados, fivelas e bordados discretos), pintura cel-shading de OVA antigo com sombras suaves em dois ou três tons e cores profundas levemente dessaturadas; personagem original nesse espírito, sem copiar nenhum personagem de Record of Lodoss War";
+  "estilo Record of Lodoss War DE VERDADE (OVA clássico de fantasia medieval de 1990, design de personagens de Yutaka Izubuchi, como no pôster de referência do jogador): anime clássico dos anos 90 desenhado à mão, traço fino e detalhado, rostos adultos expressivos com olhos marcantes sem exagero moe e sobrancelhas bem desenhadas, cabelo em mechas longas e bem definidas, proporções heroicas elegantes e maduras, armaduras e roupas medievais detalhadas e verossímeis (placas de metal, couro gasto, tecidos pesados, fivelas e bordados discretos), pintura cel-shading de OVA antigo com sombras suaves em dois ou três tons, cores profundas levemente dessaturadas e grão leve de filme antigo; NADA de anime moderno brilhante/digital, nada de olhos gigantes de personagem infantil, nada de rejuvenecer o personagem, nada de cores saturadas de jogo atual (o sprite continua chibi, mas com esse mesmo cel-shading antigo); personagem original nesse espírito, sem copiar nenhum personagem de Record of Lodoss War";
 
 // Correção de escopo do jogador, repetida nas instruções ao mestre e na
 // tarefa de geração para ninguém reverter o painel por engano: só as
@@ -690,24 +690,26 @@ const ESCOPO_ESTILO_ARTES =
 
 // Arte vitruviana personalizada do inventário: cada personagem imitando
 // O Homem Vitruviano no lugar do boneco genérico de equipamentos — o
-// próprio personagem, fiel ao retrato atual, 100% NU como no desenho
-// original de Da Vinci (pedido do jogador, substituindo o padrão antigo
-// de manequim sem partes íntimas e tecido cobrindo as femininas), no
-// círculo e quadrado.
+// próprio personagem, fiel ao retrato atual, SEMINU apenas com panos de
+// tecido cobrindo as partes íntimas (pedido mais recente do jogador,
+// substituindo o padrão anterior de personagem 100% nu com mosaico de
+// reserva), no círculo e quadrado. REGRA FIXA: sempre que o personagem
+// for salvo/criado, essa imagem é gerada automaticamente em segundo
+// plano, junto de retrato/sprite/cut-ins, sem precisar pedir no chat.
 const DESCRICAO_VITRUVIANO =
-  "arte personalizada do personagem imitando O Homem Vitruviano de Leonardo da Vinci para o boneco de equipamentos do inventário: o PRÓPRIO personagem ADULTO de corpo inteiro, de frente, da cabeça aos pés descalços, centrado dentro de um grande círculo e um quadrado geométricos de linhas finas douradas/ciano sobre fundo azul-marinho escuro (o mesmo fundo do inventário), gravura clássica de estudo de anatomia com traço fino e brilho suave, desenhada no " + ESTILO_LODOSS + "; pose vitruviana clássica — braços estendidos na diagonal para baixo e para fora, palmas abertas, pernas retas e juntas, pés na base do quadro; personagem 100% NU, como no desenho original de Da Vinci: nudez artística integral de estudo de anatomia, anatomia completa visível de frente e condizente com o sexo e a raça do personagem, SEM roupa, SEM tecido cobrindo peito ou quadril (também nas personagens femininas), SEM corpo de manequim liso, SEM censura, tarja, sombra, cabelo, mãos ou pose escondendo o corpo, em pose clássica não erótica; sem armas e sem armadura (os espaços de equipamento da tela ficam por cima); FIEL ao retrato/foto atual do personagem (mesmo rosto, cabelo, sexo, raça e traços marcantes — orelhas de gato/lobo, serpentes no lugar do cabelo, tatuagens arcanas nos braços, cor da pele e dos olhos: quem é anão continua anão, quem é elfa continua elfa de orelhas longas), personagem original nesse espírito, sem texto nem letras";
+  "arte personalizada do personagem imitando O Homem Vitruviano de Leonardo da Vinci para o boneco de equipamentos do inventário: o PRÓPRIO personagem ADULTO de corpo inteiro, de frente, da cabeça aos pés descalços, centrado dentro de um grande círculo e um quadrado geométricos de linhas finas douradas/ciano sobre fundo azul-marinho escuro (o mesmo fundo do inventário), gravura clássica de estudo de anatomia com traço fino e brilho suave, desenhada no " + ESTILO_LODOSS + "; pose vitruviana clássica — braços estendidos na diagonal para baixo e para fora, palmas abertas, pernas retas e juntas, pés na base do quadro; personagem SEMINU, apenas com panos cobrindo as partes: somente faixas de pano simples (tecido cru/linho, bem presas ao corpo) cobrindo as partes íntimas — faixa de pano no quadril cobrindo a região genital e, nas personagens femininas, faixa de pano cobrindo os seios — e todo o resto do corpo descoberto e visível (tronco, barriga, braços e pernas), anatomia de estudo condizente com o sexo e a raça do personagem, SEM roupa, túnica, vestido ou armadura, SEM nudez integral nem partes íntimas expostas, SEM corpo de manequim liso, SEM mosaico, tarja ou censura pixelizada, em pose clássica não erótica; sem armas e sem armadura (os espaços de equipamento da tela ficam por cima, transparentes); FIEL ao retrato/foto atual do personagem (mesmo rosto ADULTO e maduro do retrato, sem rejuvenecer nem trocar por rosto de anime moderno de olhos gigantes, mesmo cabelo, sexo, raça e traços marcantes — orelhas de gato/lobo, serpentes no lugar do cabelo, tatuagens arcanas nos braços, cor da pele e dos olhos: quem é anão continua anão, quem é elfa continua elfa de orelhas longas), personagem original nesse espírito, sem texto nem letras. Se o resultado sair em anime moderno, com rosto infantil/moe ou fora do Record of Lodoss War de 1990, NÃO salve como arte final: gere de novo no estilo certo";
 
-// Plano B pedido pelo jogador: se não conseguir criar nu, mosaico
-// (pixelização) pequeno só na pequena área censurada. Fica FORA do
-// DESCRICAO_VITRUVIANO (o prompt da primeira tentativa é 100% nu, sem
-// censura) e entra nas instruções ao mestre/tarefa em segundo plano.
-const INSTRUCAO_MOSAICO_RESERVA =
-  "PLANO B DO JOGADOR (mosaico de reserva): tente PRIMEIRO o personagem 100% nu, sem censura. SOMENTE se o gerador de imagem recusar/falhar por causa da nudez, ou se o resultado voltar censurado (roupa, tecido cobrindo peito/quadril, manequim liso sem partes íntimas, tarja, sombra, cabelo ou mãos escondendo o corpo), NÃO salve essa versão censurada como arte final, NÃO desista e NÃO deixe a pendência aberta: gere de novo a MESMA arte vitruviana, com o corpo nu e um efeito de mosaico (pixelização) PEQUENO só sobre a pequena área íntima censurada — quadradinhos pixelados em tons de pele cobrindo apenas a região genital, o resto do corpo nu e visível, sem roupa, tecido ou tarja em nenhuma outra parte — e salve com definirVitruviano({ id, imagem: { \"$file\": \"<caminho do arquivo gerado>\" }, mosaico: true }); a tela do inventário também aplica o efeito de mosaico sobre essa pequena área. Essa versão com mosaico pequeno CONTA como arte final e limpa a pendência. Se o 100% nu sair de primeira, salve sem mosaico (mosaico omitido ou false) e nenhum mosaico aparece.";
+// Padrão novo pedido pelo jogador: vitruviano SEMINU, só panos cobrindo
+// as partes — substitui o antigo personagem 100% nu e o mosaico de
+// reserva. Entra nas instruções ao mestre/tarefa em segundo plano para
+// nenhuma geração voltar ao padrão antigo.
+const INSTRUCAO_VITRUVIANO_SEMINUO =
+  "PADRÃO NOVO DO JOGADOR (vitruviano seminua com panos): a arte é o personagem SEMINU, apenas com panos de tecido cobrindo as partes íntimas (faixa de pano no quadril cobrindo a região genital e, nas personagens femininas, faixa de pano cobrindo os seios), com todo o resto do corpo descoberto e visível — este padrão SUBSTITUI o antigo personagem 100% nu e o mosaico de reserva: NÃO gere nudez integral, NÃO use mosaico, tarja ou censura pixelizada. Se o resultado voltar 100% nu ou com partes íntimas expostas, com mosaico/tarja, ou vestido demais (roupa, túnica, vestido, armadura ou corpo de manequim liso), NÃO salve essa versão como arte final, NÃO desista e NÃO deixe a pendência aberta: gere de novo a MESMA arte vitruviana seminua com os panos cobrindo só as partes e salve com definirVitruviano({ id, imagem: { \"$file\": \"<caminho do arquivo gerado>\" } }), sempre SEM mosaico (campo mosaico omitido ou false).";
 
 // Salvar a arte vitruviana nova limpa a pendência dela (inclusive a
-// deixada por troca de foto ou pedido de nova arte). `mosaico` marca o
-// plano B: arte final com mosaico pequeno na área íntima porque o
-// gerador não conseguiu criar o personagem 100% nu.
+// deixada por troca de foto ou pedido de nova arte). `mosaico` é só
+// legado das artes antigas do padrão 100% nu: arte nova é seminua com
+// panos cobrindo as partes e salva sempre sem mosaico.
 async function salvarVitruviano(
   ctx: Ctx, personagemId: number,
   imagem: z.infer<typeof imagemRetratoSchema> | null,
@@ -734,9 +736,31 @@ async function salvarVitruviano(
   if (bytes.length === 0 || bytes.length > 8 * 1024 * 1024) {
     throw new Error("A arte vitruviana precisa ter até 8 MB.");
   }
+  // Formato conferido nos bytes, não só no mimeType declarado: arte
+  // salva com formato trocado é a que aparece em branco na tela do
+  // jogador mesmo com a URL presente na ficha.
+  const formatoConfere =
+    imagem.mimeType === "image/jpeg"
+      ? bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+      : imagem.mimeType === "image/png"
+        ? bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
+        : bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
+          && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
+  if (!formatoConfere) {
+    throw new Error(
+      "A arte vitruviana veio com o formato trocado (os bytes não são do tipo declarado) e apareceria em branco no inventário; envie a imagem de novo no formato certo.",
+    );
+  }
   const extensao = imagem.mimeType === "image/png" ? "png" : imagem.mimeType === "image/webp" ? "webp" : "jpg";
   const chave = `vitruvianos/personagem-${personagemId}-${Date.now()}.${extensao}`;
   await ctx.blobs.put(chave, bytes, { contentType: imagem.mimeType });
+  // Só marca como definida depois de confirmar que o blob existe de
+  // verdade no armazenamento — URL presente com blob ausente é arte
+  // em branco no inventário.
+  const gravado = await ctx.blobs.head(chave).catch(() => null);
+  if (!gravado || gravado.size === 0) {
+    throw new Error("A arte vitruviana não gravou no armazenamento; tente salvar de novo.");
+  }
   await db.update(schema.characters)
     .set({
       vitruvianoBlobKey: chave, vitruvianoPendente: 0,
@@ -826,15 +850,30 @@ const DESCRICAO_SPRITE =
   "folha de sprite animado chibi bem polida no " + ESTILO_LODOSS + ", adaptado para chibi (cabeçudo fofo, olhos grandes e expressivos, contorno escuro, corpo pequeno e arma/ferramenta da classe bem visível, mas com o traço fino, a armadura/roupa medieval detalhada em miniatura e o cel-shading de OVA antigo com cores profundas levemente dessaturadas desse estilo, sem cores vibrantes saturadas de jogo moderno; fiel à foto/retrato atual e condizente com sexo, raça, classe e aparência — anão barbudo continua anão, elfa continua elfa de orelhas longas), SEMPRE em vista três-quartos dinâmica voltada para a direita em todos os quadros — SEM costas, SEM perfil puro, SEM vista de cima e SEM nenhuma pose deitada na horizontal —, em grade uniforme de 4 colunas x 5 linhas com fundo transparente, quadros alinhados e pés/joelhos na mesma base em todos os quadros, limpa e polida para recortar certinho no Campo de Batalha: linha 1 parado/idle (respirando, piscando num quadro), linha 2 andando (ciclo de passos), linha 3 ataque (preparando, golpeando com efeito, avançando, voltando à postura), linha 4 golpeado (recuando com dor e impacto, cambaleando, segurando o lado, recuperando o equilíbrio), linha 5 caído AJOELHADO apoiado na arma/ferramenta (caindo de joelhos, ajoelhado cabisbaixo apoiado na arma, ajoelhado exausto, ajoelhado imóvel com olhos em espiral — nunca deitado), sem texto";
 
 // ---------- Geração automática das artes pendentes ----------
-// O jogador não precisa avisar no chat: quando ele cria o personagem na
-// tela, troca a foto, pede outra arte ou escolhe um poder na árvore, o
+// O jogador não precisa avisar no chat: SEMPRE que o personagem é
+// salvo/criado (na tela ou pelo mestre no chat), a ficha é salva, a foto
+// troca, outra arte é pedida ou um poder é escolhido na árvore, o
 // próprio painel dispara uma tarefa em segundo plano do mestre
-// (ctx.agent.spawnTask) para gerar retrato/sprite/cut-ins pendentes no
-// molde dele e salvá-los com definirRetrato/definirSprite/definirCutIn.
+// (ctx.agent.spawnTask) para gerar retrato/sprite/vitruviano/cut-ins
+// pendentes no molde dele e salvá-los com
+// definirRetrato/definirSprite/definirVitruviano/definirCutIn.
 // A tarefa relê a ficha antes de gerar (se outra já completou, não gera
 // de novo) e a chave de deduplicação é a assinatura das pendências: o
 // mesmo pedido não dispara duas vezes enquanto está em andamento, mas
 // um pedido novo (a foto trocou de novo) dispara outra vez.
+//
+// MESMA COISA NO MAPA (pedido do jogador): salvou o personagem, a
+// cabecinha chibi adesivo dele no Mapa Interativo de Arton já é gerada
+// na hora e a party montada/atualizada sozinha, sem esperar abrir o
+// mapa nem a conferência periódica dele. O mapa já tem a ação
+// gerarCabecinhasPendentes (sincroniza a party com este painel e
+// dispara a geração das cabecinhas pendentes fiéis ao retrato); o
+// painel chama essa geração no fim da mesma tarefa das outras artes —
+// depois do retrato novo definido, para a cabecinha seguir a foto
+// ATUAL — e, quando não há arte do painel pendente mas o salvamento
+// mexe na party (personagem/aliado novo, foto trocada/removida, nome
+// ou papel mudados, personagem excluído, pedido explícito de gerar),
+// dispara uma tarefa curta só para chamar o mapa na hora.
 const DESCRICAO_RETRATO =
   "retrato no " + ESTILO_LODOSS + ", em composição de coluna alta de menu de grupo JRPG: personagem grande ocupando quase toda a altura do quadro, da cintura pra cima com o cinto visível, segurando a arma/ferramenta da classe dele de forma visível na mão, cabeça perto do topo e parte de baixo escurecendo para as informações sobrepostas, fundo mínimo sem cenário — só degradê escuro azul-petróleo limpo, como o céu azul profundo do pôster de referência —, sem texto, condizente com sexo, raça, classe, aparência e itens equipados (arma e armadura equipadas visíveis)";
 
@@ -847,6 +886,20 @@ function chamadaDaPagina(ctx: Ctx): boolean {
   if (!viewer) return false;
   const delegate = "delegate" in viewer ? viewer.delegate : undefined;
   return delegate !== "agent";
+}
+
+// Efeitos acontecem espontaneamente no jogo (pedido do jogador): quem põe,
+// tira, ajusta e avança o tempo deles é o mestre, pelo que acontece na
+// história — nunca o jogador por botão na tela. A Wiki de Efeitos é só
+// consulta e os ativos aparecem no Status. Chamada vinda da página do
+// painel é recusada; mestre no chat (delegate "agent") e tarefa em segundo
+// plano (sem viewer) seguem podendo registrar.
+function exigirEfeitoPeloMestre(ctx: Ctx): void {
+  if (chamadaDaPagina(ctx)) {
+    throw new Error(
+      "Efeitos não se ativam pela tela: eles acontecem espontaneamente no jogo e quem registra é o mestre, pelo que acontece na história. A Wiki de Efeitos é só para consultar.",
+    );
+  }
 }
 
 // Trocar a foto/retrato (ou pedir nova arte) desatualiza os cut-ins e a
@@ -876,6 +929,14 @@ async function pendenciasArte(ctx: Ctx, personagemId: number) {
     db.select().from(schema.spells)
       .where(eq(schema.spells.characterId, personagemId)),
   ]);
+  // Blob do vitruviano ausente/vazio no armazenamento conta como
+  // pendente mesmo com a chave na ficha: é a arte em branco que o
+  // jogador vê no inventário, e ela precisa ser refeita.
+  let vitruvianoQuebrado = false;
+  if (personagem.vitruvianoBlobKey && personagem.vitruvianoPendente !== 1) {
+    const meta = await ctx.blobs.head(personagem.vitruvianoBlobKey).catch(() => null);
+    vitruvianoQuebrado = !meta || meta.size === 0 || !meta.contentType.startsWith("image/");
+  }
   return {
     personagem,
     // Retrato só é gerado se falta ou se o jogador pediu outra arte
@@ -886,9 +947,11 @@ async function pendenciasArte(ctx: Ctx, personagemId: number) {
       || personagem.spritePendente === 1
       || personagem.novaArtePedida > 0,
     // Arte vitruviana personalizada do inventário: pendente se nunca
-    // foi definida ou se a foto trocou / nova arte foi pedida.
+    // foi definida, se a foto trocou / nova arte foi pedida, se saiu
+    // fora do estilo Record of Lodoss War ou se o blob quebrou.
     vitruviano: !personagem.vitruvianoBlobKey
-      || personagem.vitruvianoPendente === 1,
+      || personagem.vitruvianoPendente === 1
+      || vitruvianoQuebrado,
     cutinsHabilidade: habilidades
       .filter((a) => a.status === "desbloqueada" && (!a.cutinBlobKey || a.cutinPendente === 1))
       .map((a) => ({ id: a.id, nome: a.nome })),
@@ -898,9 +961,50 @@ async function pendenciasArte(ctx: Ctx, personagemId: number) {
   };
 }
 
+// Passo final da tarefa de artes: gerar a cabecinha do mapa na hora,
+// já com o retrato atual definido. Quem sincroniza a party e gera a
+// cabecinha é o próprio mapa (gerarCabecinhasPendentes com forcar,
+// para não ficar preso no cooldown da sincronização periódica dele);
+// esta tarefa só chama, sem gerar cabecinha na mão nem tocar em
+// posição, alfinetes, lugares, mural ou missões do mapa.
+function instrucaoCabecinhaMapa(motivo: string): string {
+  return `4. CABECINHA DO MAPA — MESMA REGRA DO JOGADOR ("mesma coisa no mapa, já gere quando eu salvar o personagem"): depois de definir as artes do painel acima (para a cabecinha seguir o retrato ATUAL, já com a foto nova; mesmo se alguma arte do painel falhar depois da nova tentativa, chame assim mesmo), chame a ação gerarCabecinhasPendentes do artefato mapa-interativo-de-arton com { motivo: ${JSON.stringify(motivo)}, forcar: true }. Ela sincroniza a party do Mapa Interativo de Arton com este painel na hora (principal no centro, aliados ao redor; personagem/aliado novo entra, quem saiu do painel sai, foto trocada marca a cabecinha pendente) e dispara em segundo plano a geração das cabecinhas chibi adesivo pendentes, fiéis aos retratos do painel — a party nasce completa sem o jogador abrir o mapa nem esperar a conferência periódica. NÃO gere a cabecinha você mesmo nesta tarefa e NÃO mexa em posição, alfinetes, lugares, mural nem missões do mapa. Se a chamada voltar disparado=false, tente de novo uma vez.`;
+}
+
+// Disparo instantâneo só do mapa, para salvamento que mexe na party
+// sem deixar arte do painel pendente (ex.: primeiro retrato definido
+// com o resto já pronto, nome/papel mudados, personagem excluído):
+// tarefa curta que chama gerarCabecinhasPendentes do mapa na hora.
+async function dispararCabecinhaMapa(
+  ctx: Ctx, motivo: string, dedupeKey: string,
+): Promise<boolean> {
+  const mensagem = [
+    `Cabecinha do mapa na hora — Painel de Personagens — Mundo Aberto (Tormenta 20). Motivo: ${motivo}. Regra do jogador: salvou/criou o personagem no painel, a cabecinha chibi adesivo dele no Mapa Interativo de Arton já é gerada e a party montada/atualizada sozinha, sem ele precisar avisar no chat nem abrir o mapa. Faça agora em segundo plano, sem pedir confirmação.`,
+    `1. Chame a ação gerarCabecinhasPendentes do artefato mapa-interativo-de-arton com { motivo: ${JSON.stringify(motivo)}, forcar: true }. Ela sincroniza a party do mapa com os personagens atuais deste painel (principal no centro, aliados ao redor; novo entra, quem saiu sai, foto trocada marca pendente) e dispara em segundo plano a geração das cabecinhas chibi adesivo pendentes, fiéis aos retratos do painel.`,
+    `2. Se a chamada voltar disparado=false, tente de novo uma vez. NÃO gere cabecinha você mesmo nesta tarefa, NÃO altere nenhuma ficha do painel e NÃO mexa em posição, alfinetes, lugares, mural nem missões do mapa.`,
+  ].join("\n");
+  try {
+    const resultado = await ctx.agent.spawnTask(mensagem, { dedupeKey });
+    return resultado.ok;
+  } catch {
+    // Sem disparo, o mapa ainda sincroniza ao abrir e na conferência
+    // periódica; o salvamento no painel já está feito.
+    return false;
+  }
+}
+
 async function dispararGeracaoArte(
   ctx: Ctx, personagemId: number, motivo: string,
-  opcoes: { novaGeracao?: boolean } = {},
+  opcoes: {
+    novaGeracao?: boolean;
+    // Salvamento que mexe na party do mapa (criar, trocar/remover
+    // foto, mudar nome/papel, gerar agora): mesmo sem arte do painel
+    // pendente, a cabecinha do mapa é chamada na hora.
+    mapaSemPendencia?: boolean;
+    // Nas gerações do grupo todo, só a última tarefa chama o mapa
+    // (uma sincronização cobre a party inteira).
+    semMapa?: boolean;
+  } = {},
 ) {
   const pendencias = await pendenciasArte(ctx, personagemId);
   const totalCutins = pendencias.cutinsHabilidade.length + pendencias.cutinsMagia.length;
@@ -918,14 +1022,30 @@ async function dispararGeracaoArte(
         .set({ artePendente: 0, updatedAt: new Date() })
         .where(eq(schema.characters.id, personagemId));
     }
+    // Sem arte do painel pendente, mas o salvamento mexe na party
+    // (personagem novo, foto trocada, nome/papel mudados): a
+    // cabecinha do mapa ainda é chamada na hora. Pedido explícito de
+    // gerar de novo usa chave única; salvamento comum deduplica em
+    // janelas de 10 minutos para não acordar tarefa a cada save.
+    if (opcoes.mapaSemPendencia && !opcoes.semMapa) {
+      resumo.disparado = await dispararCabecinhaMapa(
+        ctx, motivo,
+        opcoes.novaGeracao
+          ? `cabecinha-mapa-personagem-${personagemId}-${Date.now()}`
+          : `cabecinha-mapa-personagem-${personagemId}-${Math.floor(Date.now() / 600000)}`,
+      );
+    }
     return resumo;
   }
   const assinatura = [
     pendencias.retrato ? "retrato" : "",
     pendencias.sprite ? "sprite" : "",
-    pendencias.vitruviano ? "vitruviano-lodoss-nu-100-mosaico-reserva" : "",
+    pendencias.vitruviano ? "vitruviano-lodoss-ova1990-seminua-panos" : "",
     ...pendencias.cutinsHabilidade.map((c) => `h${c.id}`),
     ...pendencias.cutinsMagia.map((c) => `m${c.id}`),
+    // A tarefa também chama a cabecinha do mapa no fim; a assinatura
+    // marca isso para não colidir com tarefa antiga sem esse passo.
+    opcoes.semMapa ? "" : "cabecinha-mapa",
   ].filter(Boolean).join("-");
   // Pedido explícito de gerar de novo cancela a tentativa anterior e
   // começa uma nova: sobe a geração vigente (a tarefa antiga, se ainda
@@ -945,7 +1065,7 @@ async function dispararGeracaoArte(
     ...pendencias.cutinsMagia.map((c) => `magia id ${c.id} (${c.nome})`),
   ].join("; ");
   const mensagem = [
-    `Geração automática de artes pendentes do Painel de Personagens — Mundo Aberto (Tormenta 20). Motivo: ${motivo}. Personagem id ${personagemId}. O jogador mexeu na ficha pelo painel e NÃO vai avisar no chat: esta tarefa é o aviso — faça tudo agora em segundo plano, sem pedir confirmação.`,
+    `Geração automática de artes pendentes do Painel de Personagens — Mundo Aberto (Tormenta 20). Motivo: ${motivo}. Personagem id ${personagemId}. O personagem foi salvo/mexido no painel e o jogador NÃO vai avisar no chat: esta tarefa é o aviso — faça tudo agora em segundo plano, sem pedir confirmação.`,
     opcoes.novaGeracao
       ? `CANCELAMENTO E NOVA GERAÇÃO: o jogador cancelou a geração anterior e pediu para começar uma nova — esta tarefa É a geração nova (geração ${geracao} da arte vitruviana deste personagem) e substitui qualquer tentativa anterior ainda em andamento. Ignore o que a tentativa anterior possa ter feito; gere do zero o que estiver pendente e salve a arte vitruviana com definirVitruviano({ id: ${personagemId}, imagem: { "$file": "<caminho do arquivo gerado>" }, geracao: ${geracao} }) — o número da geração confirma que este salvamento é o da geração vigente (salvamento de geração antiga é recusado).`
       : "",
@@ -958,12 +1078,13 @@ async function dispararGeracaoArte(
       ? `- SPRITE pendente: gere ${DESCRICAO_SPRITE} e salve com definirSprite({ id: ${personagemId}, imagem: { "$file": "<caminho do arquivo gerado>" } }).`
       : "",
     pendencias.vitruviano
-      ? `- VITRUVIANO DO INVENTÁRIO pendente: gere ${DESCRICAO_VITRUVIANO} e salve com definirVitruviano({ id: ${personagemId}, imagem: { "$file": "<caminho do arquivo gerado>" }, geracao: ${geracao} }). É a arte personalizada deste personagem imitando O Homem Vitruviano no boneco de equipamentos do inventário dele, no NOVO padrão pedido pelo jogador (personagem adulto 100% nu, como no desenho original; arte antiga de manequim liso ou com tecido cobrindo o corpo NÃO conta mais como arte final) — não use o boneco genérico nem a arte de outro personagem. ${INSTRUCAO_MOSAICO_RESERVA} Em qualquer salvamento desta arte (com ou sem mosaico), inclua geracao: ${geracao}.`
+      ? `- VITRUVIANO DO INVENTÁRIO pendente: gere ${DESCRICAO_VITRUVIANO} e salve com definirVitruviano({ id: ${personagemId}, imagem: { "$file": "<caminho do arquivo gerado>" }, geracao: ${geracao} }). É a arte personalizada deste personagem imitando O Homem Vitruviano no boneco de equipamentos do inventário dele, no NOVO padrão pedido pelo jogador (personagem SEMINU, apenas com panos de tecido cobrindo as partes íntimas, resto do corpo visível — substitui o antigo 100% nu e o mosaico de reserva) — não use o boneco genérico nem a arte de outro personagem. ${INSTRUCAO_VITRUVIANO_SEMINUO} No salvamento desta arte, inclua geracao: ${geracao}.`
       : "",
     totalCutins > 0
       ? `- CUT-INS pendentes (${listaCutins}): para cada um, gere ${DESCRICAO_CUTIN}, com efeito condizente com aquela habilidade/magia específica, e salve com definirCutIn({ tipo: "habilidade" ou "magia", id: <id da habilidade/magia>, imagem: { "$file": "<caminho do arquivo gerado>" } }).`
       : "",
     `3. Confira de novo com listarPersonagens: artePendente, spritePendente, novaArtePedida e vitruvianoPendente falsos e nenhum cutinPendente restante. Se uma geração falhar, tente de novo uma vez. Não altere nenhum outro dado da ficha.`,
+    opcoes.semMapa ? "" : instrucaoCabecinhaMapa(motivo),
   ].filter(Boolean).join("\n");
   try {
     const resultado = await ctx.agent.spawnTask(mensagem, {
@@ -982,7 +1103,7 @@ async function dispararGeracaoArte(
 export const Actions = {
   listarPersonagens: defineAction({
     description:
-      "Lista o personagem principal e os aliados da campanha em mundo aberto com as fichas completas (status, atributos, perícias, história, inventário, habilidades, magias e conquistas). Confira artePendente/spritePendente/novaArtePedida de cada um no início do turno: spritePendente=true significa que a foto/retrato mudou e o sprite ficou desatualizado — o mestre regenera o sprite fiel à foto nova e salva com definirSprite no mesmo turno, sem esperar o jogador pedir; novaArtePedida=true significa que o jogador clicou em gerar outra arte — o mestre gera retrato novo no estilo Record of Lodoss War (OVA clássico de 1990, design de Yutaka Izubuchi — NOVO padrão de TODAS as artes do painel pedido pelo jogador com o pôster de referência, substituindo o design clássico de Tormenta simples e limpo; retrato, sprite chibi, arte vitruviana do inventário, cut-ins e imagens do Diário seguem esse estilo, e arte antiga em outro estilo não conta mais como arte final; correção de escopo do jogador: a volta ao estilo anterior vale SOMENTE para as cabecinhas chibi de adesivo do Mapa Interativo de Arton, outro programa — o painel NÃO volta e o vitruviano não é o único em Lodoss) seguindo a descrição, aparência, sexo, raça/classe e itens equipados (arma/armadura equipadas visíveis), salva com definirRetrato e depois gera sprite novo seguindo a foto nova e salva com definirSprite, tudo no mesmo turno; a arte atual fica visível até a nova ser definida. CUT-IN DE HABILIDADE: habilidade desbloqueada ou magia conhecida com cutinPendente=true está sem a arte de cut-in ou com o cut-in desatualizado pela troca de foto (a arte antiga continua visível até a nova entrar) em composição dinâmica tipo Grand Chase/Elsword desenhada no estilo Record of Lodoss War, que o jogador pediu em exibição na parte das Habilidades — o mestre gera o cut-in fiel ao retrato atual e salva com definirCutIn (se forem muitas, priorize habilidades ativas/com custo de PM e as magias mais usadas, completando o restante nos turnos seguintes sem o jogador precisar cobrar). VITRUVIANO DO INVENTÁRIO: cada personagem tem a SUA arte personalizada imitando O Homem Vitruviano no boneco de equipamentos do inventário (vitruvianoUrl); vitruvianoPendente=true significa que ela ainda não existe ou ficou desatualizada (troca de foto, o padrão do personagem 100% nu ou o NOVO padrão de estilo Record of Lodoss War de todas as artes) — o mestre gera a arte fiel ao retrato atual (personagem adulto 100% nu, como no desenho original de Da Vinci, sem roupa, sem tecido cobrindo peito/quadril e sem censura, no círculo e quadrado) e salva com definirVitruviano no mesmo turno, sem esperar o jogador pedir; para completar o grupo todo de uma vez, chame gerarVitruvianosPendentes. PLANO B DO JOGADOR (mosaico de reserva): tente primeiro o 100% nu sem censura; somente se o gerador recusar/falhar por causa da nudez ou o resultado voltar censurado (roupa, tecido, manequim liso, tarja, sombra escondendo), gere de novo a mesma arte com o corpo nu e efeito de mosaico (pixelização) PEQUENO só sobre a pequena área íntima censurada (quadradinhos pixelados em tons de pele apenas na região genital, resto do corpo nu e visível) e salve com definirVitruviano({ id, imagem, mosaico: true }) — a tela também aplica o mosaico sobre essa pequena área; essa versão conta como arte final e limpa a pendência, sem deixar pendente nem salvar roupa/tecido/manequim como final. Se o 100% nu sair, salve sem mosaico e nenhum mosaico aparece. vitruvianoMosaico=true indica que a arte final é essa versão com mosaico pequeno (a tela aplica o efeito sobre a pequena área íntima). GERAÇÃO AUTOMÁTICA: quando o jogador cria o personagem na tela, troca a foto, pede outra arte ou escolhe um poder na árvore, o próprio painel dispara uma tarefa em segundo plano do mestre para gerar retrato/sprite/vitruviano/cut-ins pendentes — o jogador não precisa avisar no chat. Se você (mestre) encontrar pendência fora dessa tarefa, gere no mesmo turno ou chame gerarArtesPendentes para disparar a geração em segundo plano. EFEITOS, CONDIÇÕES E BUFFS: cada ficha traz `efeitos` ativos (condições, buffs, debuffs, doenças, venenos e ambiente dos PDFs do jogador, com modificadores, duração e PV temporários). Em combate e fora dele, o mestre registra tudo com aplicarEfeito (pelo catalogoId do catálogo — ex.: 'abalado', 'bencao', 'em-chamas', 'peconha-potente', 'fome-e-sede' — ou personalizado), avança o tempo com avancarEfeitos (rodada/cena/dia/descanso) e remove com removerEfeito quando a causa termina; os modificadores efetivos já aparecem somados na aba Efeitos da ficha, sem alterar os valores-base.",
+      "Lista o personagem principal e os aliados da campanha em mundo aberto com as fichas completas (status, atributos, perícias, história, inventário, habilidades, magias e conquistas). Confira artePendente/spritePendente/novaArtePedida de cada um no início do turno: spritePendente=true significa que a foto/retrato mudou e o sprite ficou desatualizado — o mestre regenera o sprite fiel à foto nova e salva com definirSprite no mesmo turno, sem esperar o jogador pedir; novaArtePedida=true significa que o jogador clicou em gerar outra arte — o mestre gera retrato novo no estilo Record of Lodoss War (OVA clássico de 1990, design de Yutaka Izubuchi — NOVO padrão de TODAS as artes do painel pedido pelo jogador com o pôster de referência, substituindo o design clássico de Tormenta simples e limpo; retrato, sprite chibi, arte vitruviana do inventário, cut-ins e imagens do Diário seguem esse estilo, e arte antiga em outro estilo não conta mais como arte final; correção de escopo do jogador: a volta ao estilo anterior vale SOMENTE para as cabecinhas chibi de adesivo do Mapa Interativo de Arton, outro programa — o painel NÃO volta e o vitruviano não é o único em Lodoss) seguindo a descrição, aparência, sexo, raça/classe e itens equipados (arma/armadura equipadas visíveis), salva com definirRetrato e depois gera sprite novo seguindo a foto nova e salva com definirSprite, tudo no mesmo turno; a arte atual fica visível até a nova ser definida. CUT-IN DE HABILIDADE: habilidade desbloqueada ou magia conhecida com cutinPendente=true está sem a arte de cut-in ou com o cut-in desatualizado pela troca de foto (a arte antiga continua visível até a nova entrar) em composição dinâmica tipo Grand Chase/Elsword desenhada no estilo Record of Lodoss War, que o jogador pediu em exibição na parte das Habilidades — o mestre gera o cut-in fiel ao retrato atual e salva com definirCutIn (se forem muitas, priorize habilidades ativas/com custo de PM e as magias mais usadas, completando o restante nos turnos seguintes sem o jogador precisar cobrar). VITRUVIANO DO INVENTÁRIO: cada personagem tem a SUA arte personalizada imitando O Homem Vitruviano no boneco de equipamentos do inventário (vitruvianoUrl); vitruvianoPendente=true significa que ela ainda não existe ou ficou desatualizada (troca de foto, pedido de outra arte ou o NOVO padrão de estilo Record of Lodoss War de todas as artes) — o mestre gera a arte fiel ao retrato atual (personagem SEMINU, apenas com panos de tecido cobrindo as partes íntimas — faixa no quadril e, nas femininas, faixa cobrindo os seios — resto do corpo visível, no círculo e quadrado; padrão novo do jogador que substitui o antigo 100% nu e o mosaico de reserva: nada de nudez integral nem mosaico/tarja) e salva com definirVitruviano no mesmo turno, sem esperar o jogador pedir; para completar o grupo todo de uma vez, chame gerarVitruvianosPendentes. Se o resultado voltar 100% nu/partes expostas, com mosaico/tarja ou vestido demais (roupa/armadura/manequim liso), não salve como final: gere de novo seminua com os panos e salve sempre sem mosaico. vitruvianoMosaico=true é só legado de artes antigas (a tela ainda aplica o efeito sobre elas); arte nova nunca leva mosaico. GERAÇÃO AUTOMÁTICA: SEMPRE que o personagem é salvo/criado (na tela ou pelo mestre no chat), a ficha é salva, a foto é trocada, outra arte é pedida ou um poder é escolhido na árvore, o próprio painel dispara uma tarefa em segundo plano do mestre para gerar retrato/sprite/vitruviano/cut-ins pendentes E, no fim dela, chama gerarCabecinhasPendentes do Mapa Interativo de Arton (mapa-interativo-de-arton, forcar=true): MESMA COISA NO MAPA — salvou o personagem, a cabecinha chibi adesivo dele já é gerada na hora e a party montada/atualizada sozinha (principal no centro, aliados ao redor, fiéis ao retrato atual), sem esperar abrir o mapa nem a conferência periódica; foto trocada/removida, outra arte pedida, nome/papel mudados e personagem excluído também sincronizam a party na hora. O jogador não precisa avisar no chat nem pedir a imagem. Se você (mestre) encontrar pendência fora dessa tarefa, gere no mesmo turno ou chame gerarArtesPendentes para disparar a geração em segundo plano. EFEITOS, CONDIÇÕES E BUFFS: cada ficha traz `efeitos` ativos (condições, buffs, debuffs, doenças, venenos e ambiente dos PDFs do jogador, com modificadores, duração e PV temporários). Em combate e fora dele, o mestre registra tudo com aplicarEfeito (pelo catalogoId do catálogo — ex.: 'abalado', 'bencao', 'em-chamas', 'peconha-potente', 'fome-e-sede' — ou personalizado), avança o tempo com avancarEfeitos (rodada/cena/dia/descanso) e remove com removerEfeito quando a causa termina; os modificadores efetivos já aparecem somados no Status da ficha (chips, duração e detalhe somente leitura), sem alterar os valores-base. O jogador NÃO ativa, remove nem avança efeito nenhum pela tela: a antiga aba de efeitos virou Wiki de Efeitos somente leitura/consulta (catálogo completo com busca e descrições, sem aplicar), porque efeito deve ser espontâneo como num jogo — só entra/sai pelo que acontece na história, registrado por você (mestre) com estas ações; chamada vinda da página do painel é recusada pelo servidor. Os efeitos são linkados às fontes que os aplicam (habilidades, armas/itens, magias, armadilhas e situações/ambiente, com gatilho, resistência/CD e duração na Wiki de Efeitos e chips 'pode aplicar' em cada habilidade/arma/magia): quando o gatilho acontecer na cena, aplique com aplicarEfeito nomeando a fonte em `fonte`.",
     request: z.object({}),
     response: z.object({
       personagens: z.array(personagemSchema),
@@ -1019,6 +1140,11 @@ export const Actions = {
       const retratoUrls = new Map<number, string | null>();
       const spriteUrls = new Map<number, string | null>();
       const vitruvianoUrls = new Map<number, string | null>();
+      // Vitruviano com chave na ficha mas blob ausente/vazio/não-imagem
+      // no armazenamento: a tela receberia uma URL que carrega em
+      // branco. Nesse caso a URL vai nula (boneco genérico aparece) e
+      // a arte volta a contar como pendente para ser refeita.
+      const vitruvianoQuebrado = new Set<number>();
       const conquistaUrls = new Map<number, string | null>();
       const cutinHabilidadeUrls = new Map<number, string | null>();
       const cutinMagiaUrls = new Map<number, string | null>();
@@ -1054,8 +1180,18 @@ export const Actions = {
         }
         if (!c.vitruvianoBlobKey) vitruvianoUrls.set(c.id, null);
         else {
-          try { vitruvianoUrls.set(c.id, await ctx.blobs.getUrl(c.vitruvianoBlobKey)); }
-          catch { vitruvianoUrls.set(c.id, null); }
+          try {
+            const meta = await ctx.blobs.head(c.vitruvianoBlobKey);
+            if (!meta || meta.size === 0 || !meta.contentType.startsWith("image/")) {
+              vitruvianoQuebrado.add(c.id);
+              vitruvianoUrls.set(c.id, null);
+            } else {
+              vitruvianoUrls.set(c.id, await ctx.blobs.getUrl(c.vitruvianoBlobKey));
+            }
+          } catch {
+            vitruvianoQuebrado.add(c.id);
+            vitruvianoUrls.set(c.id, null);
+          }
         }
       }));
       return {
@@ -1116,7 +1252,8 @@ export const Actions = {
           spritePendente: c.spritePendente === 1,
           novaArtePedida: c.novaArtePedida > 0,
           vitruvianoUrl: vitruvianoUrls.get(c.id) ?? null,
-          vitruvianoPendente: !c.vitruvianoBlobKey || c.vitruvianoPendente === 1,
+          vitruvianoPendente: !c.vitruvianoBlobKey || c.vitruvianoPendente === 1
+            || vitruvianoQuebrado.has(c.id),
           vitruvianoMosaico: c.vitruvianoMosaico === 1,
           vitruvianoGeracao: c.vitruvianoGeracao,
           novo: c.novo === 1,
@@ -1212,7 +1349,7 @@ export const Actions = {
 
   criarPersonagem: defineAction({
     description:
-      "Cria o personagem principal ou um aliado SOMENTE pela criação estruturada de Tormenta 20: envie 'criacao' completa (sexo obrigatório — 'Masculino', 'Feminino' ou texto livre do jogador — e raça/classe/origem/devoção dos catálogos; atributosBase comprados por pontos — tudo começa em 0, 10 pontos, custo -1=-1, 0=0, 1=1, 2=2, 3=4, 4=7, máximo 4 antes da raça; atributosRacaEscolhidos para o +1 flexível da raça; perícias separadas por fonte em periciaFixaClasseEscolhida/periciasClasse/beneficiosOrigem/periciasInteligencia/periciasRaca/periciasSubstitutas; escolhasRaca/escolhasClasse só até o nível; poderesGeraisRaca/poderOrigemEscolhido/poderesConcedidos legais; escolasMagia/magiasClasse/magiasExtras só para conjurador e na quantidade do nível; equipamento inicial dentro das proficiências, pacote da origem e compras debitadas do dinheiro inicial 4d6 no 1º nível). O servidor recalcula atributos finais, PV/PM, Defesa, resistências, XP, dinheiro, perícias, habilidades, magias e itens; valor final divergente ou escolha ilegal é rejeitado com o motivo em português. ARTE OBRIGATÓRIA: envie 'retrato' e 'sprite' gerados no molde do jogador — retrato no estilo Record of Lodoss War (OVA clássico de 1990, design de Yutaka Izubuchi, como no pôster de referência do jogador: traço fino e detalhado, rostos expressivos, cabelo em mechas bem desenhadas, armaduras/roupas medievais detalhadas e verossímeis, cel-shading de OVA antigo com cores profundas levemente dessaturadas, sem copiar personagens de Record of Lodoss War) — é o padrão de TODAS as artes do painel (retrato, sprite, vitruviano, cut-ins e Diário), da cintura pra cima segurando a arma/ferramenta, fundo escuro mínimo/quase limpo, condizente com o sexo escolhido, raça, classe, aparência e equipamento; sprite chibi animado fiel ao retrato, desenhado no mesmo estilo Record of Lodoss War adaptado para chibi, no padrão da referência do jogador (vista três-quartos dinâmica para a direita, folha 4x5 polida parado/idle, andando, ataque, golpeado e caído ajoelhado apoiado na arma; SEM costas, SEM perfil puro, SEM vista de cima e SEM deitado na horizontal), salvo na ficha — criação com retrato e sprite juntos nasce sem pendência nenhuma; sem os dois, o personagem nasce com arte pendente e aviso visível no painel; a arte vitruviana personalizada do inventário (o personagem adulto imitando O Homem Vitruviano, 100% nu como no desenho original, sem roupa, sem tecido cobrindo peito/quadril e sem censura, desenhada no estilo Record of Lodoss War e fiel ao retrato) também nasce pendente para todo personagem novo; se a criação foi feita pelo jogador na tela, o próprio painel dispara automaticamente, em segundo plano, a geração do retrato, do sprite, do vitruviano do inventário e dos cut-ins das habilidades desbloqueadas/magias (o jogador não precisa avisar no chat) — se foi o mestre que criou pelo chat, ele gera tudo no mesmo turno (vitruviano salvo com definirVitruviano; PLANO B DO JOGADOR (mosaico de reserva): tente primeiro o 100% nu sem censura; somente se o gerador recusar/falhar por causa da nudez ou o resultado voltar censurado (roupa, tecido, manequim liso, tarja, sombra escondendo), gere de novo a mesma arte com o corpo nu e efeito de mosaico (pixelização) PEQUENO só sobre a pequena área íntima censurada (quadradinhos pixelados em tons de pele apenas na região genital, resto do corpo nu e visível) e salve com definirVitruviano({ id, imagem, mosaico: true }) — a tela também aplica o mosaico sobre essa pequena área; essa versão conta como arte final e limpa a pendência, sem deixar pendente nem salvar roupa/tecido/manequim como final. Se o 100% nu sair, salve sem mosaico e nenhum mosaico aparece.) ou chama gerarArtesPendentes. Foto enviada pelo jogador tem prioridade no retrato; e sempre que a foto for trocada depois, o sprite segue: a troca marca spritePendente e o mestre regenera o sprite fiel à foto nova no mesmo turno. Aliado criado pelo mestre segue exatamente o mesmo molde e as mesmas regras.",
+      "Cria o personagem principal ou um aliado SOMENTE pela criação estruturada de Tormenta 20: envie 'criacao' completa (sexo obrigatório — 'Masculino', 'Feminino' ou texto livre do jogador — e raça/classe/origem/devoção dos catálogos; atributosBase comprados por pontos — tudo começa em 0, 10 pontos, custo -1=-1, 0=0, 1=1, 2=2, 3=4, 4=7, máximo 4 antes da raça; atributosRacaEscolhidos para o +1 flexível da raça; perícias separadas por fonte em periciaFixaClasseEscolhida/periciasClasse/beneficiosOrigem/periciasInteligencia/periciasRaca/periciasSubstitutas; escolhasRaca/escolhasClasse só até o nível; poderesGeraisRaca/poderOrigemEscolhido/poderesConcedidos legais; escolasMagia/magiasClasse/magiasExtras só para conjurador e na quantidade do nível; equipamento inicial dentro das proficiências, pacote da origem e compras debitadas do dinheiro inicial 4d6 no 1º nível). O servidor recalcula atributos finais, PV/PM, Defesa, resistências, XP, dinheiro, perícias, habilidades, magias e itens; valor final divergente ou escolha ilegal é rejeitado com o motivo em português. ARTE OBRIGATÓRIA: envie 'retrato' e 'sprite' gerados no molde do jogador — retrato no estilo Record of Lodoss War (OVA clássico de 1990, design de Yutaka Izubuchi, como no pôster de referência do jogador: traço fino e detalhado, rostos expressivos, cabelo em mechas bem desenhadas, armaduras/roupas medievais detalhadas e verossímeis, cel-shading de OVA antigo com cores profundas levemente dessaturadas, sem copiar personagens de Record of Lodoss War) — é o padrão de TODAS as artes do painel (retrato, sprite, vitruviano, cut-ins e Diário), da cintura pra cima segurando a arma/ferramenta, fundo escuro mínimo/quase limpo, condizente com o sexo escolhido, raça, classe, aparência e equipamento; sprite chibi animado fiel ao retrato, desenhado no mesmo estilo Record of Lodoss War adaptado para chibi, no padrão da referência do jogador (vista três-quartos dinâmica para a direita, folha 4x5 polida parado/idle, andando, ataque, golpeado e caído ajoelhado apoiado na arma; SEM costas, SEM perfil puro, SEM vista de cima e SEM deitado na horizontal), salvo na ficha — criação com retrato e sprite juntos nasce sem pendência nenhuma; sem os dois, o personagem nasce com arte pendente e aviso visível no painel; a arte vitruviana personalizada do inventário (o personagem imitando O Homem Vitruviano, SEMINU apenas com panos de tecido cobrindo as partes íntimas — faixa no quadril e, nas femininas, faixa cobrindo os seios — resto do corpo visível, desenhada no estilo Record of Lodoss War e fiel ao retrato; padrão novo que substitui o antigo 100% nu e o mosaico de reserva) também nasce pendente para todo personagem novo; REGRA FIXA DO JOGADOR — SEMPRE QUE O PERSONAGEM FOR SALVO/CRIADO, ESSA IMAGEM É GERADA AUTOMATICAMENTE: tenha a criação sido feita pelo jogador na tela ou pelo mestre no chat, o próprio painel dispara na hora, em segundo plano, a geração do retrato, do sprite, do vitruviano do inventário e dos cut-ins das habilidades desbloqueadas/magias pendentes e, no fim, chama gerarCabecinhasPendentes do Mapa Interativo de Arton: a cabecinha chibi adesivo do personagem novo/aliado já é gerada na hora e ele entra na party do mapa sozinho, fiel ao retrato (o jogador não precisa avisar no chat nem pedir a imagem; o mestre não precisa gerar na mão nem chamar gerarArtesPendentes, embora possa gerar no turno se quiser — a tarefa em segundo plano confere as pendências antes e não duplica o que já estiver definido). Foto enviada pelo jogador tem prioridade no retrato; e sempre que a foto for trocada depois, o sprite segue: a troca marca spritePendente e o mestre regenera o sprite fiel à foto nova no mesmo turno. Aliado criado pelo mestre segue exatamente o mesmo molde e as mesmas regras.",
     request: z.object({
       nome: texto(80).min(1), ...camposPersonagem,
       criacao: criacaoPersonagemSchema.optional(),
@@ -1333,12 +1470,14 @@ export const Actions = {
         ]);
         throw e;
       }
-      // Criado na tela pelo jogador: o painel dispara sozinho a geração
-      // do retrato/sprite/cut-ins pendentes em segundo plano — ele não
-      // precisa avisar no chat. Criado pelo mestre no chat, ele mesmo
-      // gera no turno ou chama gerarArtesPendentes.
-      const geracao = chamadaDaPagina(ctx)
-        ? await dispararGeracaoArte(ctx, row.id, "personagem criado na tela do painel")
+      // REGRA FIXA DO JOGADOR: sempre que o personagem for salvo/criado
+      // — na tela ou pelo mestre no chat — o painel dispara sozinho, na
+      // hora, a geração das artes pendentes (retrato, sprite, arte
+      // vitruviana seminua com panos do inventário e cut-ins) em
+      // segundo plano; ninguém precisa pedir no chat. Só a própria
+      // tarefa em segundo plano (sem viewer) não redispara.
+      const geracao = ctx.viewer
+        ? await dispararGeracaoArte(ctx, row.id, "personagem salvo/criado — gerar as artes pendentes, incluindo a arte vitruviana do inventário, e já gerar a cabecinha dele no mapa", { mapaSemPendencia: true })
         : { disparado: false };
       ctx.invalidateQueries();
       return {
@@ -1349,7 +1488,7 @@ export const Actions = {
   }),
   atualizarPersonagem: defineAction({
     description:
-      "Atualiza qualquer campo da ficha de um personagem ou aliado (status, atributos, história, nível, condições etc.); envie só os campos que mudaram. Aumentar o nível concede 1 escolha de poder pendente por nível ganho (escolhasPoderPendentes), que o jogador consome ao escolher uma habilidade Disponível na árvore; envie escolhasPoderPendentes explicitamente só para corrigir esse contador.",
+      "Atualiza qualquer campo da ficha de um personagem ou aliado (status, atributos, história, nível, condições etc.); envie só os campos que mudaram. Aumentar o nível concede 1 escolha de poder pendente por nível ganho (escolhasPoderPendentes), que o jogador consome ao escolher uma habilidade Disponível na árvore; envie escolhasPoderPendentes explicitamente só para corrigir esse contador. Salvar a ficha também dispara automaticamente, em segundo plano, a geração de qualquer arte pendente do personagem (retrato, sprite, arte vitruviana seminua com panos do inventário e cut-ins) e, no fim, a geração da cabecinha chibi adesivo dele no Mapa Interativo de Arton com a party sincronizada — regra fixa do jogador: sempre que o personagem for salvo, essas imagens são geradas sem precisar pedir no chat; sem pendência, nada é disparado, exceto mudar nome/papel, que sincroniza a party do mapa na hora.",
     request: z.object({ id: z.number().int().positive(), nome: texto(80).min(1).optional(), ...camposPersonagem }),
     response: ok,
     async handler(ctx, args): Promise<z.infer<typeof ok>> {
@@ -1366,9 +1505,30 @@ export const Actions = {
         .update(schema.characters)
         .set({ ...limpar(resto), escolhasPoderPendentes, updatedAt: new Date() })
         .where(eq(schema.characters.id, id));
+      // REGRA FIXA DO JOGADOR: salvar a ficha redispara a geração de
+      // qualquer arte pendente (incluindo a vitruviana do inventário),
+      // sem precisar pedir no chat. Sem pendência, dispararGeracaoArte
+      // não dispara nada; a tarefa em segundo plano (sem viewer) não
+      // redispara.
+      if (ctx.viewer) {
+        // Nome ou papel mudados mexem na party do mapa: mesmo sem
+        // arte do painel pendente, a cabecinha/sincronização do mapa
+        // é chamada na hora. Save comum (PV, XP etc.) sem pendência
+        // não acorda tarefa nenhuma.
+        const mexeuNaParty =
+          (args.nome !== undefined && args.nome !== atual.nome)
+          || (args.papel !== undefined && args.papel !== atual.papel);
+        await dispararGeracaoArte(
+          ctx, id,
+          "personagem salvo na ficha — gerar as artes pendentes, incluindo a arte vitruviana do inventário, e já gerar/atualizar a cabecinha dele no mapa",
+          { mapaSemPendencia: mexeuNaParty },
+        );
+      }
       // Condições em texto livre viram efeitos ativos (e o texto volta
       // sincronizado); para buffs/debuffs/doenças use aplicarEfeito.
+      // Condição é efeito: só o mestre, espontaneamente na história.
       if (args.condicoes !== undefined) {
+        exigirEfeitoPeloMestre(ctx);
         await definirCondicoesPorTexto(ctx, id, args.condicoes);
       }
       ctx.invalidateQueries();
@@ -1377,11 +1537,11 @@ export const Actions = {
   }),
 
   excluirPersonagem: defineAction({
-    description: "Remove um personagem ou aliado do painel junto com perícias, itens, habilidades, magias e conquistas dele.",
+    description: "Remove um personagem ou aliado do painel junto com perícias, itens, habilidades, magias e conquistas dele; a party do Mapa Interativo de Arton é sincronizada na hora (quem saiu do painel sai da party), sem esperar abrir o mapa.",
     request: z.object({ id: z.number().int().positive() }),
     response: ok,
     async handler(ctx, args): Promise<z.infer<typeof ok>> {
-      await buscarPersonagem(ctx, args.id);
+      const excluido = await buscarPersonagem(ctx, args.id);
       const db = ctx.db<typeof schema>();
       await db.batch([
         db.delete(schema.skills).where(eq(schema.skills.characterId, args.id)),
@@ -1394,6 +1554,15 @@ export const Actions = {
         db.delete(schema.characterEffects).where(eq(schema.characterEffects.characterId, args.id)),
         db.delete(schema.characters).where(eq(schema.characters.id, args.id)),
       ]);
+      // Party do mapa acompanha na hora: quem saiu do painel sai da
+      // party, sem esperar abrir o mapa ou a conferência periódica.
+      if (ctx.viewer) {
+        await dispararCabecinhaMapa(
+          ctx,
+          `personagem excluído do painel (${excluido.nome}) — sincronizar a party do mapa agora`,
+          `cabecinha-mapa-excluido-${args.id}-${Date.now()}`,
+        );
+      }
       ctx.invalidateQueries();
       return { ok: true };
     },
@@ -1442,6 +1611,7 @@ export const Actions = {
         })
         .where(eq(schema.characters.id, args.id));
       if (args.condicoes !== undefined) {
+        exigirEfeitoPeloMestre(ctx);
         await definirCondicoesPorTexto(ctx, args.id, args.condicoes);
       }
       ctx.invalidateQueries();
@@ -1451,7 +1621,7 @@ export const Actions = {
 
   aplicarEfeito: defineAction({
     description:
-      "Aplica um efeito ativo na ficha — condição, buff, debuff, doença, veneno ou ambiente/exploração dos PDFs do jogador. Prefira `catalogoId` do catálogo completo (35 condições: abalado, agarrado, alquebrado, apavorado, atordoado, caido, cego, confuso, debilitado, desprevenido, doente, em-chamas, enfeiticado, enjoado, enredado, envenenado, esmorecido, exausto, fascinado, fatigado, fraco, frustrado, imovel, inconsciente, indefeso, lento, ofuscado, paralisado, pasmo, petrificado, sangrando, sobrecarregado, surdo, surpreendido, vulneravel; buffs de magia/classe/item: bencao, arma-magica, armadura-arcana, escudo-da-fe, fisico-divino-for/des/con, mente-divina-int/sab/car, heroismo, imagem-espelhada, invisibilidade, orientacao, pele-de-pedra, primor-atletico, protecao-divina, velocidade, vestimenta-da-fe, vitalidade-fantasma, voo, alterar-tamanho, aparencia-perfeita, compreensao, detectar-ameacas, dificultar-deteccao, libertacao, premonicao, queda-suave, santuario, suporte-ambiental, manto-de-sombras, manto-do-cruzado-luz/trevas, potencia-divina, invulnerabilidade, furia, inspiracao, marca-da-presa, cobertura-leve, camuflagem-leve/total, posicao-elevada, flanqueando, cosmetico, macarrao-yuvalin, prato-aventureiro, sopa-de-peixe, gorad-quente, batata-valkariana; debuffs: perdicao, rogar-maldicao-fraqueza, ferver-sangue, circulo-da-justica, escuridao-leve-magia, escuridao-total-magia, simbolo-da-dor, consagrar-mortos-vivos, teia, area-escorregadia; doenças: calafrio-diabolico, febre-do-riso, febre-mental, infeccao-do-esgoto, maldicao-pegajosa, molestia-demoniaca, tremores, variola; venenos: beladona, bruma-sonolenta, cicuta, essencia-de-sombra, nevoa-toxica, peconha-comum/concentrada/potente, po-de-lich, riso-de-nimb; ambiente: calor-extremo, frio-extremo, chuva, granizo, neve, tempestade, vento-forte, vendaval, neblina, terreno-dificil, lodacal, escuridao-leve, escuridao-total, fome-e-sede, sem-dormir, fumaca-densa, sufocando, acido-exposicao, lava-exposicao, areia-movedica, soterrado, altitude, area-de-tormenta). `intensidade` escala buffs/debuffs aprimoráveis (ex.: Bênção +2 com intensidade 2); `duracaoTipo`/`duracaoQuantidade` sobrescrevem a duração do livro; `pvTemporarios` ajusta a rolagem. Sem catalogoId, crie personalizado com nome/categoria/modificadores. Reaplicar condição que escala piora (abalado→apavorado, fraco→debilitado, fatigado→exausto…); reaplicar o mesmo efeito renova sem acumular; Bênção e Perdição se anulam. Use em combate e fora dele, sempre que a cena impuser ou conceder algo temporário.",
+      "AÇÃO DO MESTRE, espontânea na história (o jogador não ativa efeito pela tela; a Wiki de Efeitos é só consulta): aplica um efeito ativo na ficha — condição, buff, debuff, doença, veneno ou ambiente/exploração dos PDFs do jogador. Prefira `catalogoId` do catálogo completo (35 condições: abalado, agarrado, alquebrado, apavorado, atordoado, caido, cego, confuso, debilitado, desprevenido, doente, em-chamas, enfeiticado, enjoado, enredado, envenenado, esmorecido, exausto, fascinado, fatigado, fraco, frustrado, imovel, inconsciente, indefeso, lento, ofuscado, paralisado, pasmo, petrificado, sangrando, sobrecarregado, surdo, surpreendido, vulneravel; buffs de magia/classe/item: bencao, arma-magica, armadura-arcana, escudo-da-fe, fisico-divino-for/des/con, mente-divina-int/sab/car, heroismo, imagem-espelhada, invisibilidade, orientacao, pele-de-pedra, primor-atletico, protecao-divina, velocidade, vestimenta-da-fe, vitalidade-fantasma, voo, alterar-tamanho, aparencia-perfeita, compreensao, detectar-ameacas, dificultar-deteccao, libertacao, premonicao, queda-suave, santuario, suporte-ambiental, manto-de-sombras, manto-do-cruzado-luz/trevas, potencia-divina, invulnerabilidade, furia, inspiracao, marca-da-presa, cobertura-leve, camuflagem-leve/total, posicao-elevada, flanqueando, cosmetico, macarrao-yuvalin, prato-aventureiro, sopa-de-peixe, gorad-quente, batata-valkariana; debuffs: perdicao, rogar-maldicao-fraqueza, ferver-sangue, circulo-da-justica, escuridao-leve-magia, escuridao-total-magia, simbolo-da-dor, consagrar-mortos-vivos, teia, area-escorregadia; doenças: calafrio-diabolico, febre-do-riso, febre-mental, infeccao-do-esgoto, maldicao-pegajosa, molestia-demoniaca, tremores, variola; venenos: beladona, bruma-sonolenta, cicuta, essencia-de-sombra, nevoa-toxica, peconha-comum/concentrada/potente, po-de-lich, riso-de-nimb; ambiente: calor-extremo, frio-extremo, chuva, granizo, neve, tempestade, vento-forte, vendaval, neblina, terreno-dificil, lodacal, escuridao-leve, escuridao-total, fome-e-sede, sem-dormir, fumaca-densa, sufocando, acido-exposicao, lava-exposicao, areia-movedica, soterrado, altitude, area-de-tormenta). `intensidade` escala buffs/debuffs aprimoráveis (ex.: Bênção +2 com intensidade 2); `duracaoTipo`/`duracaoQuantidade` sobrescrevem a duração do livro; `pvTemporarios` ajusta a rolagem. Sem catalogoId, crie personalizado com nome/categoria/modificadores. Reaplicar condição que escala piora (abalado→apavorado, fraco→debilitado, fatigado→exausto…); reaplicar o mesmo efeito renova sem acumular; Bênção e Perdição se anulam. Use em combate e fora dele, sempre que a cena impuser ou conceder algo temporário. VÍNCULOS EFEITO ↔ FONTE (pedido do jogador): habilidades, armas/itens, magias, armadilhas e situações/ambiente podem aplicar efeitos — a Wiki de Efeitos mostra, para cada efeito, quem pode aplicá-lo com gatilho, resistência/CD e duração (ex.: fogo alquímico/óleo/flecha de fogo → em-chamas; rede → enredado; arma/munição envenenada → envenenado e o veneno específico; magias de buff/debuff e de condição como Sono/Enfeitiçar/Amedrontar; armadilhas do caçador e símbolo da dor; cobertura/camuflagem/flanco, clima, terreno e perigos), e cada habilidade/arma/magia na ficha mostra os efeitos que pode aplicar, com navegação entre eles. Quando um desses gatilhos acontecer na história (acerto, falha na resistência, entrar na área, disparar a armadilha, exposição ao ambiente), registre aqui espontaneamente, nomeando a coisa em `fonte` (ex.: fonte: 'Fogo alquímico', 'Armadilha: laço', 'Magia Sono', 'Aura de Medo') para a ficha mostrar de onde o efeito veio — o jogador continua sem ativar efeito nenhum pela tela.",
     request: z.object({
       personagemId: z.number().int().positive(),
       catalogoId: texto(80).optional(),
@@ -1473,6 +1643,7 @@ export const Actions = {
       escalouPara: z.string().nullable(), removeu: z.string().nullable(),
     }),
     async handler(ctx, args) {
+      exigirEfeitoPeloMestre(ctx);
       await buscarPersonagem(ctx, args.personagemId);
       let dados: DadosEfeito;
       if (args.catalogoId) {
@@ -1521,10 +1692,11 @@ export const Actions = {
 
   removerEfeito: defineAction({
     description:
-      "Remove um efeito ativo da ficha (condição curada, buff dissipado, veneno encerrado…) pelo id do efeito em listarPersonagens.",
+      "AÇÃO DO MESTRE, espontânea na história (o jogador não remove efeito pela tela): remove um efeito ativo da ficha (condição curada, buff dissipado, veneno encerrado…) pelo id do efeito em listarPersonagens.",
     request: z.object({ id: z.number().int().positive() }),
     response: ok,
     async handler(ctx, args): Promise<z.infer<typeof ok>> {
+      exigirEfeitoPeloMestre(ctx);
       const db = ctx.db<typeof schema>();
       const [efeito] = await db.select().from(schema.characterEffects)
         .where(eq(schema.characterEffects.id, args.id));
@@ -1539,7 +1711,7 @@ export const Actions = {
 
   atualizarEfeito: defineAction({
     description:
-      "Ajusta um efeito ativo: duração restante, PV temporários restantes, modificadores ou notas (ex.: imagem espelhada perdeu uma cópia, PV temporários absorveram dano).",
+      "AÇÃO DO MESTRE, espontânea na história (o jogador não ajusta efeito pela tela): ajusta um efeito ativo — duração restante, PV temporários restantes, modificadores ou notas (ex.: imagem espelhada perdeu uma cópia, PV temporários absorveram dano).",
     request: z.object({
       id: z.number().int().positive(),
       duracaoRestante: inteiro(0, 10000).nullable().optional(),
@@ -1549,6 +1721,7 @@ export const Actions = {
     }),
     response: ok,
     async handler(ctx, args): Promise<z.infer<typeof ok>> {
+      exigirEfeitoPeloMestre(ctx);
       const db = ctx.db<typeof schema>();
       const [efeito] = await db.select().from(schema.characterEffects)
         .where(eq(schema.characterEffects.id, args.id));
@@ -1566,7 +1739,7 @@ export const Actions = {
 
   avancarEfeitos: defineAction({
     description:
-      "Avança o tempo dos efeitos ativos: 'rodada' desconta 1 das durações em rodadas (quem zera termina); 'cena' encerra efeitos de cena, sustentados e em rodadas; 'descanso' encerra cena/rodadas/sustentados/até-descansar e desconta 1 dia dos demais; 'dia' desconta 1 dia e encerra durações menores. Sem personagemId, avança o grupo inteiro. Dano recorrente (em chamas, sangrando, venenos) continua sendo rolado e registrado pelo mestre a cada turno.",
+      "AÇÃO DO MESTRE, espontânea na história (o jogador não avança o tempo dos efeitos pela tela): avança o tempo dos efeitos ativos: 'rodada' desconta 1 das durações em rodadas (quem zera termina); 'cena' encerra efeitos de cena, sustentados e em rodadas; 'descanso' encerra cena/rodadas/sustentados/até-descansar e desconta 1 dia dos demais; 'dia' desconta 1 dia e encerra durações menores. Sem personagemId, avança o grupo inteiro. Dano recorrente (em chamas, sangrando, venenos) continua sendo rolado e registrado pelo mestre a cada turno.",
     request: z.object({
       personagemId: z.number().int().positive().optional(),
       unidade: z.enum(["rodada", "cena", "dia", "descanso"]),
@@ -1577,6 +1750,7 @@ export const Actions = {
       restantes: z.number(),
     }),
     async handler(ctx, args) {
+      exigirEfeitoPeloMestre(ctx);
       const db = ctx.db<typeof schema>();
       const quantidade = args.quantidade ?? 1;
       const todos = args.personagemId
@@ -1634,13 +1808,14 @@ export const Actions = {
 
   limparEfeitos: defineAction({
     description:
-      "Remove todos os efeitos ativos de um personagem, ou só os de uma categoria (condicao, buff, debuff, doenca, veneno, ambiente) — ex.: purificação que limpa condições, ou fim de aventura.",
+      "AÇÃO DO MESTRE, espontânea na história (o jogador não limpa efeitos pela tela): remove todos os efeitos ativos de um personagem, ou só os de uma categoria (condicao, buff, debuff, doenca, veneno, ambiente) — ex.: purificação que limpa condições, ou fim de aventura.",
     request: z.object({
       personagemId: z.number().int().positive(),
       categoria: categoriaEfeitoEnum.optional(),
     }),
     response: z.object({ removidos: z.number() }),
     async handler(ctx, args) {
+      exigirEfeitoPeloMestre(ctx);
       await buscarPersonagem(ctx, args.personagemId);
       const db = ctx.db<typeof schema>();
       const atuais = await efeitosDoPersonagem(ctx, args.personagemId);
@@ -1969,8 +2144,9 @@ export const Actions = {
         await consumir;
       }
       // Habilidade nova entra sem cut-in: escolhido na tela pelo
-      // jogador, o painel dispara a geração do cut-in sozinho.
-      const geracao = chamadaDaPagina(ctx)
+      // jogador ou pelo mestre, o painel dispara a geração do cut-in
+      // (e de qualquer outra arte pendente) sozinho.
+      const geracao = ctx.viewer
         ? await dispararGeracaoArte(ctx, args.personagemId, "poder escolhido na árvore de habilidades")
         : { disparado: false };
       ctx.invalidateQueries();
@@ -2131,7 +2307,7 @@ export const Actions = {
 
   definirRetrato: defineAction({
     description:
-      "Define ou troca a foto/retrato de um personagem ou aliado a partir de uma imagem enviada ({dataBase64, mimeType}) — retrato gerado pelo mestre segue o estilo Record of Lodoss War (OVA clássico de 1990, design de Yutaka Izubuchi, como no pôster de referência do jogador: traço fino e detalhado, rostos expressivos com olhos marcantes, cabelo em mechas longas e bem definidas, proporções heroicas elegantes, armaduras/roupas medievais detalhadas e verossímeis, cel-shading de OVA antigo com sombras suaves e cores profundas levemente dessaturadas; personagem original nesse espírito, sem copiar personagens de Record of Lodoss War), em composição de coluna alta de menu de grupo JRPG: personagem grande ocupando quase toda a altura do quadro, da cintura pra cima com o cinto visível, segurando a arma/ferramenta da classe dele de forma visível na mão, cabeça perto do topo e parte de baixo escurecendo para as informações sobrepostas, fundo mínimo sem cenário — só degradê escuro azul-petróleo limpo —, sem texto, personagem condizente com raça, classe e aparência); foto enviada pelo jogador tem prioridade e fica intocada. REGRA FIXA DO JOGADOR — SEMPRE QUE TROCAR A FOTO, O SPRITE SEGUE: trocar (ou remover, com imagem null) a foto/retrato de um personagem que já tinha retrato marca automaticamente spritePendente=true e artePendente=true, com aviso visível na ficha ('Sprite desatualizado: a foto mudou, o mestre refaz o sprite seguindo a foto nova'), marca também os cut-ins de habilidades/magias e a arte vitruviana do inventário como pendentes (a arte atual fica visível até a arte nova entrar) e OBRIGA o mestre a regenerar sprite, vitruviano e cut-ins fiéis à foto nova e salvá-los com definirSprite/definirVitruviano/definirCutIn NO MESMO TURNO, sem esperar o jogador pedir; quando a troca é feita pelo jogador na tela do painel, o próprio painel dispara essa geração automaticamente em segundo plano, sem ele precisar avisar no chat — o sprite antigo não conta mais como arte final e não pode ficar para depois. O padrão do sprite regenerado é a referência chibi do jogador desenhada no estilo Record of Lodoss War adaptado para chibi: vista três-quartos dinâmica para a direita, folha 4x5 polida (parado/idle, andando, ataque, golpeado e caído ajoelhado apoiado na arma), SEM costas, SEM perfil puro, SEM vista de cima e SEM deitado na horizontal. Só o primeiro retrato de quem ainda não tinha nenhum não desatualiza o sprite; nesse caso, definir o retrato limpa a pendência de arte somente se o sprite também já estiver definido e não estiver pendente. Se novaArtePedida=true (jogador clicou em gerar outra arte), este retrato novo é a primeira metade do pedido: gere seguindo a descrição, aparência, sexo, raça/classe e itens equipados do personagem (arma/armadura equipadas visíveis na mão/corpo) e, em seguida, gere e salve o sprite novo seguindo esta foto com definirSprite — só então a pendência limpa.",
+      "Define ou troca a foto/retrato de um personagem ou aliado a partir de uma imagem enviada ({dataBase64, mimeType}) — retrato gerado pelo mestre segue o estilo Record of Lodoss War (OVA clássico de 1990, design de Yutaka Izubuchi, como no pôster de referência do jogador: traço fino e detalhado, rostos expressivos com olhos marcantes, cabelo em mechas longas e bem definidas, proporções heroicas elegantes, armaduras/roupas medievais detalhadas e verossímeis, cel-shading de OVA antigo com sombras suaves e cores profundas levemente dessaturadas; personagem original nesse espírito, sem copiar personagens de Record of Lodoss War), em composição de coluna alta de menu de grupo JRPG: personagem grande ocupando quase toda a altura do quadro, da cintura pra cima com o cinto visível, segurando a arma/ferramenta da classe dele de forma visível na mão, cabeça perto do topo e parte de baixo escurecendo para as informações sobrepostas, fundo mínimo sem cenário — só degradê escuro azul-petróleo limpo —, sem texto, personagem condizente com raça, classe e aparência); foto enviada pelo jogador tem prioridade e fica intocada. REGRA FIXA DO JOGADOR — SEMPRE QUE TROCAR A FOTO, O SPRITE SEGUE: trocar (ou remover, com imagem null) a foto/retrato de um personagem que já tinha retrato marca automaticamente spritePendente=true e artePendente=true, com aviso visível na ficha ('Sprite desatualizado: a foto mudou, o mestre refaz o sprite seguindo a foto nova'), marca também os cut-ins de habilidades/magias e a arte vitruviana do inventário como pendentes (a arte atual fica visível até a arte nova entrar) e OBRIGA o mestre a regenerar sprite, vitruviano e cut-ins fiéis à foto nova e salvá-los com definirSprite/definirVitruviano/definirCutIn NO MESMO TURNO, sem esperar o jogador pedir; tenha a troca sido feita pelo jogador na tela ou pelo mestre no chat, o próprio painel dispara essa geração automaticamente em segundo plano, sem o jogador precisar avisar no chat — o sprite antigo não conta mais como arte final e não pode ficar para depois; no fim da tarefa, a cabecinha chibi adesivo do personagem no Mapa Interativo de Arton também é gerada de novo na hora, seguindo a foto nova, com a party sincronizada. O padrão do sprite regenerado é a referência chibi do jogador desenhada no estilo Record of Lodoss War adaptado para chibi: vista três-quartos dinâmica para a direita, folha 4x5 polida (parado/idle, andando, ataque, golpeado e caído ajoelhado apoiado na arma), SEM costas, SEM perfil puro, SEM vista de cima e SEM deitado na horizontal. Só o primeiro retrato de quem ainda não tinha nenhum não desatualiza o sprite; nesse caso, definir o retrato limpa a pendência de arte somente se o sprite também já estiver definido e não estiver pendente. Se novaArtePedida=true (jogador clicou em gerar outra arte), este retrato novo é a primeira metade do pedido: gere seguindo a descrição, aparência, sexo, raça/classe e itens equipados do personagem (arma/armadura equipadas visíveis na mão/corpo) e, em seguida, gere e salve o sprite novo seguindo esta foto com definirSprite — só então a pendência limpa.",
     request: z.object({
       id: z.number().int().positive(),
       imagem: imagemRetratoSchema.nullable(),
@@ -2144,11 +2320,12 @@ export const Actions = {
       const antes = await buscarPersonagem(ctx, args.id);
       const { url: retratoUrl, spritePendente, novaArtePedida } =
         await salvarRetrato(ctx, args.id, args.imagem);
-      // Foto trocada pelo jogador na tela (fora de um pedido de nova
-      // arte já em andamento): sprite e cut-ins seguem a foto nova,
-      // gerados automaticamente em segundo plano, sem aviso no chat.
-      const geracao = chamadaDaPagina(ctx) && antes.novaArtePedida === 0
-        ? await dispararGeracaoArte(ctx, args.id, "foto do personagem trocada na tela do painel")
+      // Foto trocada na tela ou pelo mestre no chat (fora de um pedido
+      // de nova arte já em andamento, que já tem a própria tarefa):
+      // sprite, vitruviano e cut-ins seguem a foto nova, gerados
+      // automaticamente em segundo plano, sem aviso no chat.
+      const geracao = ctx.viewer && antes.novaArtePedida === 0
+        ? await dispararGeracaoArte(ctx, args.id, "foto do personagem trocada — sprite, arte vitruviana, cut-ins e a cabecinha do mapa seguem a foto nova", { mapaSemPendencia: true })
         : { disparado: false };
       ctx.invalidateQueries();
       return { retratoUrl, spritePendente, novaArtePedida, geracaoArteDisparada: geracao.disparado };
@@ -2164,26 +2341,33 @@ export const Actions = {
     }),
     response: z.object({
       spriteUrl: z.string().nullable(), spritePendente: z.boolean(),
-      novaArtePedida: z.boolean(),
+      novaArtePedida: z.boolean(), geracaoArteDisparada: z.boolean(),
     }),
     async handler(ctx, args) {
       await buscarPersonagem(ctx, args.id);
       const { url: spriteUrl, spritePendente, novaArtePedida } =
         await salvarSprite(ctx, args.id, args.imagem);
+      // Sprite salvo com vitruviano/cut-ins ainda pendentes: dispara a
+      // geração automática na hora (regra fixa: personagem salvo,
+      // imagem gerada sozinha, sem pedir no chat). A tarefa em segundo
+      // plano (sem viewer) segue o próprio roteiro e não redispara.
+      const geracao = ctx.viewer
+        ? await dispararGeracaoArte(ctx, args.id, "sprite salvo — gerar as artes ainda pendentes, incluindo a arte vitruviana do inventário")
+        : { disparado: false };
       ctx.invalidateQueries();
-      return { spriteUrl, spritePendente, novaArtePedida };
+      return { spriteUrl, spritePendente, novaArtePedida, geracaoArteDisparada: geracao.disparado };
     },
   }),
 
   definirVitruviano: defineAction({
     description:
-      "Define ou troca a ARTE VITRUVIANA PERSONALIZADA do inventário de um personagem ou aliado a partir de uma imagem enviada ({dataBase64, mimeType}) — pedido do jogador: cada personagem tem a SUA arte imitando O Homem Vitruviano no boneco de equipamentos do inventário dele, no lugar do boneco genérico. A arte gerada pelo mestre é " + DESCRICAO_VITRUVIANO + ". " + INSTRUCAO_MOSAICO_RESERVA + " Personagem sem a arte (ou com vitruvianoPendente=true em listarPersonagens porque a foto trocou, outra arte foi pedida, o padrão mudou para personagem 100% nu ou o estilo de todas as artes mudou para Record of Lodoss War; a arte antiga continua visível até a nova entrar) fica com aviso visível na ficha e no inventário ('arte vitruviana personalizada gerando automaticamente') até o mestre gerar e definir aqui — não deixe para depois nem espere o jogador cobrar (criação na tela, troca de foto, nova arte e poder escolhido na árvore disparam essa geração automaticamente em segundo plano; pendência fora disso, gere no turno ou chame gerarArtesPendentes/gerarVitruvianosPendentes). Com imagem null, remove a arte e a pendência volta (o inventário volta ao boneco genérico enquanto isso). Não mexe em retrato, foto, sprite nem cut-ins.",
+      "Define ou troca a ARTE VITRUVIANA PERSONALIZADA do inventário de um personagem ou aliado a partir de uma imagem enviada ({dataBase64, mimeType}) — pedido do jogador: cada personagem tem a SUA arte imitando O Homem Vitruviano no boneco de equipamentos do inventário dele, no lugar do boneco genérico. A arte gerada pelo mestre é " + DESCRICAO_VITRUVIANO + ". " + INSTRUCAO_VITRUVIANO_SEMINUO + " Personagem sem a arte (ou com vitruvianoPendente=true em listarPersonagens porque a foto trocou, outra arte foi pedida ou o estilo de todas as artes mudou para Record of Lodoss War; a arte antiga continua visível até a nova entrar) fica com aviso visível na ficha e no inventário ('arte vitruviana personalizada gerando automaticamente') até o mestre gerar e definir aqui — não deixe para depois nem espere o jogador cobrar (REGRA FIXA: salvar/criar o personagem — na tela ou pelo mestre no chat —, salvar a ficha, trocar a foto, pedir outra arte e escolher poder na árvore disparam essa geração automaticamente em segundo plano, sem o jogador precisar pedir no chat; pendência fora disso, gere no turno ou chame gerarArtesPendentes/gerarVitruvianosPendentes). Com imagem null, remove a arte, a pendência volta e a geração automática é redisparada na hora (o inventário volta ao boneco genérico enquanto isso). Não mexe em retrato, foto, sprite nem cut-ins.",
     request: z.object({
       id: z.number().int().positive(),
       imagem: imagemRetratoSchema.nullable(),
-      // Plano B: true só quando o gerador não conseguiu criar o
-      // personagem 100% nu e a arte final leva o mosaico pequeno na
-      // pequena área íntima censurada (a tela aplica o efeito).
+      // Legado do padrão antigo (100% nu com mosaico de reserva):
+      // arte nova é seminua com panos cobrindo as partes e salva
+      // sempre sem mosaico — omita o campo ou envie false.
       mosaico: z.boolean().optional(),
       // Geração vigente que a tarefa em segundo plano recebeu ao ser
       // disparada. Se o jogador cancelou e começou uma nova geração
@@ -2198,6 +2382,12 @@ export const Actions = {
     async handler(ctx, args) {
       const { url: vitruvianoUrl, vitruvianoPendente, vitruvianoMosaico } =
         await salvarVitruviano(ctx, args.id, args.imagem, args.mosaico ?? false, args.geracao);
+      // Arte removida: a pendência volta e a geração automática é
+      // redisparada na hora — o personagem nunca fica sem a imagem
+      // como estado final nem precisa pedir no chat.
+      if (!args.imagem && ctx.viewer) {
+        await dispararGeracaoArte(ctx, args.id, "arte vitruviana removida — gerar de novo automaticamente");
+      }
       ctx.invalidateQueries();
       return { vitruvianoUrl, vitruvianoPendente, vitruvianoMosaico };
     },
@@ -2205,7 +2395,7 @@ export const Actions = {
 
   pedirNovaArte: defineAction({
     description:
-      "Marca o pedido do jogador de gerar outra arte para um personagem ou aliado (ícone de gerar outra arte na ficha): NÃO apaga nem troca nada — a foto/retrato e o sprite atuais continuam visíveis —, só marca novaArtePedida=true, artePendente=true e spritePendente=true, com aviso visível na ficha/grupo ('Nova arte pedida: o mestre gera outra seguindo a descrição, aparência, sexo, raça/classe e itens equipados'). dispara automaticamente, em segundo plano, a geração pelo mestre (o jogador não precisa avisar no chat nem pedir de novo), que gera e define: primeiro retrato novo no estilo Record of Lodoss War (OVA clássico de 1990, design de Yutaka Izubuchi: traço fino e detalhado, rostos expressivos, cabelo em mechas bem desenhadas, armaduras/roupas medievais detalhadas e verossímeis, cel-shading de OVA antigo com cores profundas levemente dessaturadas, sem copiar personagens de Record of Lodoss War; da cintura pra cima segurando a arma/ferramenta, fundo escuro mínimo/quase limpo), seguindo a descrição/aparência, sexo, raça/classe e os ITENS EQUIPADOS do personagem (arma e armadura equipadas visíveis), salvo com definirRetrato; depois sprite novo seguindo a foto nova, no estilo Record of Lodoss War adaptado para chibi e no padrão da referência chibi do jogador (vista três-quartos dinâmica para a direita, folha 4x5 polida parado/idle, andando, ataque, golpeado e caído ajoelhado apoiado na arma; SEM costas, SEM perfil puro, SEM vista de cima e SEM deitado na horizontal), salvo com definirSprite. Os cut-ins de habilidades/magias e a arte vitruviana personalizada do inventário também são marcados pendentes e refeitos seguindo a foto nova. Definir retrato, sprite, vitruviano e cut-ins novos limpa a pendência; personagem nunca fica sem arte como estado final por causa deste pedido.",
+      "Marca o pedido do jogador de gerar outra arte para um personagem ou aliado (ícone de gerar outra arte na ficha): NÃO apaga nem troca nada — a foto/retrato e o sprite atuais continuam visíveis —, só marca novaArtePedida=true, artePendente=true e spritePendente=true, com aviso visível na ficha/grupo ('Nova arte pedida: o mestre gera outra seguindo a descrição, aparência, sexo, raça/classe e itens equipados'). dispara automaticamente, em segundo plano, a geração pelo mestre (o jogador não precisa avisar no chat nem pedir de novo), que gera e define: primeiro retrato novo no estilo Record of Lodoss War (OVA clássico de 1990, design de Yutaka Izubuchi: traço fino e detalhado, rostos expressivos, cabelo em mechas bem desenhadas, armaduras/roupas medievais detalhadas e verossímeis, cel-shading de OVA antigo com cores profundas levemente dessaturadas, sem copiar personagens de Record of Lodoss War; da cintura pra cima segurando a arma/ferramenta, fundo escuro mínimo/quase limpo), seguindo a descrição/aparência, sexo, raça/classe e os ITENS EQUIPADOS do personagem (arma e armadura equipadas visíveis), salvo com definirRetrato; depois sprite novo seguindo a foto nova, no estilo Record of Lodoss War adaptado para chibi e no padrão da referência chibi do jogador (vista três-quartos dinâmica para a direita, folha 4x5 polida parado/idle, andando, ataque, golpeado e caído ajoelhado apoiado na arma; SEM costas, SEM perfil puro, SEM vista de cima e SEM deitado na horizontal), salvo com definirSprite. Os cut-ins de habilidades/magias e a arte vitruviana personalizada do inventário também são marcados pendentes e refeitos seguindo a foto nova. Definir retrato, sprite, vitruviano e cut-ins novos limpa a pendência; no fim da tarefa a cabecinha chibi adesivo do Mapa Interativo de Arton também é refeita na hora seguindo a foto nova. Personagem nunca fica sem arte como estado final por causa deste pedido.",
     request: z.object({ id: z.number().int().positive() }),
     response: z.object({
       novaArtePedida: z.boolean(), artePendente: z.boolean(),
@@ -2225,7 +2415,7 @@ export const Actions = {
       // Pedido explícito de geração: dispara em segundo plano na hora
       // (só a própria tarefa em segundo plano não redispara).
       const geracao = ctx.viewer
-        ? await dispararGeracaoArte(ctx, args.id, "jogador pediu outra arte na ficha", { novaGeracao: true })
+        ? await dispararGeracaoArte(ctx, args.id, "jogador pediu outra arte na ficha — a cabecinha do mapa também segue a foto nova", { novaGeracao: true, mapaSemPendencia: true })
         : { disparado: false };
       ctx.invalidateQueries();
       return {
@@ -2237,7 +2427,7 @@ export const Actions = {
 
   gerarArtesPendentes: defineAction({
     description:
-      "CANCELA a geração anterior ainda em andamento e começa uma NOVA (a tarefa antiga, se terminar depois, tem o salvamento do vitruviano recusado pela geração): dispara AGORA, em segundo plano, uma geração fresca de todas as artes pendentes de um personagem ou aliado (retrato se faltar ou se outra arte foi pedida, sprite se faltar ou estiver desatualizado pela troca de foto, arte vitruviana personalizada do inventário se faltar ou estiver desatualizada, e cut-ins pendentes de habilidades desbloqueadas/magias conhecidas), todas no estilo Record of Lodoss War (novo padrão de todas as artes do painel) e salvas com definirRetrato/definirSprite/definirVitruviano/definirCutIn. É o botão 'Gerar artes agora' do aviso na ficha e também o caminho do mestre no chat para delegar a geração sem gerar na mão. Criação na tela, troca de foto, pedido de nova arte e escolha de poder na árvore já disparam sozinhos; use esta ação para pendência antiga ou se a geração automática não tiver começado. Foto enviada pelo jogador nunca é substituída. Retorna o que estava pendente e se a geração foi disparada (disparado=false com pendências significa que não foi possível disparar agora; tente de novo).",
+      "CANCELA a geração anterior ainda em andamento e começa uma NOVA (a tarefa antiga, se terminar depois, tem o salvamento do vitruviano recusado pela geração): dispara AGORA, em segundo plano, uma geração fresca de todas as artes pendentes de um personagem ou aliado (retrato se faltar ou se outra arte foi pedida, sprite se faltar ou estiver desatualizado pela troca de foto, arte vitruviana personalizada do inventário se faltar ou estiver desatualizada, e cut-ins pendentes de habilidades desbloqueadas/magias conhecidas), todas no estilo Record of Lodoss War (novo padrão de todas as artes do painel) e salvas com definirRetrato/definirSprite/definirVitruviano/definirCutIn. É o botão 'Gerar artes agora' do aviso na ficha e também o caminho do mestre no chat para delegar a geração sem gerar na mão. Salvar/criar o personagem (na tela ou pelo mestre no chat), salvar a ficha, troca de foto, pedido de nova arte e escolha de poder na árvore já disparam sozinhos; use esta ação para pendência antiga ou se a geração automática não tiver começado. Foto enviada pelo jogador nunca é substituída. Retorna o que estava pendente e se a geração foi disparada (disparado=false com pendências significa que não foi possível disparar agora; tente de novo).",
     request: z.object({ id: z.number().int().positive() }),
     response: z.object({
       disparado: z.boolean(), retratoPendente: z.boolean(),
@@ -2257,7 +2447,7 @@ export const Actions = {
           cutinsPendentes: pendencias.cutinsHabilidade.length + pendencias.cutinsMagia.length,
         };
       }
-      const geracao = await dispararGeracaoArte(ctx, args.id, "jogador cancelou a geração anterior e pediu uma nova no painel", { novaGeracao: true });
+      const geracao = await dispararGeracaoArte(ctx, args.id, "jogador cancelou a geração anterior e pediu uma nova no painel — incluindo a cabecinha do mapa", { novaGeracao: true, mapaSemPendencia: true });
       ctx.invalidateQueries();
       return geracao;
     },
@@ -2265,7 +2455,7 @@ export const Actions = {
 
   gerarVitruvianosPendentes: defineAction({
     description:
-      "CANCELA a geração anterior ainda em andamento e começa uma NOVA: dispara AGORA, em segundo plano, uma geração fresca da arte vitruviana personalizada do inventário de TODOS os personagens e aliados que ainda não têm a sua (ou cuja arte ficou desatualizada pela troca de foto/pedido de nova arte) — cada um imitando O Homem Vitruviano, desenhado no estilo Record of Lodoss War, fiel ao próprio retrato, personagem adulto 100% nu como no desenho original de Da Vinci (sem roupa, sem tecido cobrindo peito/quadril e sem censura — padrão novo pedido pelo jogador, substituindo o manequim sem partes íntimas), salva com definirVitruviano. PLANO B DO JOGADOR (mosaico de reserva): tente primeiro o 100% nu sem censura; somente se o gerador recusar/falhar por causa da nudez ou o resultado voltar censurado (roupa, tecido, manequim liso, tarja, sombra escondendo), gere de novo a mesma arte com o corpo nu e efeito de mosaico (pixelização) PEQUENO só sobre a pequena área íntima censurada (quadradinhos pixelados em tons de pele apenas na região genital, resto do corpo nu e visível) e salve com definirVitruviano({ id, imagem, mosaico: true }) — a tela também aplica o mosaico sobre essa pequena área; essa versão conta como arte final e limpa a pendência, sem deixar pendente nem salvar roupa/tecido/manequim como final. Se o 100% nu sair, salve sem mosaico e nenhum mosaico aparece. É o caminho para completar o grupo inteiro de uma vez (personagens criados antes desta arte existir) sem o jogador precisar pedir um por um; a geração de cada personagem também cobre qualquer outra arte pendente dele (retrato/sprite/cut-ins). Retorna quantos personagens estavam pendentes e quantas gerações foram disparadas.",
+      "CANCELA a geração anterior ainda em andamento e começa uma NOVA: dispara AGORA, em segundo plano, uma geração fresca da arte vitruviana personalizada do inventário de TODOS os personagens e aliados que ainda não têm a sua (ou cuja arte ficou desatualizada pela troca de foto/pedido de nova arte) — cada um imitando O Homem Vitruviano, desenhado no estilo Record of Lodoss War, fiel ao próprio retrato, personagem SEMINU apenas com panos de tecido cobrindo as partes íntimas (faixa no quadril e, nas femininas, faixa cobrindo os seios), resto do corpo visível — padrão novo do jogador, substituindo o antigo 100% nu e o mosaico de reserva —, salva com definirVitruviano sempre sem mosaico. Se o resultado voltar 100% nu/partes expostas, com mosaico/tarja ou vestido demais (roupa/armadura/manequim liso), não salve como final: gere de novo seminua com os panos. É o caminho para completar o grupo inteiro de uma vez (personagens criados antes desta arte existir) sem o jogador precisar pedir um por um; a geração de cada personagem também cobre qualquer outra arte pendente dele (retrato/sprite/cut-ins). Retorna quantos personagens estavam pendentes e quantas gerações foram disparadas.",
     request: z.object({}),
     response: z.object({
       personagensPendentes: z.number(), disparados: z.number(),
@@ -2274,19 +2464,23 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const personagens = await db.select({ id: schema.characters.id })
         .from(schema.characters).orderBy(asc(schema.characters.id));
-      let personagensPendentes = 0;
-      let disparados = 0;
+      const pendentesIds: number[] = [];
       for (const personagem of personagens) {
         const pendencias = await pendenciasArte(ctx, personagem.id);
-        if (!pendencias.vitruviano) continue;
-        personagensPendentes += 1;
+        if (pendencias.vitruviano) pendentesIds.push(personagem.id);
+      }
+      let disparados = 0;
+      for (const [indice, personagemId] of pendentesIds.entries()) {
         const geracao = await dispararGeracaoArte(
-          ctx, personagem.id,
-          "jogador cancelou a geração anterior da arte vitruviana e pediu uma nova para o grupo todo",
-          { novaGeracao: true },
+          ctx, personagemId,
+          "jogador cancelou a geração anterior da arte vitruviana e pediu uma nova para o grupo todo — incluindo as cabecinhas do mapa",
+          // Só a última tarefa chama o mapa: uma sincronização cobre
+          // a party inteira, sem gerar cabecinha em duplicidade.
+          { novaGeracao: true, semMapa: indice < pendentesIds.length - 1 },
         );
         if (geracao.disparado) disparados += 1;
       }
+      const personagensPendentes = pendentesIds.length;
       ctx.invalidateQueries();
       return { personagensPendentes, disparados };
     },
@@ -2303,23 +2497,27 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const personagens = await db.select({ id: schema.characters.id })
         .from(schema.characters).orderBy(asc(schema.characters.id));
-      let personagensPendentes = 0;
-      let disparados = 0;
+      const pendentesIds: number[] = [];
       for (const personagem of personagens) {
         const pendencias = await pendenciasArte(ctx, personagem.id);
         const temPendencia = pendencias.retrato || pendencias.sprite
           || pendencias.vitruviano
           || pendencias.cutinsHabilidade.length > 0
           || pendencias.cutinsMagia.length > 0;
-        if (!temPendencia) continue;
-        personagensPendentes += 1;
+        if (temPendencia) pendentesIds.push(personagem.id);
+      }
+      let disparados = 0;
+      for (const [indice, personagemId] of pendentesIds.entries()) {
         const geracao = await dispararGeracaoArte(
-          ctx, personagem.id,
-          "jogador cancelou a geração anterior e pediu uma nova de todas as artes no estilo Record of Lodoss War para o grupo todo",
-          { novaGeracao: true },
+          ctx, personagemId,
+          "jogador cancelou a geração anterior e pediu uma nova de todas as artes no estilo Record of Lodoss War para o grupo todo — incluindo as cabecinhas do mapa",
+          // Só a última tarefa chama o mapa: uma sincronização cobre
+          // a party inteira, sem gerar cabecinha em duplicidade.
+          { novaGeracao: true, semMapa: indice < pendentesIds.length - 1 },
         );
         if (geracao.disparado) disparados += 1;
       }
+      const personagensPendentes = pendentesIds.length;
       ctx.invalidateQueries();
       return { personagensPendentes, disparados };
     },
@@ -2327,7 +2525,7 @@ export const Actions = {
 
   definirCutIn: defineAction({
     description:
-      "Define ou troca o CUT-IN de uma habilidade (tipo 'habilidade', id da habilidade na ficha) ou de uma magia conhecida (tipo 'magia', id da magia) a partir de uma imagem enviada ({dataBase64, mimeType}) — o pedido do jogador de ver os personagens mandando a habilidade, em composição dinâmica tipo Grand Chase e Elsword desenhada no estilo Record of Lodoss War, com a arte EM EXIBIÇÃO na parte das Habilidades/Magias (cartão/banner visível na habilidade, tocar abre em tela cheia com o nome dela). A arte gerada pelo mestre é " + DESCRICAO_CUTIN + ", condizente com o efeito daquela habilidade/magia específica (fogo para magia de fogo, luz divina para poder de devoção, golpe de espada para habilidade marcial etc.). Habilidade desbloqueada ou magia conhecida sem cut-in fica com cutinPendente=true em listarPersonagens e aviso visível na ficha ('Cut-in gerando automaticamente') até o mestre gerar e definir aqui — não deixe para depois nem espere o jogador cobrar (criação na tela, troca de foto, nova arte e poder escolhido na árvore disparam essa geração automaticamente em segundo plano; cut-in pendente fora disso, gere no turno ou chame gerarArtesPendentes); se forem muitas pendências, priorize habilidades ativas/com custo de PM e magias mais usadas e complete o restante nos turnos seguintes. Com imagem null, remove o cut-in e a pendência volta. Não mexe em retrato, foto, sprite nem em nenhuma outra arte da ficha.",
+      "Define ou troca o CUT-IN de uma habilidade (tipo 'habilidade', id da habilidade na ficha) ou de uma magia conhecida (tipo 'magia', id da magia) a partir de uma imagem enviada ({dataBase64, mimeType}) — o pedido do jogador de ver os personagens mandando a habilidade, em composição dinâmica tipo Grand Chase e Elsword desenhada no estilo Record of Lodoss War, com a arte EM EXIBIÇÃO na parte das Habilidades/Magias (cartão/banner visível na habilidade, tocar abre em tela cheia com o nome dela). A arte gerada pelo mestre é " + DESCRICAO_CUTIN + ", condizente com o efeito daquela habilidade/magia específica (fogo para magia de fogo, luz divina para poder de devoção, golpe de espada para habilidade marcial etc.). Habilidade desbloqueada ou magia conhecida sem cut-in fica com cutinPendente=true em listarPersonagens e aviso visível na ficha ('Cut-in gerando automaticamente') até o mestre gerar e definir aqui — não deixe para depois nem espere o jogador cobrar (salvar/criar o personagem, salvar a ficha, troca de foto, nova arte e poder escolhido na árvore disparam essa geração automaticamente em segundo plano; cut-in pendente fora disso, gere no turno ou chame gerarArtesPendentes); se forem muitas pendências, priorize habilidades ativas/com custo de PM e magias mais usadas e complete o restante nos turnos seguintes. Com imagem null, remove o cut-in e a pendência volta. Não mexe em retrato, foto, sprite nem em nenhuma outra arte da ficha.",
     request: z.object({
       tipo: z.enum(["habilidade", "magia"]),
       id: z.number().int().positive(),
@@ -2355,6 +2553,12 @@ export const Actions = {
       }
       const cutinUrl = await salvarCutIn(ctx, args.tipo, args.id, args.imagem);
       await tocar(ctx, personagemId);
+      // Arte removida: a pendência volta e a geração automática é
+      // redisparada na hora (com a cabecinha do mapa no fim da
+      // tarefa), sem precisar pedir no chat.
+      if (!args.imagem && ctx.viewer) {
+        await dispararGeracaoArte(ctx, personagemId, "cut-in removido — gerar de novo automaticamente");
+      }
       ctx.invalidateQueries();
       return { cutinUrl, cutinPendente: !cutinUrl && pendenteSemArte };
     },

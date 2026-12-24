@@ -29,6 +29,13 @@
       "when": 1798066503177,
       "tag": "0004_party_cabecinhas_chibi",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798083701462,
+      "tag": "0005_party_sincronizada_do_painel_cabecinha_automatica",
+      "breakpoints": true
     }
   ]
 }
