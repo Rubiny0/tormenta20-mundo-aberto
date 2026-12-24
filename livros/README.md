@@ -36,3 +36,5 @@ Na raiz do kit: catálogos estruturados usados na criação — 52 raças,
 19 classes, 100 origens, 20 divindades, 416 poderes, 297 poderes de
 classe, 248 magias e 244 itens (versão 1.5). É dado de apoio do painel;
 em conflito com o Livro Básico, o livro vence.
+Repositório de livros aqui
+http://www.mediafire.com/file/0zc5dtohgfx71hj/tormenta_reposit%C3%B3rios.zip
