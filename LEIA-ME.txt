@@ -1,16 +1,18 @@
 TORMENTA 20 — ARTON MUNDO ABERTO (kit pronto para jogar)
 ==========================================================
 
-Você não precisa configurar nem ajustar nada. É só isto:
+Você não precisa configurar nem ajustar nada. É UMA coisinha só:
 
-1) Baixe este repositório (Code -> Download ZIP).
-2) Abra um chat novo no seu Muse e anexe o ZIP. Se tiver os seus livros
-   de Tormenta 20 em PDF, anexe também (eles não vêm no pacote).
-3) Cole o conteúdo inteiro de "1-PROMPT-COMPLETO.txt" como primeira
-   mensagem.
-4) Crie seu personagem quando o mestre pedir — ou randomize no painel.
-   Mapa, painel, campo de batalha, artes e mural são montados e mantidos
-   sozinhos. Você só cria o personagem e joga livre em Arton.
+1) Baixe o arquivo único "tormenta20-mundo-aberto-completo.zip"
+   (Releases, quando houver; ou Code -> Download ZIP deste repositório,
+   que é o mesmo pacote). Veja INSTALACAO-UNICA.txt na raiz.
+2) Abra um chat novo no seu Muse, anexe esse ZIP e cole o conteúdo
+   inteiro de "1-PROMPT-COMPLETO.txt" como primeira mensagem — ou só
+   diga: "Instala tudo deste ZIP e monta minha mesa de Tormenta 20."
+3) Pronto: o Muse instala tudo sozinho. Ele só te pede os seus livros
+   em PDF, se tiver (não vêm no pacote), e o seu personagem (crie ou
+   randomize no painel). Mapa, painel, campo, artes e mural são
+   montados e mantidos sozinhos. Você só joga livre em Arton.
 
 Opcional: conecte o Spotify para trilha automática da playlist "RPG T20"
 (spotify:playlist:6mmnhFU2gMxwDCz3ZJ8ONi) conforme o momento (combate,
@@ -18,6 +20,7 @@ exploração, tensão, descanso, cidade...); sem aparelho ativo, o mestre
 avisa para abrir o Spotify. Nunca envie senha nem código no chat.
 
 O que vem no pacote:
+- INSTALACAO-UNICA.txt ...... o passo único (anexar ZIP + colar prompt)
 - 1-PROMPT-COMPLETO.txt .... prompt mestre completo (cole e jogue)
 - 2-GUIA-RAPIDO.txt ........ comandos e como funciona cada parte
 - 3-MODELO-SALVAR.txt ...... modelo para guardar/continuar a campanha

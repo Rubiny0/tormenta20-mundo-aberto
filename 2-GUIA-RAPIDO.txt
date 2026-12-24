@@ -1,10 +1,13 @@
 GUIA RÁPIDO — TORMENTA 20 MUNDO ABERTO
 =======================================
 
-COMO COMEÇA (3 passos)
-1. Baixe o repositório (Code -> Download ZIP).
-2. Chat novo no Muse: anexe o ZIP (e seus PDFs de livros, se tiver) e
-   cole 1-PROMPT-COMPLETO.txt inteiro como primeira mensagem.
+COMO COMEÇA (uma coisinha só)
+1. Baixe o arquivo único tormenta20-mundo-aberto-completo.zip
+   (Releases, quando houver; ou Code -> Download ZIP, mesmo pacote).
+2. Chat novo no Muse: anexe esse ZIP e cole 1-PROMPT-COMPLETO.txt
+   inteiro como primeira mensagem — ou diga "Instala tudo deste ZIP".
+   O Muse instala tudo sozinho e só pede seus PDFs de livros, se
+   tiver (não vêm no pacote), e o seu personagem.
 3. Crie o personagem (ou 🎲 Randomizar no painel). Pronto: cena viva em
    Arton com 3 ganchos e "O que você faz?". Liberdade total depois disso.
 Opcional: Spotify conectado = trilha automática da playlist RPG T20

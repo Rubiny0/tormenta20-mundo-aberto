@@ -1,0 +1,46 @@
+INSTALAÇÃO ÚNICA — TORMENTA 20 MUNDO ABERTO (uma coisinha só)
+================================================================
+
+É UM arquivo só: tormenta20-mundo-aberto-completo.zip
+(também serve o ZIP do repositório: Code -> Download ZIP, ou o arquivo
+de Releases, quando houver.)
+
+PASSO ÚNICO
+1) Abra um chat novo no seu Muse.
+2) Anexe ESTE ZIP inteiro na conversa.
+3) Cole o conteúdo inteiro de 1-PROMPT-COMPLETO.txt (dentro do ZIP)
+   como primeira mensagem. Se o Muse ler o ZIP anexado, basta dizer:
+   "Instala tudo deste ZIP e monta minha mesa de Tormenta 20."
+4) Só isso. O Muse instala tudo sozinho: cria os 3 programas
+   (Painel de Personagens, Campo de Batalha e Mapa Interativo de
+   Arton, banco novo e vazio), absorve todas as definições da mesa,
+   usa a lib_Completa.json e as referências de design, e mantém
+   mapa/painel/campo/artes/mural sem você configurar nem cobrar nada.
+
+O MESTRE SÓ VAI TE PEDIR DUAS COISAS
+- Os seus livros em PDF (se tiver): eles NÃO vêm no ZIP por direitos
+  autorais. A lista completa está em livros/README.md. Anexe os seus
+  exemplares e o mestre absorve/consulta neles. Sem PDF, joga com as
+  definições e catálogos do pacote.
+- O seu personagem: crie quando ele pedir, ou toque em
+  "Randomizar personagem" no painel. Depois é só jogar livre em Arton.
+
+O QUE TEM DENTRO DO ZIP
+- INSTALACAO-UNICA.txt ....... este arquivo (passo único)
+- 1-PROMPT-COMPLETO.txt ...... prompt mestre, todas as definições
+- 2-GUIA-RAPIDO.txt .......... comandos e como funciona
+- 3-MODELO-SALVAR.txt ........ guardar/continuar a campanha
+- README.md / LEIA-ME.txt .... visão geral e avisos
+- painel-de-personagens/ ..... código atual + INSTALAR.md
+- campo-de-batalha/ .......... código atual + INSTALAR.md
+- mapa-de-arton/ ............. código atual + INSTALAR.md
+- lib_Completa.json .......... catálogos (raças/classes/poderes/...)
+- livros/README.md ........... manifesto dos livros (sem os PDFs)
+- referencias/README.md ...... referências de design e uso de cada uma
+
+Opcional: Spotify conectado = trilha automática da playlist RPG T20
+(spotify:playlist:6mmnhFU2gMxwDCz3ZJ8ONi) conforme o momento; sem
+aparelho ativo, o mestre avisa para abrir o Spotify.
+Nunca envie senha nem código de login no chat.
+
+Bom jogo — Arton é seu.

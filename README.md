@@ -8,14 +8,19 @@ Interativo de Arton** (lugares, mural de missões secundárias, party em
 cabecinhas chibi). Tudo otimizado para **desktop e celular**, com artes
 geradas automaticamente ao salvar o personagem — sem precisar cobrar no chat.
 
-## Jogar em 3 passos (esforço mínimo)
-1. Baixe este repositório (**Code → Download ZIP**).
-2. Abra um chat novo no seu Muse, anexe o ZIP (e os seus livros em PDF, se
-   tiver) e cole o conteúdo inteiro de `1-PROMPT-COMPLETO.txt` como primeira
-   mensagem.
-3. Crie seu personagem quando o mestre pedir (ou toque em
-   **🎲 Randomizar personagem** no painel). O resto — mapa, painel, campo,
-   artes, mural, trilha — o mestre monta e mantém sozinho.
+## Jogar: UMA coisinha só (instalação única)
+1. Baixe o arquivo único **`tormenta20-mundo-aberto-completo.zip`**
+   (em **Releases**, quando houver; ou **Code → Download ZIP** deste
+   repositório, que é o mesmo pacote).
+2. Abra um chat novo no seu Muse, **anexe esse ZIP** e cole o conteúdo
+   inteiro de `1-PROMPT-COMPLETO.txt` como primeira mensagem — ou só
+   diga: *"Instala tudo deste ZIP e monta minha mesa de Tormenta 20."*
+   Veja `INSTALACAO-UNICA.txt` na raiz do pacote.
+3. Pronto: o Muse instala tudo sozinho (os 3 programas com banco novo
+   e vazio, todas as definições, catálogos e referências). Ele só te
+   pede os **seus PDFs dos livros** (se tiver; não vêm no pacote) e o
+   **seu personagem** (crie ou toque em **🎲 Randomizar personagem**).
+   Mapa, painel, campo, artes, mural e trilha ele monta e mantém.
 
 Opcional: conecte o Spotify para a trilha automática da playlist **RPG T20**
 (`spotify:playlist:6mmnhFU2gMxwDCz3ZJ8ONi`) conforme o momento da cena;
@@ -23,6 +28,7 @@ sem aparelho ativo, o mestre avisa para abrir o Spotify. Sem Spotify,
 joga igual, só sem música. Nunca envie senha/código no chat.
 
 ## O que tem aqui
+- `INSTALACAO-UNICA.txt` — o passo único: anexar o ZIP + colar o prompt.
 - `1-PROMPT-COMPLETO.txt` — prompt único do mestre, com todas as definições
   da mesa nos mínimos detalhes (cole e jogue).
 - `2-GUIA-RAPIDO.txt` — comandos e como funciona cada parte.

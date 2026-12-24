@@ -6,10 +6,10 @@ cabecinhas chibi adesivo da party do jogador) ou adaptar os imports.
 As cabecinhas em assets/chibi/ sao dos personagens da campanha original:
 NAO reutilizar; gerar uma cabecinha nova para cada personagem do painel.
 
-323054	client/src/assets/chibi/argo.png
-299829	client/src/assets/chibi/dafne.png
-318689	client/src/assets/chibi/garza.png
-322761	client/src/assets/chibi/karima.png
+323054	client/src/assets/chibi/party-3.png
+299829	client/src/assets/chibi/party-4.png
+318689	client/src/assets/chibi/party-1.png
+322761	client/src/assets/chibi/party-2.png
 3204	client/src/assets/icons/armor-blue.png
 3232	client/src/assets/icons/armor-orange.png
 3109	client/src/assets/icons/armor-silver.png
@@ -88,10 +88,10 @@ NAO reutilizar; gerar uma cabecinha nova para cada personagem do painel.
 33746	icon.webp
 
 SHA256 dos originais (conferencia):
-a29eca19193dd6e3139e62a86aa29f9446501db45f526dc2ab72bdd98538be20  client/src/assets/chibi/argo.png
-c18c7c820313311067105fcb28f756ddf8093d9eb57100830632162dfff21ffc  client/src/assets/chibi/dafne.png
-c51d9ab82adb9a7aa0eaa21e2bccc96c8912295beb594894e255403de4b94077  client/src/assets/chibi/garza.png
-ec783878cb3bd5fd4c8472396ff2f6778db6e86a7f03b355be1fac672f0fc85d  client/src/assets/chibi/karima.png
+a29eca19193dd6e3139e62a86aa29f9446501db45f526dc2ab72bdd98538be20  client/src/assets/chibi/party-3.png
+c18c7c820313311067105fcb28f756ddf8093d9eb57100830632162dfff21ffc  client/src/assets/chibi/party-4.png
+c51d9ab82adb9a7aa0eaa21e2bccc96c8912295beb594894e255403de4b94077  client/src/assets/chibi/party-1.png
+ec783878cb3bd5fd4c8472396ff2f6778db6e86a7f03b355be1fac672f0fc85d  client/src/assets/chibi/party-2.png
 9ba741fb03d925cc68fbfe9fb44eec41f256a60b6286d441c4b8d99ff7be8078  client/src/assets/icons/armor-blue.png
 cbb6a325e6612df56c1f722ed6f9e3e1fb69a5f7a5b51444e29a8e459ff51832  client/src/assets/icons/armor-orange.png
 140dc704422206816a97df30010fb3ee9a84387427ffab8860d5d977d3a8b48e  client/src/assets/icons/armor-silver.png
