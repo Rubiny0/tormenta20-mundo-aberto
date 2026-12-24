@@ -295,7 +295,7 @@ interface NomesRaca { masculino: string[]; feminino: string[]; neutro: string[];
 
 const NOMES_GENERICOS: NomesRaca = {
   masculino: ["Alden", "Breno", "Caio", "Dario", "Enzo", "Fabio", "Gael", "Heitor", "Igor", "Jonas", "Kaique", "Leon", "Murilo", "Natan", "Otavio", "Pietro", "Ramon", "Silas", "Tiago", "Vitor"],
-  feminino: ["Alice", "Beatriz", "Cecilia", "Dandara", "Elisa", "Fernanda", "Giovana", "Helena", "Iara", "Julia", "Katia", "Larissa", "Mirela", "Nina", "Olivia", "Paloma", "Renata", "Sofia", "Taina", "Valentina"],
+  feminino: ["Alice", "Beatriz", "Cecilia", "Dandara", "Elisa", "Fernanda", "Giovana", "Helena", "Iara", "Joana", "Katia", "Larissa", "Mirela", "Nina", "Olivia", "Paloma", "Renata", "Sofia", "Taina", "Valentina"],
   neutro: ["Alex", "Ari", "Cris", "Dani", "Elis", "Fran", "Gael", "Iris", "Jaci", "Kai", "Luan", "Mika", "Noa", "Ravi", "Sam", "Taua"],
   epitetos: ["das Estradas", "do Rio Claro", "da Ponte Velha", "do Vento Sul", "da Feira Livre", "do Porto", "das Colinas", "do Mercado"],
 };
@@ -321,7 +321,7 @@ const NOMES_POR_SABOR: Record<string, NomesRaca> = {
   },
   orc: {
     masculino: ["Agrok", "Brakka", "Durgan", "Ghorza", "Karguk", "Morgath", "Nargol", "Rukgar", "Thokk", "Uzgash", "Vorgak", "Zargul"],
-    feminino: ["Agra", "Brakka", "Durga", "Ghorza", "Karga", "Morga", "Narga", "Rukka", "Thokka", "Uzga", "Vorga", "Zarga"],
+    feminino: ["Agra", "Brakka", "Durga", "Ghorza", "Korga", "Morga", "Narga", "Rukka", "Thokka", "Uzga", "Vorga", "Zarga"],
     neutro: ["Brak", "Durg", "Ghor", "Karg", "Morg", "Ruk", "Thok", "Vorg"],
     epitetos: ["Presa Quebrada", "do Clã da Cinza", "Mão de Ferro", "da Estepe", "Grito de Guerra"],
   },

@@ -44,6 +44,9 @@ Definições já embutidas, sem você pedir de novo:
   ancorado, botão Focar, ataque com você no centro da tela.
 - Regras da casa: contra-ataque, Queimando, aliado caído, descanso só
   dormindo 8h, rendição por Diplomacia, Casca Grossa, árvore travada.
+- Masmorra procedural no Campo (salas/armadilhas/baús/chefão escondidos,
+  visual legível, tochas, minimapa sem spoiler), party espontânea
+  (convencer/querer/pago, você decide) e mascotes/montarias/carroças.
 - Desktop e celular otimizados nos três programas.
 - Se o código das pastas/ZIPs for anterior a alguma definição, vale a
   definição do prompt/INSTALAR, aplicada na instalação.

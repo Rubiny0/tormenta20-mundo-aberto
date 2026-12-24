@@ -31,6 +31,64 @@ import { casasDaArea, cdDaArea, textoArea, type AreaEfetiva } from "./area";
 export type Estado = NonNullable<ApiResponse<typeof api, "batalhaEstado">["estado"]>;
 export type Combatente = Estado["combatentes"][number];
 export type Arma = Combatente["armas"][number];
+export type Masmorra = NonNullable<Estado["masmorra"]>;
+export type SalaMasmorra = Masmorra["salas"][number];
+export type PortaMasmorra = Masmorra["portas"][number];
+export type BauMasmorra = Masmorra["baus"][number];
+
+// ---------------------------------------------------------------------------
+// Masmorra procedural: salas ocultas, monstros dormentes e exploração.
+// Inimigo/neutro cuja sala ainda não foi revelada está DORMENTE: fora
+// do turno, sem token/fila na tela, sem ser alvo de ataque/área/
+// contra-ataque e sem cobrar efeito de início de turno. A sala revela
+// ao abrir a porta ou o grupo entrar nela (client/src/masmorra.ts).
+// Sem inimigo revelado de pé vale EXPLORAÇÃO livre: a vez volta ao
+// principal, aliados em autocontrole seguem o grupo e o descanso
+// libera na sala segura. Vitória é o chefão derrotado sem inimigo
+// revelado de pé — limpar uma sala não encerra a masmorra.
+// ---------------------------------------------------------------------------
+export function salaMasmorra(
+  estado: Estado, salaId: string,
+): SalaMasmorra | undefined {
+  return estado.masmorra?.salas.find((sala) => sala.id === salaId);
+}
+export function dormenteMasmorra(estado: Estado, c: Combatente): boolean {
+  if (!estado.masmorra?.ativa || !c.salaId) return false;
+  if (c.lado !== "inimigo" && c.lado !== "neutro") return false;
+  const sala = salaMasmorra(estado, c.salaId);
+  return !!sala && !sala.revelada;
+}
+export function inimigosAtivosMasmorra(estado: Estado): Combatente[] {
+  return estado.combatentes.filter(
+    (c) => c.lado === "inimigo" && c.pv > 0 && !dormenteMasmorra(estado, c),
+  );
+}
+export function explorandoMasmorra(estado: Estado): boolean {
+  return (
+    !!estado.masmorra?.ativa && !estado.encerrado &&
+    inimigosAtivosMasmorra(estado).length === 0
+  );
+}
+export function emCombateMasmorra(estado: Estado): boolean {
+  return (
+    !!estado.masmorra?.ativa && !estado.encerrado &&
+    inimigosAtivosMasmorra(estado).length > 0
+  );
+}
+/** Sala segura de descanso revelada com alguém do grupo dentro. */
+export function salaDescansoAtual(estado: Estado): SalaMasmorra | undefined {
+  if (!estado.masmorra?.ativa) return undefined;
+  return estado.masmorra.salas.find(
+    (sala) =>
+      sala.tipo === "descanso" && sala.revelada &&
+      estado.combatentes.some(
+        (c) =>
+          (c.lado === "heroi" || c.lado === "aliado") &&
+          c.x >= sala.x && c.x < sala.x + sala.largura &&
+          c.y >= sala.y && c.y < sala.y + sala.altura,
+      ),
+  );
+}
 
 /**
  * Arte enviada pelo mestre como arquivo chega à ação como base64 PURO
@@ -124,7 +182,9 @@ export const ehDoMestre = (c: Combatente) => c.lado !== "heroi";
 /** Oponentes de um combatente: inimigo caça herói/aliado; herói/aliado caçam inimigo. */
 export function oponentes(estado: Estado, c: Combatente): Combatente[] {
   return estado.combatentes.filter(
-    (o) => o.pv > 0 && (c.lado === "inimigo" ? o.lado === "heroi" || o.lado === "aliado" : o.lado === "inimigo"),
+    (o) =>
+      o.pv > 0 && !dormenteMasmorra(estado, o) &&
+      (c.lado === "inimigo" ? o.lado === "heroi" || o.lado === "aliado" : o.lado === "inimigo"),
   );
 }
 
@@ -840,7 +900,9 @@ function alvosDoVinculo(
   usuario?: Combatente,
 ): Combatente[] {
   const presentes = estado.combatentes.filter(
-    (c) => c.situacao === "presente" && c.vital !== "morto" && c.vital !== "fora",
+    (c) =>
+      c.situacao === "presente" && c.vital !== "morto" && c.vital !== "fora" &&
+      !dormenteMasmorra(estado, c),
   );
   switch (vinculo.alvo) {
     case "si":
@@ -1017,7 +1079,9 @@ export function aplicarSituacoesAmbiente(estado: Estado, quem?: Combatente): voi
   const situacoes = [...(estado.situacoes ?? []), ...situacoesDoAmbiente(estado)];
   const alvos = quem
     ? [quem]
-    : estado.combatentes.filter((c) => c.situacao === "presente" && c.pv > 0);
+    : estado.combatentes.filter(
+        (c) => c.situacao === "presente" && c.pv > 0 && !dormenteMasmorra(estado, c),
+      );
   for (const situacao of situacoes) {
     const vinculos = vinculosDaSituacao(situacao).filter(
       (v) =>
@@ -1055,7 +1119,7 @@ export function normalizarSituacoes(estado: Estado): void {
   aplicarSituacoesAmbiente(estado);
   const t = terreno(estado);
   for (const c of estado.combatentes) {
-    if (c.situacao !== "presente" || c.pv <= 0) continue;
+    if (c.situacao !== "presente" || c.pv <= 0 || dormenteMasmorra(estado, c)) continue;
     const celula = estado.mapa.perigo.find((p) => p.x === c.x && p.y === c.y);
     if (!celula || !t.perigo.has(chave(c.x, c.y))) continue;
     for (const vinculo of vinculosDaCelulaPerigo(celula)) {
@@ -1246,7 +1310,12 @@ export interface PermissaoDescanso {
 /** Fora de combate para descansar: combate encerrado OU cena de
  *  descanso declarada pelo mestre (grupo parou para descansar). */
 export function foraDeCombateDescanso(estado: Estado): boolean {
-  return !!estado.encerrado || !!estado.descansoCena?.ativa;
+  return (
+    !!estado.encerrado || !!estado.descansoCena?.ativa ||
+    // Masmorra em exploração com o grupo na sala segura revelada:
+    // dá para parar e descansar (monstro dormente não interrompe).
+    (explorandoMasmorra(estado) && !!salaDescansoAtual(estado))
+  );
 }
 
 /** Descanso liberado? Só fora de combate E com local do mestre ou item.
@@ -1254,9 +1323,11 @@ export function foraDeCombateDescanso(estado: Estado): boolean {
  *  cena) mesmo sem descansoLocal/item. */
 export function permissaoDescanso(estado: Estado): PermissaoDescanso {
   const cena = estado.descansoCena?.ativa ? estado.descansoCena : null;
+  const salaSegura = salaDescansoAtual(estado);
   const local =
     (estado.descansoLocal ?? "").trim() ||
-    (cena ? (cena.local ?? "").trim() || estado.cena : "");
+    (cena ? (cena.local ?? "").trim() || estado.cena : "") ||
+    (salaSegura ? `${salaSegura.nome} (sala segura da masmorra)` : "");
   const item = itemDeDormir(estado);
   if (!foraDeCombateDescanso(estado))
     return { liberado: false, local, item, motivo: "Descanso é noite de pelo menos 8h — só fora de combate." };
@@ -1562,6 +1633,8 @@ export function alvosNaArea(
       : c.lado === "heroi" || c.lado === "aliado";
   return estado.combatentes.filter((c) => {
     if (c.situacao === "fora" || c.vital === "morto" || c.vital === "fora") return false;
+    // Monstro dormente em sala oculta não entra em área nenhuma.
+    if (dormenteMasmorra(estado, c)) return false;
     if (tipo === "buff" && c.pv <= 0) return false;
     if (area.alvos === "aliados" && !ehAliado(c)) return false;
     if (area.alvos === "inimigos" && ehAliado(c)) return false;
@@ -1777,6 +1850,7 @@ export function podeContraAtacar(
   if (estado.encerrado) return null;
   if (defensor.pv <= 0 || defensor.vital !== "consciente") return null;
   if (defensor.situacao !== "presente" || atacante.situacao !== "presente") return null;
+  if (dormenteMasmorra(estado, defensor) || dormenteMasmorra(estado, atacante)) return null;
   if (atacante.pv <= 0 || atacante.id === defensor.id) return null;
   const oponentesDeVerdade =
     defensor.lado === "inimigo"
@@ -1857,6 +1931,46 @@ export function iaQuerContraAtacar(
 
 export function verificarFim(estado: Estado): void {
   if (estado.encerrado) return;
+  if (estado.masmorra?.ativa) {
+    const heroisDePe = estado.combatentes.some(
+      (c) => (c.lado === "heroi" || c.lado === "aliado") && c.pv > 0,
+    );
+    const heroisSangrando = estado.combatentes.some(
+      (c) => (c.lado === "heroi" || c.lado === "aliado") && c.vital === "sangrando",
+    );
+    const temHerois = estado.combatentes.some(
+      (c) => c.lado === "heroi" || c.lado === "aliado",
+    );
+    if (temHerois && !heroisDePe && !heroisSangrando) {
+      estado.encerrado = "💀 Os heróis caíram na masmorra…";
+      estado.log.push(estado.encerrado);
+      return;
+    }
+    // Vitória da masmorra: chefão derrotado e nenhum inimigo revelado
+    // de pé. Limpar uma sala só retoma a exploração — o resto segue
+    // oculto atrás das portas.
+    const chefao = estado.combatentes.find(
+      (c) => c.id === estado.masmorra?.chefaoId,
+    );
+    const chefaoDerrotado = chefao
+      ? chefao.pv <= 0
+      : estado.combatentes.every((c) => c.lado !== "inimigo" || c.pv <= 0);
+    if (chefaoDerrotado && inimigosAtivosMasmorra(estado).length === 0) {
+      estado.masmorra.concluida = true;
+      estado.encerrado = `🏆 Masmorra concluída! ${chefao ? `${chefao.nome} caiu` : "O chefão caiu"} e ${estado.masmorra.nome} está vencida.`;
+      estado.log.push(estado.encerrado);
+      const caidos = estado.combatentes.filter(
+        (c) => (c.lado === "heroi" || c.lado === "aliado") && estaCaidoInconsciente(c),
+      );
+      for (const c of caidos)
+        estado.log.push(
+          c.vital === "sangrando"
+            ? `🩸 ${c.nome} segue sangrando (${c.pv} PV) — socorra com Primeiros Socorros ou item de cura antes do descanso.`
+            : `✚ ${c.nome} está estabilizado e inconsciente (${c.pv} PV) — cure ou descanse para ele acordar.`,
+        );
+    }
+    return;
+  }
   const inimigosVivos = estado.combatentes.some((c) => c.lado === "inimigo" && c.pv > 0);
   const heroisDePe = estado.combatentes.some(
     (c) => (c.lado === "heroi" || c.lado === "aliado") && c.pv > 0,
@@ -2069,6 +2183,15 @@ export function avancarTurno(estado: Estado): EventoInicioTurno[] {
     }
     const proximo = atual(estado);
     if (!proximo) return eventos;
+    // Masmorra: monstro dormente em sala oculta nunca entra no turno
+    // (nem cobra efeito/sangramento); em exploração livre só age quem
+    // o jogador controla — aliado em autocontrole segue o grupo depois
+    // do movimento do principal, sem turno próprio.
+    if (dormenteMasmorra(estado, proximo)) continue;
+    if (explorandoMasmorra(estado)) {
+      if (proximo.lado === "inimigo" || proximo.lado === "neutro") continue;
+      if (proximo.lado === "aliado" && estado.aliadosAutocontrole) continue;
+    }
     if (proximo.pv > 0) {
       proximo.moveu = false;
       proximo.agiu = false;

@@ -21,8 +21,8 @@ Crie um espaço web TypeScript chamado "Campo de Batalha — Mundo Aberto"
 (slug campo-de-batalha-mundo-aberto) a partir da pasta campo-de-batalha
 anexada, banco novo e vazio (só a migração limpa), mantendo ações
 batalhaEstado, batalhaResumo, batalhaEncontro, batalhaSalvar,
-batalhaDirecao, batalhaReiniciar, montarCenario, encerrarCombate e
-historico, otimizado para desktop (turnos à esquerda com nomes, comandos
+batalhaDirecao, batalhaTrocarHeroi, batalhaReiniciar, montarCenario,
+gerarMasmorra, encerrarCombate e historico, otimizado para desktop (turnos à esquerda com nomes, comandos
 em trilho à direita, gaveta lateral, atalhos +/−/F/V/L/H) e celular
 (toque 44px+, paisagem compacta, áreas seguras, rodapé sem truncar).
 Cumpra TODAS as definições do 1-PROMPT-COMPLETO.txt, em especial:
@@ -57,6 +57,14 @@ Cumpra TODAS as definições do 1-PROMPT-COMPLETO.txt, em especial:
 - Ataques em área (esfera/cone/linha/quadrado/cilindro, mira pintada,
   resistência por alvo, metade se passar, parede interrompe) e criaturas
   grandes 2×2/enormes 3×3/colossais 6×6 com sprite maior e pegada real.
+- Masmorra procedural (gerarMasmorra; server/src/masmorra.ts +
+  client/src/masmorra.ts): tamanho variável, salas/corredores, portas
+  trancadas e uma secreta, armadilhas escondidas, baús e chefão sob
+  névoa de guerra (nada de sala não revelada aparece; monstro dormente
+  fora do turno; minimapa sem spoiler), temas cripta/caverna/ruínas/
+  templo. Troca de herói em cena com batalhaTrocarHeroi: só o principal
+  muda (ficha/artes do Painel), sem tocar cena, mapa, masmorra,
+  posição nem vez.
 - Tela de descanso animada fora de combate conforme local/hora/clima/
   estado; no chat, GIF curto Lodoss condizente com a cena + trilha de descanso.
 - Regras da casa: contra-ataque 1x/rodada, Queimando, aliado caído/
@@ -71,8 +79,11 @@ Compile, audite desktop e celular e confirme campo vazio na abertura.
 
 ## Uso em jogo
 O mestre monta cada confronto com `batalhaEncontro` (só quem está na
-cena, artes incluídas) e lê o resultado com `batalhaResumo` depois que o
-jogador age. Fim do combate arquiva e limpa o campo.
+cena, artes incluídas) ou gera uma masmorra procedural com
+`gerarMasmorra`, troca o principal com `batalhaTrocarHeroi` quando o
+jogador trocar de personagem no Painel (sem mexer em cena/mapa/posição/
+vez) e lê o resultado com `batalhaResumo` depois que o jogador age.
+Fim do combate arquiva e limpa o campo.
 
 ## Direitos
 Projeto de fã, sem afiliação com a Jambô Editora; sem PDFs/texto dos

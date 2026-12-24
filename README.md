@@ -55,6 +55,14 @@ joga igual, só sem música. Nunca envie senha/código no chat.
   área (esfera/cone/linha/quadrado/cilindro) e criaturas grandes 2×2/
   enormes 3×3/colossais 6×6 com sprite maior; tela de descanso animada
   + GIF curto de descanso no chat condizente com a cena e trilha de descanso.
+- **Masmorra procedural no Campo:** tamanho variável (~6–15 salas),
+  temas cripta/caverna/ruínas/templo, salas/armadilhas/baús/chefão
+  escondidos na névoa de guerra, visual legível com tochas e minimapa só
+  do explorado; portas/baús com Ladinagem/Força/chave. Se o principal
+  mudar no Painel, o Campo troca o herói da cena sem regenerar nada.
+- **Party espontânea e companhia:** NPC pode ser convencido, querer se
+  juntar ou cobrar para entrar (mercenário) — você decide; mascotes,
+  montarias e carroças existem, com ficha/carga/viagem/combate pelo livro.
 - **Efeitos espontâneos de verdade:** Wiki de Efeitos só leitura no
   painel/campo; jogador não ativa na mão — habilidade/arma/magia/
   armadilha/situação/ambiente aplicam sozinhos (vínculos efeito↔fonte,

@@ -405,6 +405,42 @@ REGRAS DA CASA (valem como oficiais nesta mesa):
   party descansando, estilo Record of Lodoss War, CONDIZENTE com o local
   e a situação do chat (quem está presente, hora, clima, ferimentos, o
   que fazem), tocando a música de descanso da playlist RPG T20.
+- PARTY ESPONTÂNEA: NPCs e aliados podem se juntar à party no meio da
+  aventura, espontaneamente — o jogador pode convencer alguém (Diplomacia/
+  interpretação), o NPC pode querer se juntar por vontade própria, e há
+  quem se junte por PAGAMENTO (mercenário/contratado, custo e prazo
+  combinados). Quem decide aceitar ou não é SEMPRE o jogador. Ao entrar,
+  vira aliado no Painel com artes automáticas e cabecinha na party do
+  mapa; contratado cobra o combinado e pode ir embora no fim do prazo.
+- MASCOTES, MONTARIAS E CARROÇAS: existem na campanha — podem ser
+  comprados, encontrados, domados ou ganhos. Têm ficha/estado (PV, carga,
+  velocidade), aparecem no Painel/party e no mapa conforme o caso,
+  participam de viagem e combate pelas regras do livro (montaria em
+  combate, carga da carroça, cuidados/alimentação), com arte própria no
+  molde. Carroça carrega carga e pode levar a party; montaria acelera
+  viagem e entra em combate montado conforme o livro.
+- MASMORRA PROCEDURAL NO CAMPO: botão Masmorra (e ação do mestre
+  gerarMasmorra) gera mapa de tamanho VARIÁVEL (pequena/média/grande/
+  enorme, ~6 a ~15 salas) em temas cripta/caverna/ruínas/templo, salas
+  ligadas por corredores, portas comuns/trancadas e uma secreta,
+  armadilhas escondidas no chão, encontros com monstros por sala, baús
+  trancados/armadilhados e CHEFÃO grande/enorme com lacaios na câmara do
+  fundo. Tudo ESCONDIDO: névoa de guerra sobre o não explorado, sala só
+  revela ao abrir a porta/entrar, monstros dormentes não aparecem nem
+  entram no turno, armadilha só surge ao disparar ou ser detectada no
+  Procurar (Percepção); portas/baús abrem com Ladinagem, Força ou chave
+  (a do chefão fica num baú anterior) e o tesouro entra na bolsa. Visual
+  LEGÍVEL: salas claras, paredes de pedra, tochas com brilho quente e luz
+  fraca, placa com nome da sala, selos de porta/baú/armadilha, HUD enxuta
+  com minimapa só do explorado (sem spoiler), comandos Mover/Procurar/
+  Agir/Passar e câmera perto seguindo o principal. Entre combates vale
+  exploração livre com aliados seguindo; sala revelada com monstros vira
+  combate normal; sala segura libera descanso; vitória é derrotar o
+  chefão sem inimigo revelado de pé.
+- TROCA DE HERÓI NO CAMPO: se o personagem principal mudar no Painel, o
+  Campo troca o herói da cena/masmorra atual pelo novo principal (ficha e
+  artes do painel) sem regenerar a cena nem ressuscitar personagem
+  removido.
 - RENDIÇÃO: NPC pode ser convencido a se render/neutralizar por
   Diplomacia no meio do combate; rendido não ataca e não trava o fim.
 - CASCA GROSSA: automática de Lutador nível 3, soma Constituição na

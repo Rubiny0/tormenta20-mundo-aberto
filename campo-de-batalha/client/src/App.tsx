@@ -35,6 +35,9 @@ import {
   distanciaEntre,
   dispararPerigoCelula,
   dispararVinculos,
+  dormenteMasmorra,
+  emCombateMasmorra,
+  explorandoMasmorra,
   direcaoPara,
   efeitoContinuo,
   estaCaidoInconsciente,
@@ -121,6 +124,24 @@ import {
 } from "./efeitos";
 import { RetratoSprite, SpriteToken, type EstadoSprite } from "./sprites";
 import { TelaDescanso } from "./descanso";
+import {
+  TAMANHO_MASMORRA_NOMES,
+  TEMA_MASMORRA_NOMES,
+  abrirBauMasmorra,
+  abrirPortaMasmorra,
+  armadilhaOcultaMasmorra,
+  bauNaCasa,
+  bonusPericiaMasmorra,
+  casasExploradasMasmorra,
+  casasVisiveisMasmorra,
+  planoSeguirGrupo,
+  portaNaCasa,
+  procurarMasmorra,
+  progressoMasmorra,
+  revelarSalasDoGrupo,
+  salaNaCasaMasmorra,
+  sincronizarMasmorra,
+} from "./masmorra";
 import {
   Icone,
   iconeArma,
@@ -321,6 +342,7 @@ const Celula = memo(function Celula(props: {
   x: number; y: number; rotuloAria: string; classes: string;
   cenario: string; tipo: string; rotulo: string; tileCustom: string;
   nivel: number; escuro: boolean; vizinhos: string; coordenada: boolean;
+  masmorra: boolean;
   // Casa inteira dentro da tela confirmada: entra na acessibilidade.
   // Fora dela continua desenhada e tocável pelo cálculo de posição.
   interativa: boolean;
@@ -365,6 +387,7 @@ const Celula = memo(function Celula(props: {
           nivel={props.nivel}
           escuro={props.escuro}
           vizinhos={vizinhos}
+          masmorra={props.masmorra}
         />
       </span>
       {props.coordenada && <span className="coord">{posicaoTexto(props.x, props.y)}</span>}
@@ -410,6 +433,9 @@ const CHAVE_VISTA = "campo-vista-v1";
 interface VistaSalva {
   cena: string; largura: number; altura: number;
   zoom: number; zoomTudo: boolean; camX: number; camY: number;
+  // Geração do confronto: masmorra regenerada (mesmo nome) não herda
+  // o enquadramento velho — abre perto do grupo, na entrada.
+  geracao?: number;
 }
 function lerVistaSalva(): VistaSalva | null {
   try {
@@ -426,6 +452,7 @@ function lerVistaSalva(): VistaSalva | null {
       zoom: Math.min(2.5, Math.max(0.05, v.zoom as number)),
       zoomTudo: v.zoomTudo === true,
       camX: v.camX as number, camY: v.camY as number,
+      geracao: Number.isFinite(v.geracao) ? (v.geracao as number) : undefined,
     };
   } catch {
     return null;
@@ -441,6 +468,15 @@ function zoomPadrao(larguraTela: number): number {
   const celulaPx = larguraTela >= 1024
     ? Math.min(72, Math.max(62, larguraTela / 20))
     : Math.min(60, Math.max(54, larguraTela / 7));
+  return celulaPx / CELULA;
+}
+
+/** Abertura da masmorra: bem mais perto que o campo aberto — a sala
+ *  atual e o grupo são o assunto; o resto é névoa elegante ao redor. */
+function zoomPadraoMasmorra(larguraTela: number): number {
+  const celulaPx = larguraTela >= 1024
+    ? Math.min(88, Math.max(76, larguraTela / 17))
+    : Math.min(68, Math.max(60, larguraTela / 6));
   return celulaPx / CELULA;
 }
 
@@ -850,6 +886,21 @@ export function App() {
   // Wiki de Efeitos: só consulta. Efeito nenhum se ativa na mão — entra
   // espontaneamente pelo jogo/mestre e a mecânica roda sozinha.
   const [wikiEfeitosAberta, setWikiEfeitosAberta] = useState(false);
+  // Masmorra procedural: painel de geração/progresso, folha de
+  // interação com porta/baú adjacente e configuração da próxima.
+  const [masmorraAberta, setMasmorraAberta] = useState(false);
+  const [interacao, setInteracao] = useState<
+    { tipo: "porta" | "bau"; id: string } | null
+  >(null);
+  const [masmorraTamanhoSel, setMasmorraTamanhoSel] = useState("media");
+  const [masmorraTemaSel, setMasmorraTemaSel] = useState("cripta");
+  const [masmorraNivelSel, setMasmorraNivelSel] = useState(1);
+  const [confirmarGerarMasmorra, setConfirmarGerarMasmorra] = useState(false);
+  // Névoa de guerra da renderização mais recente, para o clique na
+  // casa decidir sem vazar o que está oculto.
+  const visaoMasmorraRef = useRef<{
+    visiveis: Set<string>; explorado: Set<string>;
+  }>({ visiveis: new Set(), explorado: new Set() });
   const [confirmarEncerrar, setConfirmarEncerrar] = useState(false);
   // Folha de descanso (só fora de combate): condição da noite, interrupção
   // e Cuidados Prolongados opcionais com cuidador e pacientes escolhidos.
@@ -1053,16 +1104,24 @@ export function App() {
     const d = garantirDimensoes();
     const bw = d.gradeW * escala;
     const bh = d.gradeH * escala;
+    // Masmorra: respiro além das bordas do mapa para o grupo poder
+    // ficar no CENTRO da tela mesmo na sala de entrada (oeste) ou na
+    // câmara do chefão (leste) — antes a câmera travava na borda e o
+    // personagem ficava colado no canto, cercado de névoa.
+    const naMasmorra = !!estadoRef.current?.masmorra?.ativa;
+    const respiroX = naMasmorra ? Math.min(d.vw * 0.42, 560) : 0;
+    const respiroY = naMasmorra ? Math.min(d.vh * 0.42, 420) : 0;
     return {
       // Menor que a tela: centraliza na área LIVRE (sem faixa vazia de um
       // lado só e sem a fileira de baixo atrás dos comandos/cartão).
-      // Maior: nunca passa da borda do mapa (sem revelar fundo além dele).
+      // Maior: nunca passa da borda do mapa (sem revelar fundo além dele),
+      // salvo o respiro da masmorra.
       x: d.vw === 0 ? x : bw <= d.vw
-        ? Math.min(d.vw - bw, Math.max(0, (d.vw - bw) / 2 + (d.vw >= 1024 ? 0 : 14)))
-        : Math.min(0, Math.max(d.vw - bw, x)),
+        ? Math.min(d.vw - bw + respiroX, Math.max(-respiroX, (d.vw - bw) / 2 + (d.vw >= 1024 ? 0 : 14)))
+        : Math.min(respiroX, Math.max(d.vw - bw - respiroX, x)),
       y: d.vh === 0 ? y : bh <= d.vh
-        ? Math.min(d.vh - bh, Math.max(0, (d.vh - bh) / 2 - (d.vw >= 1024 ? 56 : 36)))
-        : Math.min(0, Math.max(d.vh - bh, y)),
+        ? Math.min(d.vh - bh + respiroY, Math.max(-respiroY, (d.vh - bh) / 2 - (d.vw >= 1024 ? 56 : 36)))
+        : Math.min(respiroY, Math.max(d.vh - bh - respiroY, y)),
     };
   }, [garantirDimensoes]);
   const aplicarTransform = useCallback(() => {
@@ -1090,6 +1149,7 @@ export function App() {
     gravarVistaSalva({
       cena: est.cena, largura: est.mapa.largura, altura: est.mapa.altura,
       zoom: zoomVal, zoomTudo: tudo, camX: cam.x, camY: cam.y,
+      geracao: est.geracao ?? 0,
     });
   }, []);
   // Confirma a vista ao soltar o gesto: gesto do jogador REGISTRA o zoom
@@ -1260,6 +1320,12 @@ export function App() {
   // fica no meio da área livre do mapa.
   const pontoFocoTela = useCallback(() => {
     const d = garantirDimensoes();
+    // Explorando a masmorra: herói a 42% da largura — a sala à frente
+    // aparece e o vazio da névoa atrás não domina o enquadramento.
+    // (Em combate/cinemática vale o foco normal, atacante no centro.)
+    if (estadoRef.current && explorandoMasmorra(estadoRef.current)) {
+      return { x: d.vw * 0.42, y: Math.max(d.vh * 0.4, d.vh / 2 - 56) };
+    }
     // Desktop: trilhos laterais (turnos à esquerda, comandos à direita)
     // se equilibram e a base é mais baixa — foco no centro livre real.
     // Celular: desloca um pouco à direita, fugindo da ordem de turnos.
@@ -1344,6 +1410,19 @@ export function App() {
     setGolpeArmado(false);
     setEsperandoDirecao(false);
     setDesfazerMov(null);
+    // Masmorra: estado que chega com a vez num monstro dormente (sala
+    // oculta) avança até quem pode agir — dormente não tem turno.
+    if (novo.masmorra?.ativa && !novo.encerrado) {
+      let guarda = 0;
+      while (
+        atual(novo) && dormenteMasmorra(novo, atual(novo) as Combatente) &&
+        guarda < novo.ordem.length + 2
+      ) {
+        avancarTurno(novo);
+        guarda += 1;
+      }
+      sincronizarMasmorra(novo);
+    }
     const daVez = atual(novo);
     if (daVez) {
       setSelecionadoId(daVez.id);
@@ -1383,6 +1462,8 @@ export function App() {
   const rodadaVistaRef = useRef<string>("");
   useEffect(() => {
     if (!estado || estado.encerrado) return;
+    // Exploração de masmorra avança a rodada a cada passo: sem faixa.
+    if (explorandoMasmorra(estado)) return;
     const chaveFaixa = `${estado.cena}|${estado.rodada}`;
     if (rodadaVistaRef.current === chaveFaixa) return;
     const primeira = rodadaVistaRef.current === "";
@@ -1581,6 +1662,24 @@ export function App() {
             daVezAgora.moveu = true;
             novo.log.push(`🤢 ${daVezAgora.nome} está enjoado: gastou a única ação do turno.`);
           }
+        }
+      }
+      // Masmorra: funde a vista no explorado persistido, marca sala
+      // limpa e registra sala segura. Sem inimigo revelado de pé, a
+      // exploração retoma na hora: principal volta a poder mover/agir
+      // (o tempo passa, a rodada avança) em vez de esperar o Esperar.
+      if (novo.masmorra?.ativa) {
+        sincronizarMasmorra(novo);
+        const daVezExploracao = atual(novo);
+        if (
+          explorandoMasmorra(novo) &&
+          daVezExploracao?.lado === "heroi" &&
+          daVezExploracao.pv > 0 &&
+          (daVezExploracao.moveu || daVezExploracao.agiu)
+        ) {
+          daVezExploracao.moveu = false;
+          daVezExploracao.agiu = false;
+          novo.rodada += 1;
         }
       }
       // A direção travada mostrada na tela é a que persiste, venha ela de
@@ -2295,8 +2394,15 @@ export function App() {
   );
 
   const daVez = estado ? atual(estado) : undefined;
-  const selecionado =
+  const selecionadoBruto =
     estado?.combatentes.find((c) => c.id === selecionadoId) ?? daVez ?? estado?.combatentes[0];
+  // Monstro dormente em sala oculta nunca é selecionado/inspecionado.
+  const selecionado =
+    selecionadoBruto && estado && dormenteMasmorra(estado, selecionadoBruto)
+      ? daVez && !dormenteMasmorra(estado, daVez)
+        ? daVez
+        : estado.combatentes.find((c) => c.lado === "heroi") ?? selecionadoBruto
+      : selecionadoBruto;
   // TRAVA DE CONTROLE: o jogador age com o personagem principal e, se o
   // autocontrole de aliados estiver DESLIGADO, também com os aliados nos
   // turnos deles. Inimigos e neutros são sempre do mestre.
@@ -2558,7 +2664,9 @@ export function App() {
     if (!mapaRef.current || !c) return;
     if (zoomTudoRef.current && !opcoes?.aproximar) return;
     vistaAntesCenaRef.current = null;
-    const confortavel = zoomPadrao(garantirDimensoes().vw);
+    const confortavel = estadoRef.current?.masmorra?.ativa
+      ? zoomPadraoMasmorra(garantirDimensoes().vw)
+      : zoomPadrao(garantirDimensoes().vw);
     const escala = opcoes?.aproximar
       ? limitarEscala(Math.max(
           confortavel,
@@ -2579,7 +2687,7 @@ export function App() {
   // vez com casas grandes — nunca no mapa todo encaixado.
   useEffect(() => {
     if (!estado || tamanhoMapa.w === 0) return;
-    const chaveVista = `${estado.cena}|${estado.mapa.largura}x${estado.mapa.altura}`;
+    const chaveVista = `${estado.cena}|${estado.geracao ?? 0}|${estado.mapa.largura}x${estado.mapa.altura}`;
     if (vistaCenaRef.current === chaveVista) return;
     vistaCenaRef.current = chaveVista;
     vistaTurnoRef.current = chaveTurno;
@@ -2587,18 +2695,22 @@ export function App() {
     const salva = lerVistaSalva();
     const restaurar =
       salva && salva.cena === estado.cena &&
-      salva.largura === estado.mapa.largura && salva.altura === estado.mapa.altura
+      salva.largura === estado.mapa.largura && salva.altura === estado.mapa.altura &&
+      (salva.geracao ?? 0) === (estado.geracao ?? 0)
         ? salva
         : null;
-    let zoomInicial = restaurar ? restaurar.zoom : zoomPadrao(tamanhoMapa.w);
+    const zoomAbertura = estado.masmorra?.ativa
+      ? zoomPadraoMasmorra(tamanhoMapa.w)
+      : zoomPadrao(tamanhoMapa.w);
+    let zoomInicial = restaurar ? restaurar.zoom : zoomAbertura;
     const tudo = restaurar ? restaurar.zoomTudo : false;
     let escalaInicial = tudo ? escalaTudoAtual() : limitarEscala(zoomInicial);
     const daVezVista = atual(estado) ?? estado.combatentes[0];
     // Vista guardada longe demais (personagem miúdo) não volta: abre no
     // zoom confortável focado em quem age. Ver o mapa todo continua
     // sendo escolha explícita pelo botão Visão.
-    if (restaurar && !tudo && escalaInicial < zoomPadrao(tamanhoMapa.w) * 0.8) {
-      zoomInicial = zoomPadrao(tamanhoMapa.w);
+    if (restaurar && !tudo && escalaInicial < zoomAbertura * 0.8) {
+      zoomInicial = zoomAbertura;
       escalaInicial = limitarEscala(zoomInicial);
     }
     const focarDaVez = () => daVezVista
@@ -2638,7 +2750,7 @@ export function App() {
   // abertura não centraliza (a vista restaurada/padrão já posicionou).
   useEffect(() => {
     if (!estado || zoomTudo || !chaveTurno) return;
-    const chaveVista = `${estado.cena}|${estado.mapa.largura}x${estado.mapa.altura}`;
+    const chaveVista = `${estado.cena}|${estado.geracao ?? 0}|${estado.mapa.largura}x${estado.mapa.altura}`;
     if (vistaCenaRef.current !== chaveVista) return;
     if (vistaTurnoRef.current === chaveTurno) return;
     vistaTurnoRef.current = chaveTurno;
@@ -2818,6 +2930,8 @@ export function App() {
     if (!estado || estado.encerrado || ocupado) return;
     const quem = atual(estado);
     if (!quem || quem.lado === "heroi" || quem.pv <= 0) return;
+    // Monstro dormente em sala oculta não age (avancarTurno pula).
+    if (dormenteMasmorra(estado, quem)) return;
     // Aliado com autocontrole desligado é do jogador: não age sozinho.
     if (quem.lado === "aliado" && !estado.aliadosAutocontrole) return;
     const chaveExecucao = `${estado.cena}|${estado.rodada}|${estado.turnoIndice}|${quem.id}`;
@@ -3057,8 +3171,70 @@ export function App() {
     // Tocar casa/alvo/aliado só seleciona/inspeciona/mira: NÃO vira o
     // sprite. Ele só vira quando a ação é confirmada (andar, atacar,
     // habilidade, curar/ajudar, interagir) ou no Esperar — e trava.
-    const ocup = ocupante(estado, x, y);
     setMensagem("");
+    setInteracao(null);
+    // --- Masmorra: névoa, porta, baú e dormente sem vazar o oculto ---
+    if (estado.masmorra?.ativa) {
+      const exploradoClique = visaoMasmorraRef.current.explorado;
+      const casaExplorada = exploradoClique.has(chave(x, y));
+      const porta = portaNaCasa(estado, x, y);
+      const bau = bauNaCasa(estado, x, y);
+      const adjacenteDaVez =
+        !!daVez && distanciaAteCasa(daVez, x, y) <= 1;
+      if (porta && !porta.aberta && (!porta.secreta || porta.descoberta)) {
+        if (vezDoHeroi && daVez && selecionadoEhDaVez && adjacenteDaVez) {
+          setInteracao({ tipo: "porta", id: porta.id });
+          setMensagem(
+            porta.trancada
+              ? "🚪 Porta trancada — destranque com Ladinagem, arrombe com Força ou use uma chave."
+              : "🚪 Porta fechada — abrir revela a sala além dela.",
+          );
+        } else {
+          setMensagem(
+            vezDoHeroi
+              ? "🚪 Porta fechada — chegue adjacente a ela para interagir."
+              : "🚪 Porta fechada.",
+          );
+        }
+        return;
+      }
+      if (bau && !bau.aberto && casaExplorada) {
+        if (vezDoHeroi && daVez && selecionadoEhDaVez && adjacenteDaVez) {
+          setInteracao({ tipo: "bau", id: bau.id });
+          setMensagem(
+            bau.trancado
+              ? "💰 Baú trancado — destranque, arrombe ou procure armadilha antes de abrir."
+              : "💰 Baú fechado — procure armadilha ou abra direto.",
+          );
+        } else {
+          setMensagem(
+            vezDoHeroi
+              ? "💰 Baú do tesouro — chegue adjacente a ele para interagir."
+              : "💰 Baú do tesouro.",
+          );
+        }
+        return;
+      }
+      if (!casaExplorada) {
+        // Mover para dentro da névoa é explorar: destino alcançável
+        // vale, sem pintar o caminho oculto. O resto não vaza nada.
+        if (modo === "mover" && vezDoHeroi && daVez && selecionadoEhDaVez && !daVez.moveu) {
+          const caminhoNevoa = alcanceMovimento?.get(chave(x, y));
+          if (caminhoNevoa && caminhoNevoa.custo > 0) {
+            setPendente({
+              tipo: "mover", x, y,
+              passos: caminhoNevoa.passos, custo: caminhoNevoa.custo,
+            });
+            return;
+          }
+        }
+        setMensagem("🌫️ Não explorado — avance para revelar o que há aí.");
+        return;
+      }
+    }
+    const ocupBruto = ocupante(estado, x, y);
+    const ocup =
+      ocupBruto && dormenteMasmorra(estado, ocupBruto) ? undefined : ocupBruto;
 
     // Ataque em área: tocar qualquer casa mira o centro (esfera/
     // quadrado) ou a direção (cone/linha) — as casas da área pintam
@@ -3178,7 +3354,9 @@ export function App() {
       return;
     }
     if (modo !== "mover" || !vezDoHeroi) {
-      const rotulo = t.rotuloCelula.get(chave(x, y));
+      const rotulo = armadilhaOcultaMasmorra(estado, x, y)
+        ? undefined
+        : t.rotuloCelula.get(chave(x, y));
       if (rotulo) {
         const tipo = t.perigo.has(chave(x, y))
           ? "perigo"
@@ -3272,13 +3450,36 @@ export function App() {
       const tMov = terreno(trabalho);
       if (tMov.agua.has(chave(p.x, p.y)) && !tMov.perigo.has(chave(p.x, p.y)))
         trabalho.log.push(`🌊 ${heroi.nome} está na água: ${tMov.rotuloCelula.get(chave(p.x, p.y)) ?? "água"}.`);
+      // Masmorra: entrar numa sala revela o que há nela; na exploração
+      // livre os aliados em autocontrole seguem o principal e a vez
+      // volta para ele (salvar retoma a exploração).
+      let revelouSala = false;
+      if (trabalho.masmorra?.ativa) {
+        const textosRevelar = revelarSalasDoGrupo(trabalho);
+        revelouSala = textosRevelar.length > 0;
+        if (textosRevelar.length > 0) setMensagem(textosRevelar.join(" "));
+        if (explorandoMasmorra(trabalho) && heroi.lado === "heroi" && heroi.pv > 0) {
+          await seguirGrupoExploracao(trabalho, heroi);
+          const textosSeguir = revelarSalasDoGrupo(trabalho);
+          if (textosSeguir.length > 0) {
+            revelouSala = true;
+            setMensagem(textosSeguir.join(" "));
+          }
+        }
+      }
       if (heroi.pv <= 0) verificarFim(trabalho);
       setOcupado(false);
       // Desfazer o movimento enquanto nada foi acionado/revelado depois
-      // (armadilha disparada no caminho não se desfaz).
-      if (!heroi.agiu && heroi.pv > 0 && disparosPerigoRef.current === disparosAntes)
+      // (armadilha disparada ou sala revelada no caminho não se desfaz).
+      if (
+        !heroi.agiu && heroi.pv > 0 && !revelouSala &&
+        disparosPerigoRef.current === disparosAntes &&
+        !explorandoMasmorra(trabalho)
+      )
         setDesfazerMov(origem);
-      setModo(heroi.agiu ? "mover" : "atacar");
+      setModo(
+        explorandoMasmorra(trabalho) ? "mover" : heroi.agiu ? "mover" : "atacar",
+      );
       salvar(trabalho);
       return;
     }
@@ -4102,6 +4303,317 @@ export function App() {
   // grade e o campo escolhe o tamanho variado pela cena/cenário,
   // participantes, alcance e deslocamento — até 100×100, sem forçar o
   // máximo; preset Pequeno/Médio/Grande/Enorme é tamanho explícito.
+  // -----------------------------------------------------------------------
+  // Masmorra procedural: gerar, interagir com porta/baú, procurar e
+  // aliados seguindo o principal na exploração livre.
+  // -----------------------------------------------------------------------
+  async function seguirGrupoExploracao(trabalho: Estado, principal: Combatente) {
+    if (!trabalho.aliadosAutocontrole) return;
+    for (const aliado of trabalho.combatentes) {
+      if (aliado.lado !== "aliado" || aliado.pv <= 0) continue;
+      if (aliado.situacao !== "presente" || estaCaidoInconsciente(aliado)) continue;
+      const passos = planoSeguirGrupo(trabalho, aliado, principal);
+      if (passos.length > 1) {
+        await moverComAnimacao(trabalho, aliado, passos, 170);
+        aliado.moveu = false;
+        aliado.agiu = false;
+      }
+    }
+  }
+
+  async function gerarMasmorraUI() {
+    if (ocupado) return;
+    if (estado && !estado.encerrado && !confirmarGerarMasmorra) {
+      setConfirmarGerarMasmorra(true);
+      return;
+    }
+    setConfirmarGerarMasmorra(false);
+    setOcupado(true);
+    try {
+      const resposta = await api.gerarMasmorra({
+        tamanho: masmorraTamanhoSel as "pequena" | "media" | "grande" | "enorme",
+        tema: masmorraTemaSel as "cripta" | "caverna" | "ruinas" | "templo",
+        nivel: Math.max(1, Math.min(20, masmorraNivelSel || 1)),
+      });
+      if (!resposta.ok || !resposta.estado) {
+        setMensagem(resposta.motivo || "Não consegui gerar a masmorra.");
+        return;
+      }
+      turnoInimigoRef.current = "";
+      ultimaChaveTurno.current = "";
+      setFimVisto(false);
+      setInteracao(null);
+      setMasmorraAberta(false);
+      adotar(resposta.estado);
+      setMensagem(
+        `🗝️ ${resposta.estado.cena} — explore: o resto está oculto atrás das portas.`,
+      );
+    } catch {
+      setErroSalvar("Não consegui gerar a masmorra.");
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  /** Custa a ação padrão em combate; na exploração o tempo só passa. */
+  function gastarAcaoInteracao(trabalho: Estado, quem: Combatente): boolean {
+    if (explorandoMasmorra(trabalho)) {
+      quem.agiu = true;
+      return true;
+    }
+    if (quem.agiu) {
+      setMensagem(`${quem.nome} já usou a ação padrão neste turno.`);
+      return false;
+    }
+    quem.agiu = true;
+    return true;
+  }
+
+  async function apresentarTesteMasmorra(
+    quem: Combatente, titulo: string, rotulo: string,
+    dado: number, bonus: number, cd: number, sucesso: boolean,
+    textoSucesso: string, textoFalha: string,
+  ) {
+    await apresentar({
+      atacante: quem, alvo: quem, titulo, golpe: "nenhum",
+      dado: {
+        valor: dado, bonus, total: dado + bonus, contra: `vs CD ${cd}`,
+        critico: dado === 20, falha: dado === 1, rotulo,
+      },
+      resultado: {
+        tipo: sucesso ? "condicao" : "defendeu",
+        texto: sucesso ? textoSucesso : textoFalha,
+        reacaoAlvo: "idle",
+      },
+    });
+  }
+
+  async function executarInteracao(
+    acao: "abrir" | "destrancar" | "arrombar" | "chave" | "desarmar" | "procurar",
+  ) {
+    if (!estado || !interacao || !daVez || ocupado || estado.encerrado) return;
+    if (!vezDoHeroi || !selecionadoEhDaVez) return;
+    const trabalho = clonar(estado);
+    const quem = trabalho.combatentes.find((c) => c.id === daVez.id) as Combatente;
+    const porta = interacao.tipo === "porta"
+      ? trabalho.masmorra?.portas.find((p) => p.id === interacao.id)
+      : undefined;
+    const bau = interacao.tipo === "bau"
+      ? trabalho.masmorra?.baus.find((b) => b.id === interacao.id)
+      : undefined;
+    if (!porta && !bau) { setInteracao(null); return; }
+    const alvoX = (porta ?? bau)?.x ?? quem.x;
+    const alvoY = (porta ?? bau)?.y ?? quem.y;
+    if (distanciaAteCasa(quem, alvoX, alvoY) > 1) {
+      setMensagem("Chegue adjacente para interagir.");
+      setInteracao(null);
+      return;
+    }
+    if (!gastarAcaoInteracao(trabalho, quem)) return;
+    virarLocal(quem, alvoX, alvoY);
+    setOcupado(true);
+    try {
+      if (acao === "procurar") {
+        const resultado = procurarMasmorra(trabalho, quem);
+        await apresentarTesteMasmorra(
+          quem, "Procurar", `Percepção de ${quem.nome}`,
+          resultado.dado, resultado.bonus, 15,
+          resultado.achados.length > 0,
+          resultado.achados.join(" ") || "🔎 Algo encontrado!",
+          "🔎 Nada encontrado.",
+        );
+        setMensagem(resultado.achados.join(" ") || "🔎 Nada encontrado por perto.");
+        salvar(trabalho);
+        return;
+      }
+      const cdBase = (porta ?? bau)?.cd ?? 15;
+      if (acao === "destrancar" || acao === "desarmar") {
+        const bonus = bonusPericiaMasmorra(quem, "Ladinagem", quem.atributos.des);
+        const dado = rolarDados(1, 20).soma;
+        const total = dado + bonus;
+        const sucesso = dado === 20 || (dado !== 1 && total >= cdBase);
+        trabalho.log.push(
+          `${linhaDado(`1d20 (Ladinagem de ${quem.nome})`, [dado], bonus, total)} vs CD ${cdBase}`,
+        );
+        if (sucesso && porta) porta.trancada = false;
+        if (sucesso && bau && acao === "destrancar") bau.trancado = false;
+        if (sucesso && bau && acao === "desarmar") {
+          bau.armadilhaDesarmada = true;
+          trabalho.log.push(`🪤 ${quem.nome} desarma a armadilha do baú (${bau.armadilha}).`);
+        }
+        if (!sucesso) {
+          trabalho.log.push(
+            acao === "desarmar"
+              ? `🔒 ${quem.nome} não consegue desarmar a armadilha do baú.`
+              : `🔒 ${quem.nome} não consegue destrancar ${porta ? "a porta" : "o baú"}.`,
+          );
+        }
+        await apresentarTesteMasmorra(
+          quem,
+          acao === "desarmar" ? "Desarmar armadilha" : "Destrancar",
+          `Ladinagem de ${quem.nome}`, dado, bonus, cdBase, sucesso,
+          acao === "desarmar" ? "🪤 Armadilha desarmada!" : "🔓 Destrancado!",
+          "🔒 Não abriu…",
+        );
+        setMensagem(
+          sucesso
+            ? acao === "desarmar"
+              ? "🪤 Armadilha desarmada — pode abrir o baú."
+              : "🔓 Destrancado — agora é só abrir."
+            : "🔒 Não abriu. Tente de novo, arrombe ou use uma chave.",
+        );
+        salvar(trabalho);
+        return;
+      }
+      if (acao === "arrombar") {
+        const cd = cdBase + 2;
+        const bonus = quem.atributos.for + Math.floor(quem.nivel / 2);
+        const dado = rolarDados(1, 20).soma;
+        const total = dado + bonus;
+        const sucesso = dado === 20 || (dado !== 1 && total >= cd);
+        trabalho.log.push(
+          `${linhaDado(`1d20 (Força de ${quem.nome})`, [dado], bonus, total)} vs CD ${cd}`,
+        );
+        if (sucesso && porta) porta.trancada = false;
+        if (sucesso && bau) bau.trancado = false;
+        trabalho.log.push(
+          sucesso
+            ? `💥 ${quem.nome} arromba ${porta ? "a porta" : "o baú"} na força!`
+            : `💥 ${quem.nome} força ${porta ? "a porta" : "o baú"}, mas não cede.`,
+        );
+        await apresentarTesteMasmorra(
+          quem, "Arrombar", `Força de ${quem.nome}`,
+          dado, bonus, cd, sucesso,
+          porta ? "💥 Porta arrombada!" : "💥 Baú arrombado!",
+          "💥 Não cedeu…",
+        );
+        setMensagem(
+          sucesso
+            ? "💥 Arrombado — agora é só abrir."
+            : "💥 Não cedeu. Tente Ladinagem ou uma chave.",
+        );
+        salvar(trabalho);
+        return;
+      }
+      if (acao === "chave") {
+        const chaveItem = trabalho.itens.find(
+          (i) => i.quantidade > 0 && /chave/i.test(i.nome),
+        );
+        if (!chaveItem) {
+          setMensagem("Sem chave na bolsa.");
+          return;
+        }
+        chaveItem.quantidade = Math.max(0, chaveItem.quantidade - 1);
+        if (porta) porta.trancada = false;
+        if (bau) bau.trancado = false;
+        trabalho.log.push(
+          `🗝️ ${quem.nome} usa ${chaveItem.nome} e destranca ${porta ? "a porta" : "o baú"}.`,
+        );
+        await apresentar({
+          atacante: quem, alvo: quem, titulo: chaveItem.nome, golpe: "nenhum",
+          resultado: { tipo: "condicao", texto: "🗝️ Destrancado!", reacaoAlvo: "idle" },
+        });
+        setMensagem("🗝️ Destrancado — agora é só abrir.");
+        salvar(trabalho);
+        return;
+      }
+      // Abrir porta/baú destrancado.
+      if (porta) {
+        if (porta.trancada) {
+          setMensagem("🔒 Porta trancada — destranque, arrombe ou use uma chave.");
+          return;
+        }
+        const resultado = abrirPortaMasmorra(trabalho, porta, quem);
+        setInteracao(null);
+        setEstado(clonar(trabalho));
+        await dormir(350);
+        setMensagem(
+          resultado && resultado.inimigos.length > 0
+            ? resultado.textos.join(" ")
+            : resultado?.textos.join(" ") || "🚪 Porta aberta.",
+        );
+        setModo(explorandoMasmorra(trabalho) ? "mover" : "atacar");
+        salvar(trabalho);
+        return;
+      }
+      if (bau) {
+        if (bau.trancado) {
+          setMensagem("🔒 Baú trancado — destranque, arrombe ou use uma chave.");
+          return;
+        }
+        const resultado = abrirBauMasmorra(trabalho, bau, quem);
+        setInteracao(null);
+        setEstado(clonar(trabalho));
+        const primeiro = resultado.disparos[0];
+        if (primeiro) {
+          await apresentar({
+            atacante: quem, alvo: quem,
+            titulo: `Armadilha do baú — ${quem.nome}`, golpe: "magia",
+            dado: primeiro.resistencia
+              ? {
+                  valor: primeiro.resistencia.dado,
+                  bonus: primeiro.resistencia.bonus,
+                  total: primeiro.resistencia.total,
+                  contra: `vs CD ${primeiro.resistencia.cd}`,
+                  critico: primeiro.resistencia.dado === 20,
+                  falha: primeiro.resistencia.dado === 1,
+                  rotulo: `${primeiro.resistencia.nome} de ${quem.nome}`,
+                }
+              : undefined,
+            resultado: {
+              tipo: primeiro.resistiu ? "defendeu" : primeiro.dano > 0 ? "dano" : "condicao",
+              texto:
+                resultado.disparos.map((d) => d.texto).filter(Boolean).join(" · ") ||
+                "🪤 Armadilha do baú!",
+              reacaoAlvo: primeiro.resistiu ? "esquiva" : "golpeado",
+            },
+          });
+        } else {
+          await apresentar({
+            atacante: quem, alvo: quem, titulo: "Baú do tesouro", golpe: "nenhum",
+            resultado: {
+              tipo: "condicao",
+              texto: `💰 ${bau.tesouro.join(", ")}`,
+              reacaoAlvo: "idle",
+            },
+          });
+        }
+        verificarFim(trabalho);
+        setMensagem(resultado.textos.join(" "));
+        salvar(trabalho);
+        return;
+      }
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  async function executarProcurar() {
+    if (!estado || !daVez || ocupado || estado.encerrado) return;
+    if (!vezDoHeroi || !selecionadoEhDaVez) return;
+    const trabalho = clonar(estado);
+    const quem = trabalho.combatentes.find((c) => c.id === daVez.id) as Combatente;
+    if (!gastarAcaoInteracao(trabalho, quem)) return;
+    setOcupado(true);
+    try {
+      const resultado = procurarMasmorra(trabalho, quem);
+      await apresentarTesteMasmorra(
+        quem, "Procurar", `Percepção de ${quem.nome}`,
+        resultado.dado, resultado.bonus, 15,
+        resultado.achados.length > 0,
+        resultado.achados.join(" ") || "🔎 Algo encontrado!",
+        "🔎 Nada encontrado.",
+      );
+      setMensagem(
+        resultado.achados.join(" ") ||
+          "🔎 Nada encontrado — armadilhas e portas secretas por perto seguiriam ocultas.",
+      );
+      salvar(trabalho);
+    } finally {
+      setOcupado(false);
+    }
+  }
+
   async function trocarCenario(cenario: string) {
     if (!estado || ocupado || !estado.encerrado) return;
     const preset = TAMANHOS_PRESET[tamanhoSel];
@@ -4125,6 +4637,8 @@ export function App() {
       trabalho.cenario = resposta.cenario;
       trabalho.luz = resposta.luz;
       trabalho.mapa = resposta.mapa;
+      // Cenário novo fora de combate encerra a mecânica de masmorra.
+      trabalho.masmorra = null;
       for (const c of trabalho.combatentes) {
         c.x = Math.min(c.x, resposta.mapa.largura - 1);
         c.y = Math.min(c.y, resposta.mapa.altura - 1);
@@ -4248,6 +4762,11 @@ export function App() {
               >
                 <Icone nome="livro" tamanho={19} /> Wiki de Efeitos
               </button>
+              <p className="hud-suave mt-3">
+                🗝️ Masmorra procedural: quando o mestre montar o personagem
+                principal e os aliados no campo, o botão Masmorra gera salas
+                ocultas com armadilhas, monstros, baús e chefão para explorar.
+              </p>
             </div>
           ) : consulta.isError ? (
             <div className="hud-fim-painel">
@@ -4263,6 +4782,7 @@ export function App() {
         {wikiEfeitosAberta && (
           <WikiEfeitos estado={estado} onFechar={() => setWikiEfeitosAberta(false)} />
         )}
+
       </OneScreen>
     );
   }
@@ -4689,6 +5209,16 @@ export function App() {
   })();
 
   clicarCelulaRef.current = clicarCelula;
+  // Névoa de guerra da masmorra: vista atual do grupo + explorado.
+  const visiveisMasmorra = estado.masmorra?.ativa
+    ? casasVisiveisMasmorra(estado)
+    : new Set<string>();
+  const exploradoMasmorra = estado.masmorra?.ativa
+    ? casasExploradasMasmorra(estado, visiveisMasmorra)
+    : new Set<string>();
+  visaoMasmorraRef.current = {
+    visiveis: visiveisMasmorra, explorado: exploradoMasmorra,
+  };
   const ocupantesPorCasa = new Map(estado.combatentes.map((c) => [chave(c.x, c.y), c]));
   const celulas = [];
   for (let y = casasProntas ? yIni : yFim + 1; y <= yFim; y++) {
@@ -4701,10 +5231,22 @@ export function App() {
       const perigo = t.perigo.has(k);
       const agua = t.agua.has(k);
       const objeto = t.objetos.has(k);
-      const rotulo = t.rotuloCelula.get(k);
+      const armadilhaOculta = armadilhaOcultaMasmorra(estado, x, y);
+      const rotulo = armadilhaOculta ? undefined : t.rotuloCelula.get(k);
       const nivel = t.elevacao.get(k) ?? 0;
-      const ocup = ocupantesPorCasa.get(k);
+      const ocupBruto = ocupantesPorCasa.get(k);
+      const ocup =
+        ocupBruto && dormenteMasmorra(estado, ocupBruto) ? undefined : ocupBruto;
+      const emNevoa = !!estado.masmorra?.ativa && !exploradoMasmorra.has(k);
+      // Borda da névoa: casa oculta encostada no explorado ganha halo
+      // suave (transição elegante, sem retângulo duro nem grade).
+      const nevoaBorda = emNevoa && [
+        chave(x + 1, y), chave(x - 1, y), chave(x, y + 1), chave(x, y - 1),
+      ].some((nk) => exploradoMasmorra.has(nk));
+      const emMemoria =
+        !!estado.masmorra?.ativa && !emNevoa && !visiveisMasmorra.has(k);
       const noMovimento =
+        !emNevoa &&
         selecionadoEhDaVez &&
         !ocup &&
         (((alcanceMovimento?.get(k)?.custo ?? 0) > 0) ||
@@ -4731,28 +5273,31 @@ export function App() {
         (pendente?.tipo === "arrastar" && pendente.x === x && pendente.y === y) ||
         (pendente?.tipo === "plantas" && pendente.x === x && pendente.y === y) ||
         (pendente?.tipo === "area" && pendente.x === x && pendente.y === y);
-      const tipoCelula = parede
-        ? "parede"
-        : perigo
-          ? "perigo"
-          : agua
-            ? "agua"
-            : cobertura
-              ? "cobertura"
-              : dificil
-                ? "dificil"
-                : objeto
-                  ? "objeto"
-                  : "livre";
+      const tipoCelula = emNevoa
+        ? "nevoa"
+        : parede
+          ? "parede"
+          : perigo && !armadilhaOculta
+            ? "perigo"
+            : agua
+              ? "agua"
+              : cobertura
+                ? "cobertura"
+                : dificil
+                  ? "dificil"
+                  : objeto
+                    ? "objeto"
+                    : "livre";
       // Vizinhos (8 casas) para o autotile CraftPix: rio, caminho, margem,
       // parede e penhasco se conectam pela vizinhança inteira, com cantos
       // convexos/côncavos — nada de quadrado isolado.
       const categoriaVizinho = (nx: number, ny: number): string => {
         if (nx < 0 || ny < 0 || nx >= estado.mapa.largura || ny >= estado.mapa.altura) return "fora";
         const nk = chave(nx, ny);
+        if (estado.masmorra?.ativa && !exploradoMasmorra.has(nk)) return "parede";
         const tipoVizinho = t.paredes.has(nk) ? "parede"
           : t.agua.has(nk) ? "agua"
-          : t.perigo.has(nk) ? "perigo"
+          : t.perigo.has(nk) && !armadilhaOcultaMasmorra(estado, nx, ny) ? "perigo"
           : t.cobertura.has(nk) ? "cobertura"
           : t.dificil.has(nk) ? "dificil"
           : t.objetos.has(nk) ? "objeto"
@@ -4769,23 +5314,25 @@ export function App() {
         t.elevacao.get(chave(x + 1, y - 1)) ?? 0, t.elevacao.get(chave(x - 1, y - 1)) ?? 0,
         t.elevacao.get(chave(x + 1, y + 1)) ?? 0, t.elevacao.get(chave(x - 1, y + 1)) ?? 0,
       ].join(",");
-      const descricao = parede
-        ? `${rotuloParede ?? "Parede"} (obstáculo)`
-        : ocup
-          ? `${ocup.nome}, ${ocup.pv} de ${ocup.pvMax} PV${ehControlavel(ocup) ? "" : ", controlado pelo mestre"}`
-          : perigo
-            ? `${rotulo ?? "Perigo"} (perigo)`
-            : agua
-              ? `${rotulo ?? "Água"} (água, terreno difícil)`
-              : cobertura
-                ? `${rotulo ?? "Cobertura"} (cobertura, +4 na Defesa)`
-                : dificil
-                  ? `${rotulo ?? "Terreno difícil"} (terreno difícil, custa 2)`
-                  : objeto
-                    ? `${rotulo ?? "Objeto"} (objeto da cena)`
-                    : nivel > 0
-                      ? `Terreno elevado nível ${nivel}`
-                      : rotulo ?? "Casa livre";
+      const descricao = emNevoa
+        ? "Não explorado"
+        : parede
+          ? `${rotuloParede ?? "Parede"} (obstáculo)`
+          : ocup
+            ? `${ocup.nome}, ${ocup.pv} de ${ocup.pvMax} PV${ehControlavel(ocup) ? "" : ", controlado pelo mestre"}`
+            : perigo && !armadilhaOculta
+              ? `${rotulo ?? "Perigo"} (perigo)`
+              : agua
+                ? `${rotulo ?? "Água"} (água, terreno difícil)`
+                : cobertura
+                  ? `${rotulo ?? "Cobertura"} (cobertura, +4 na Defesa)`
+                  : dificil
+                    ? `${rotulo ?? "Terreno difícil"} (terreno difícil, custa 2)`
+                    : objeto
+                      ? `${rotulo ?? "Objeto"} (objeto da cena)`
+                      : nivel > 0
+                        ? `Terreno elevado nível ${nivel}`
+                        : rotulo ?? "Casa livre";
       celulas.push(
         <Celula
           key={k}
@@ -4794,11 +5341,14 @@ export function App() {
           rotuloAria={`Casa ${posicaoTexto(x, y)}: ${descricao}`}
           classes={[
             "celula",
+            emNevoa ? "nevoa" : "",
+            nevoaBorda ? "nevoa-borda" : "",
+            emMemoria ? "memoria" : "",
             noMovimento ? "movimento" : "",
-            alcanceAcao.has(k) && !noMovimento ? "alcance-acao" : "",
-            ameacaInimigo.has(k) ? "ameaca" : "",
-            ehAlvo ? "alvo" : "",
-            naArea ? "area" : "",
+            !emNevoa && alcanceAcao.has(k) && !noMovimento ? "alcance-acao" : "",
+            !emNevoa && ameacaInimigo.has(k) ? "ameaca" : "",
+            !emNevoa && ehAlvo ? "alvo" : "",
+            !emNevoa && naArea ? "area" : "",
             ehDestino ? "destino" : "",
             focoCedo.x === x && focoCedo.y === y ? "cursor" : "",
           ]
@@ -4806,12 +5356,13 @@ export function App() {
             .join(" ")}
           cenario={estado.cenario}
           tipo={tipoCelula}
-          rotulo={parede ? rotuloParede ?? "" : rotulo ?? ""}
-          tileCustom={tilesCustom.get(k) ?? ""}
-          nivel={nivel}
+          rotulo={emNevoa ? "" : parede ? rotuloParede ?? "" : rotulo ?? ""}
+          tileCustom={emNevoa ? "" : tilesCustom.get(k) ?? ""}
+          nivel={emNevoa ? 0 : nivel}
           escuro={escuro}
           vizinhos={vizinhos}
-          coordenada={x === 0 || y === 0}
+          coordenada={!estado.masmorra?.ativa && (x === 0 || y === 0)}
+          masmorra={!!estado.masmorra?.ativa}
           interativa={
             x * celPx + camera.x >= -0.5 &&
             x * celPx + camera.x + celPx <= janelaW + 0.5 &&
@@ -5038,7 +5589,11 @@ export function App() {
       : undefined;
   // Cursor comanda a informação: unidade sob o cursor/toque ganha o painel
   // da direita; na escolha de alvo são atacante (esquerda) × alvo (direita).
-  const focoOcupanteCedo = ocupante(estado, casaFoco?.x ?? selecionado.x, casaFoco?.y ?? selecionado.y);
+  const focoOcupanteCedoBruto = ocupante(estado, casaFoco?.x ?? selecionado.x, casaFoco?.y ?? selecionado.y);
+  const focoOcupanteCedo =
+    focoOcupanteCedoBruto && dormenteMasmorra(estado, focoOcupanteCedoBruto)
+      ? undefined
+      : focoOcupanteCedoBruto;
   const alvoCartao =
     alvoPendente ??
     (focoOcupanteCedo && daVez && focoOcupanteCedo.id !== daVez.id
@@ -5063,8 +5618,12 @@ export function App() {
             : daVez.lado === "aliado"
               ? `${daVez.nome} age pelo mestre, seguindo suas ordens…`
               : `${daVez.nome} observa a cena…`
-          : !selecionadoEhDaVez
-            ? `É a vez de ${daVez.nome} — toque nele para agir.`
+          : explorandoMasmorra(estado) && selecionadoEhDaVez && modo === "mover" && !pendente
+            ? "🗝️ Explore: toque numa casa azul para mover · porta/baú ao lado, toque para interagir"
+            : emCombateMasmorra(estado) && selecionadoEhDaVez && modo === "mover" && !pendente && !daVez.moveu
+              ? "⚔️ Encontro! Limpe a sala para seguir explorando"
+              : !selecionadoEhDaVez
+                ? `É a vez de ${daVez.nome} — toque nele para agir.`
             : modo === "mover"
               ? daVez.moveu
                 ? "Movimento usado — escolha uma ação ou encerre o turno."
@@ -5090,14 +5649,21 @@ export function App() {
   // Fila de ordem de turnos sempre visível: 8–10 próximas entradas pela
   // iniciativa do T20 (sem CT), com a vez atual ampliada na base; quando há
   // poucos combatentes, as entradas seguintes são as rodadas que vêm.
-  const totalFila = estado.ordem.length;
-  const filaTurnos = Array.from({ length: estado.ordem.length > 0 ? totalFila : 0 }, (_, i) => {
-    const posicao = estado.turnoIndice + i;
+  const ordemVisivel = estado.ordem.filter((id) => {
+    const c = estado.combatentes.find((q) => q.id === id);
+    return !!c && !dormenteMasmorra(estado, c);
+  });
+  const totalFila = ordemVisivel.length;
+  const indiceVezVisivel = Math.max(
+    0, ordemVisivel.indexOf(estado.ordem[estado.turnoIndice] ?? ""),
+  );
+  const filaTurnos = Array.from({ length: totalFila }, (_, i) => {
+    const posicao = indiceVezVisivel + i;
     return {
       chaveFila: `${i}`,
-      id: estado.ordem[posicao % estado.ordem.length] as string,
-      indice: posicao % estado.ordem.length,
-      rodadaFila: estado.rodada + Math.floor(posicao / estado.ordem.length),
+      id: ordemVisivel[posicao % totalFila] as string,
+      indice: posicao % totalFila,
+      rodadaFila: estado.rodada + Math.floor(posicao / totalFila),
       ehVez: i === 0,
       ehProximo: i === 1,
     };
@@ -5108,20 +5674,30 @@ export function App() {
   const foco = casaFoco ?? { x: selecionado.x, y: selecionado.y };
   const focoChave = chave(foco.x, foco.y);
   const focoAltura = t.elevacao.get(focoChave) ?? 0;
-  const focoOcupante = ocupante(estado, foco.x, foco.y);
-  const focoTerreno = t.paredes.has(focoChave)
-    ? (t.rotuloParede.get(focoChave) ?? "Obstáculo")
-    : t.perigo.has(focoChave)
-      ? `${t.rotuloCelula.get(focoChave) ?? "Perigo"}`
-      : t.agua.has(focoChave)
-        ? `${t.rotuloCelula.get(focoChave) ?? "Água"}`
-        : t.cobertura.has(focoChave)
-          ? `${t.rotuloCelula.get(focoChave) ?? "Cobertura"} · +4 Def`
-          : t.dificil.has(focoChave)
-            ? `${t.rotuloCelula.get(focoChave) ?? "Terreno difícil"} · custa 2`
-            : t.objetos.has(focoChave)
-              ? (t.rotuloCelula.get(focoChave) ?? "Objeto da cena")
-              : (t.rotuloCelula.get(focoChave) ?? CENARIO_NOMES[estado.cenario] ?? "Casa livre");
+  const focoOcupanteBruto = ocupante(estado, foco.x, foco.y);
+  const focoOcupante =
+    focoOcupanteBruto && dormenteMasmorra(estado, focoOcupanteBruto)
+      ? undefined
+      : focoOcupanteBruto;
+  const focoEmNevoa =
+    !!estado.masmorra?.ativa && !exploradoMasmorra.has(focoChave);
+  const focoTerreno = focoEmNevoa
+    ? "Não explorado"
+    : armadilhaOcultaMasmorra(estado, foco.x, foco.y)
+      ? (CENARIO_NOMES[estado.cenario] ?? "Casa livre")
+      : t.paredes.has(focoChave)
+        ? (t.rotuloParede.get(focoChave) ?? "Obstáculo")
+        : t.perigo.has(focoChave)
+          ? `${t.rotuloCelula.get(focoChave) ?? "Perigo"}`
+          : t.agua.has(focoChave)
+            ? `${t.rotuloCelula.get(focoChave) ?? "Água"}`
+            : t.cobertura.has(focoChave)
+              ? `${t.rotuloCelula.get(focoChave) ?? "Cobertura"} · +4 Def`
+              : t.dificil.has(focoChave)
+                ? `${t.rotuloCelula.get(focoChave) ?? "Terreno difícil"} · custa 2`
+                : t.objetos.has(focoChave)
+                  ? (t.rotuloCelula.get(focoChave) ?? "Objeto da cena")
+                  : (t.rotuloCelula.get(focoChave) ?? CENARIO_NOMES[estado.cenario] ?? "Casa livre");
 
 
   // Posição na tela de uma casa (para dado/impacto sobre o personagem),
@@ -5343,8 +5919,20 @@ export function App() {
     </section>
   );
 
+  // Masmorra: estado da exploração para HUD enxuta, minimapa e selos.
+  const naMasmorra = !!estado.masmorra?.ativa;
+  const explorando = naMasmorra && explorandoMasmorra(estado);
+  const salaAtual = naMasmorra && daVez
+    ? salaNaCasaMasmorra(estado, daVez.x, daVez.y)
+    : undefined;
+  const progressoAtual = naMasmorra ? progressoMasmorra(estado) : null;
+  const temAliados = estado.combatentes.some((c) => c.lado === "aliado");
+
   return (
-    <OneScreen maxWidth="100%" className={`campo ${escuro ? "escuro" : ""}`}>
+    <OneScreen
+      maxWidth="100%"
+      className={`campo ${escuro ? "escuro" : ""}${naMasmorra ? ` masmorra-ativa tema-${estado.masmorra?.tema ?? "cripta"}${explorando ? " masmorra-explorando" : " masmorra-combate"}` : ""}`}
+    >
       <OneScreen.Fill className="relative min-h-0">
         {/* Mapa em tela cheia; a HUD flutua sobre ele */}
         <div
@@ -5372,16 +5960,20 @@ export function App() {
           >
               <div
                 aria-hidden="true"
-                className={`tabuleiro-fundo cenario-${estado.cenario}`}
+                className={`tabuleiro-fundo cenario-${estado.cenario}${naMasmorra ? " masmorra-fundo" : ""}`}
                 style={{
                   width: larguraGrade,
                   height: alturaGrade,
-                  backgroundImage: `linear-gradient(rgba(38,32,22,0.07) 1px, transparent 1px), linear-gradient(90deg, rgba(38,32,22,0.07) 1px, transparent 1px), url(${pisoDoCenario(estado.cenario)})`,
+                  backgroundImage: naMasmorra
+                    ? "radial-gradient(circle at 50% 42%, #171c2e 0%, #0b0e18 68%)"
+                    : `linear-gradient(rgba(38,32,22,0.07) 1px, transparent 1px), linear-gradient(90deg, rgba(38,32,22,0.07) 1px, transparent 1px), url(${pisoDoCenario(estado.cenario)})`,
                 }}
               />
               {celulas}
 
-              {estado.mapa.rotulos.map((r) => (
+              {estado.mapa.rotulos
+                .filter(() => !estado.masmorra?.ativa)
+                .map((r) => (
                 <span
                   key={`${r.x},${r.y},${r.texto}`}
                   aria-hidden="true"
@@ -5396,7 +5988,25 @@ export function App() {
                 >
                   {r.texto}
                 </span>
-              ))}
+                ))}
+              {/* Placa das salas já reveladas (oculta não vaza): nome
+                  legível sobre o chão escuro, ✓ = sala limpa. */}
+              {estado.masmorra?.salas
+                .filter((sala) => sala.revelada)
+                .map((sala) => (
+                  <span
+                    key={sala.id}
+                    aria-hidden="true"
+                    className={`placa-sala${sala.tipo === "chefao" ? " chefao" : ""}${salaAtual?.id === sala.id ? " atual" : ""}`}
+                    style={{
+                      left: (sala.x + sala.largura / 2) * CELULA,
+                      top: sala.y * CELULA + 3,
+                    }}
+                  >
+                    {sala.tipo === "chefao" ? "👑 " : sala.tipo === "descanso" ? "🔥 " : sala.tipo === "tesouro" ? "💰 " : sala.limpa && sala.tipo !== "entrada" ? "✓ " : ""}
+                    {sala.nome}
+                  </span>
+                ))}
 
               <svg
                 className="pointer-events-none absolute left-0 top-0"
@@ -5407,7 +6017,13 @@ export function App() {
               >
                 {(pendente?.tipo === "mover" || pendente?.tipo === "arrastar") && (
                   <polyline
-                    points={pendente.passos.map(([x, y]) => `${x * CELULA + (pegada(daVez ?? selecionado) * CELULA) / 2},${y * CELULA + (pegada(daVez ?? selecionado) * CELULA) / 2}`).join(" ")}
+                    points={pendente.passos
+                      .filter(
+                        ([x, y]) =>
+                          !estado.masmorra?.ativa ||
+                          exploradoMasmorra.has(chave(x, y)),
+                      )
+                      .map(([x, y]) => `${x * CELULA + (pegada(daVez ?? selecionado) * CELULA) / 2},${y * CELULA + (pegada(daVez ?? selecionado) * CELULA) / 2}`).join(" ")}
                     fill="none"
                     stroke="#e07b1f"
                     strokeWidth={5}
@@ -5434,7 +6050,7 @@ export function App() {
                 const heroi = estado.combatentes.find((c) => c.lado === "heroi") ?? daVez;
                 const cx = heroi ? centroPx(heroi).x : larguraGrade / 2;
                 const cy = heroi ? centroPx(heroi).y : alturaGrade / 2;
-                const forca = estado.luz === "escuridao" ? 0.62 : 0.38;
+                const forca = estado.luz === "escuridao" ? 0.62 : naMasmorra ? 0.26 : 0.38;
                 return (
                   <div
                     aria-hidden="true"
@@ -5446,11 +6062,101 @@ export function App() {
                 );
               })()}
 
+              {/* Masmorra: brilho quente das tochas exploradas e do grupo,
+                  e selos legíveis em porta/baú/armadilha conhecida.
+                  Selo pulsante = ao alcance de interagir agora. */}
+              {naMasmorra && (
+                <>
+                  {(estado.mapa.tiles ?? [])
+                    .filter((tl) =>
+                      ["tocha", "lareira", "brasero", "velas"].includes(tl.tile) &&
+                      exploradoMasmorra.has(chave(tl.x, tl.y)))
+                    .map((tl) => (
+                      <span
+                        key={`brilho-${tl.x},${tl.y}`}
+                        aria-hidden="true"
+                        className="brilho-tocha"
+                        style={{ left: tl.x * CELULA + CELULA / 2, top: tl.y * CELULA + CELULA / 2 }}
+                      />
+                    ))}
+                  {estado.combatentes
+                    .filter((c) => (c.lado === "heroi" || c.lado === "aliado") && c.pv > 0)
+                    .map((c) => (
+                      <span
+                        key={`brilho-grupo-${c.id}`}
+                        aria-hidden="true"
+                        className="brilho-grupo"
+                        style={{ left: centroPx(c).x, top: centroPx(c).y }}
+                      />
+                    ))}
+                  {estado.masmorra?.portas
+                    .filter((porta) =>
+                      porta.descoberta && !porta.aberta &&
+                      exploradoMasmorra.has(chave(porta.x, porta.y)))
+                    .map((porta) => {
+                      const perto = !!daVez && distanciaAteCasa(daVez, porta.x, porta.y) <= 1;
+                      return (
+                        <span
+                          key={porta.id}
+                          aria-hidden="true"
+                          className={`selo-masmorra porta${porta.trancada ? " trancada" : ""}${porta.secreta ? " secreta" : ""}${perto ? " perto" : ""}`}
+                          style={{ left: porta.x * CELULA + CELULA - 11, top: porta.y * CELULA + 2 }}
+                        >
+                          {porta.secreta ? "?" : porta.trancada ? "🔒" : "🚪"}
+                        </span>
+                      );
+                    })}
+                  {estado.masmorra?.baus
+                    .filter((bau) => exploradoMasmorra.has(chave(bau.x, bau.y)))
+                    .map((bau) => {
+                      const perto = !!daVez && distanciaAteCasa(daVez, bau.x, bau.y) <= 1;
+                      return (
+                        <span
+                          key={bau.id}
+                          aria-hidden="true"
+                          className={`selo-masmorra bau${bau.aberto ? " aberto" : ""}${perto && !bau.aberto ? " perto" : ""}`}
+                          style={{ left: bau.x * CELULA + CELULA - 11, top: bau.y * CELULA + 2 }}
+                        >
+                          {bau.aberto ? "✓" : bau.trancado ? "🔒" : "✨"}
+                        </span>
+                      );
+                    })}
+                  {estado.mapa.perigo
+                    .filter((cel) =>
+                      exploradoMasmorra.has(chave(cel.x, cel.y)) &&
+                      !armadilhaOcultaMasmorra(estado, cel.x, cel.y))
+                    .map((cel) => (
+                      <span
+                        key={`armadilha-${cel.x},${cel.y}`}
+                        aria-hidden="true"
+                        className="selo-masmorra armadilha"
+                        style={{ left: cel.x * CELULA + CELULA - 11, top: cel.y * CELULA + 2 }}
+                      >
+                        ⚠️
+                      </span>
+                    ))}
+                </>
+              )}
+
               {/* Tokens: sprites animados chibi de pé sobre a casa, com
                   sombra no chão; selo de PV, etiqueta e cadeado mantidos.
                   Desenhados de cima para baixo para quem está na frente
                   sobrepor quem está atrás. */}
               {[...estado.combatentes]
+                .filter((c) => {
+                  if (!estado.masmorra?.ativa) return true;
+                  if (c.lado === "heroi" || c.lado === "aliado") return true;
+                  if (dormenteMasmorra(estado, c)) return false;
+                  if (cena && (cena.atacante.id === c.id || cena.alvo?.id === c.id)) return true;
+                  // Fora da vista atual o token some (memória não mostra
+                  // onde o monstro está agora).
+                  for (let dy = 0; dy < pegada(c); dy++) {
+                    for (let dx = 0; dx < pegada(c); dx++) {
+                      if (visiveisMasmorra.has(chave(c.x + dx, c.y + dy))) return true;
+                    }
+                  }
+                  return false;
+                })
                 .sort((a, b) => a.y - b.y || a.x - b.x)
                 .map((c) => {
                   const { estadoAnim, direcao, envolvido } = animacaoDoToken(c);
@@ -5669,13 +6375,36 @@ export function App() {
           </>
         )}
 
+        {/* Vinheta da masmorra: escurece as bordas e foca o centro */}
+        {naMasmorra && <div aria-hidden="true" className="masmorra-vinheta" />}
+
         {/* ===== HUD sobreposta ===== */}
-        {/* Topo esquerdo: cena e rodada, discretos */}
+        {/* Topo esquerdo: na masmorra, nome + sala atual + progresso;
+            fora dela, cena e rodada discretos. */}
         <div className="hud-topo-esq">
-          <p className="hud-cena" title={`${estado.cena} · ${CENARIO_NOMES[estado.cenario] ?? estado.cenario}${estado.clima ? ` · ${estado.clima}` : ""}`}>
-            <Icone nome="espadas-cruzadas" tamanho={15} /> Rodada {estado.rodada}
-            {estado.naoLetal ? " · Não-letal" : ""}
-          </p>
+          {naMasmorra ? (
+            <div className="hud-masmorra-topo">
+              <p className="hud-cena" title={`${estado.masmorra?.nome} · ${TEMA_MASMORRA_NOMES[estado.masmorra?.tema ?? "cripta"] ?? ""}`}>
+                <Icone nome="chave" tamanho={15} /> {estado.masmorra?.nome}
+                {!explorando && !estado.encerrado ? ` · Rodada ${estado.rodada}` : ""}
+              </p>
+              <p className="hud-cena-sub">
+                {estado.encerrado
+                  ? "Masmorra concluída 👑"
+                  : salaAtual
+                    ? `📍 ${salaAtual.nome}`
+                    : "📍 Corredor"}
+                {progressoAtual
+                  ? ` · ${progressoAtual.salasDescobertas} sala${progressoAtual.salasDescobertas === 1 ? "" : "s"} · ${progressoAtual.bausAbertos} baú${progressoAtual.bausAbertos === 1 ? "" : "s"}${progressoAtual.chefaoDerrotado ? " · chefão derrotado 👑" : progressoAtual.chefaoRevelado ? " · chefão à vista 👑" : ""}`
+                  : ""}
+              </p>
+            </div>
+          ) : (
+            <p className="hud-cena" title={`${estado.cena} · ${CENARIO_NOMES[estado.cenario] ?? estado.cenario}${estado.clima ? ` · ${estado.clima}` : ""}`}>
+              <Icone nome="espadas-cruzadas" tamanho={15} /> Rodada {estado.rodada}
+              {estado.naoLetal ? " · Não-letal" : ""}
+            </p>
+          )}
         </div>
 
         {/* Topo centro: instrução contextual */}
@@ -5686,13 +6415,92 @@ export function App() {
           </p>
         )}
 
-        {/* Topo direito: altura/terreno da casa em foco + visão tática */}
-        <div className="hud-topo-dir" title={`${LUZ_NOMES[estado.luz]} · grade ${estado.mapa.largura}×${estado.mapa.altura}`}>
-          <p className="hud-terreno">
-            {posicaoTexto(foco.x, foco.y)} · {focoTerreno} · {focoAltura}h
-            {focoOcupante ? ` · ${focoOcupante.nome.replace(/^TESTE — /, "")}` : ""}
-          </p>
-        </div>
+        {/* Topo direito: na masmorra, minimapa do explorado (sem
+            spoiler: só o que o grupo já viu); fora dela, terreno/foco. */}
+        {naMasmorra ? (
+          <button
+            type="button"
+            className="minimapa-masmorra"
+            aria-label={`Minimapa da masmorra: ${progressoAtual?.salasDescobertas ?? 0} salas descobertas, ${progressoAtual?.bausAbertos ?? 0} baús abertos${progressoAtual?.chefaoRevelado ? ", chefão revelado" : ", chefão ainda oculto"}. Toque para abrir o painel da masmorra.`}
+            title="Minimapa — só o explorado aparece. Toque para detalhes e legenda."
+            onClick={() => { setConfirmarGerarMasmorra(false); setMasmorraAberta(true); }}
+          >
+            <svg
+              viewBox={(() => {
+                const exp = estado.masmorra!.explorado.map((k) => k.split(",").map(Number));
+                if (!exp.length) return `0 0 ${estado.mapa.largura} ${estado.mapa.altura}`;
+                const xs = exp.map((q) => q[0] ?? 0); const ys = exp.map((q) => q[1] ?? 0);
+                const x0 = Math.max(0, Math.min(...xs) - 2); const y0 = Math.max(0, Math.min(...ys) - 2);
+                const w = Math.max(14, Math.min(estado.mapa.largura, Math.max(...xs) + 3) - x0);
+                const h = Math.max(10, Math.min(estado.mapa.altura, Math.max(...ys) + 3) - y0);
+                return `${x0} ${y0} ${w} ${h}`;
+              })()}
+              aria-hidden="true"
+              preserveAspectRatio="xMidYMid meet"
+            >
+              {[...exploradoMasmorra].map((k) => {
+                const [x = 0, y = 0] = k.split(",").map(Number);
+                const paredeMini = t.paredes.has(k);
+                return (
+                  <rect
+                    key={k}
+                    x={x} y={y} width={1.02} height={1.02}
+                    fill={paredeMini ? "#3a4157" : "#c9b489"}
+                    opacity={paredeMini ? 0.85 : 0.95}
+                  />
+                );
+              })}
+              {estado.masmorra?.portas
+                .filter((porta) => porta.descoberta && exploradoMasmorra.has(chave(porta.x, porta.y)))
+                .map((porta) => (
+                  <rect
+                    key={porta.id}
+                    x={porta.x + 0.18} y={porta.y + 0.18} width={0.64} height={0.64}
+                    fill={porta.aberta ? "#8a7a55" : porta.trancada ? "#e0a83c" : "#f3d27a"}
+                  />
+                ))}
+              {estado.masmorra?.baus
+                .filter((bau) => exploradoMasmorra.has(chave(bau.x, bau.y)))
+                .map((bau) => (
+                  <circle
+                    key={bau.id}
+                    cx={bau.x + 0.5} cy={bau.y + 0.5} r={0.42}
+                    fill={bau.aberto ? "#7a6a4a" : "#ffd94d"}
+                    stroke="#5c4510" strokeWidth={0.12}
+                  />
+                ))}
+              {progressoAtual?.chefaoRevelado && (() => {
+                const chefao = estado.combatentes.find((c) => c.id === estado.masmorra?.chefaoId);
+                return chefao ? (
+                  <circle
+                    cx={chefao.x + pegada(chefao) / 2} cy={chefao.y + pegada(chefao) / 2}
+                    r={0.85} fill="#d63c2a" stroke="#fff3d6" strokeWidth={0.18}
+                  />
+                ) : null;
+              })()}
+              {estado.combatentes
+                .filter((c) => (c.lado === "heroi" || c.lado === "aliado") && c.pv > 0)
+                .map((c) => (
+                  <circle
+                    key={`mini-${c.id}`}
+                    className="minimapa-grupo"
+                    cx={c.x + 0.5} cy={c.y + 0.5} r={c.lado === "heroi" ? 0.8 : 0.6}
+                    fill="#35d0e6" stroke="#062a33" strokeWidth={0.18}
+                  />
+                ))}
+            </svg>
+            <span className="minimapa-rotulo" aria-hidden="true">
+              🧭 {progressoAtual?.salasDescobertas ?? 0} {(progressoAtual?.salasDescobertas ?? 0) === 1 ? "sala" : "salas"} · {progressoAtual?.bausAbertos ?? 0} {(progressoAtual?.bausAbertos ?? 0) === 1 ? "baú" : "baús"}
+            </span>
+          </button>
+        ) : (
+          <div className="hud-topo-dir" title={`${LUZ_NOMES[estado.luz]} · grade ${estado.mapa.largura}×${estado.mapa.altura}`}>
+            <p className="hud-terreno">
+              {posicaoTexto(foco.x, foco.y)} · {focoTerreno} · {focoAltura}h
+              {focoOcupante ? ` · ${focoOcupante.nome.replace(/^TESTE — /, "")}` : ""}
+            </p>
+          </div>
+        )}
 
         {/* Esquerda: só os tokens da ordem de turnos, sem janela */}
         {hudVisivel && (
@@ -5890,6 +6698,18 @@ export function App() {
                   <Icone nome="fogo" tamanho={18} /> Apagar chamas 🔥
                 </button>
               )}
+              {naMasmorra && (
+                <button
+                  type="button"
+                  className={`hud-botao${daVez.agiu ? " feito" : ""}`}
+                  disabled={ocupado || daVez.agiu}
+                  title="Percepção: procura armadilhas no chão/baú e portas secretas por perto"
+                  aria-label={`Procurar armadilhas e portas secretas com Percepção de ${daVez.nome}`}
+                  onClick={() => { setSubmenu(null); setSelecionadoId(daVez.id); void executarProcurar(); }}
+                >
+                  <Icone nome="lupa" tamanho={18} /> Procurar{daVez.agiu ? " ✓" : ""}
+                </button>
+              )}
               <button
                 type="button"
                 className={`hud-botao ${submenu ? "ativo" : ""}${daVez.agiu ? " feito" : ""}`}
@@ -5907,17 +6727,20 @@ export function App() {
                 </button>
               )}
               <button type="button" className="hud-botao fim" disabled={ocupado} onClick={fimDoTurno}
-                aria-label="Esperar: encerrar o turno escolhendo a direção final">
-                <Icone nome="sono" tamanho={20} /> Esperar
+                aria-label={explorando ? "Passar a vez escolhendo a direção final" : "Esperar: encerrar o turno escolhendo a direção final"}>
+                <Icone nome="sono" tamanho={20} /> {explorando ? "Passar" : "Esperar"}
               </button>
-              <button
-                type="button"
-                className="hud-botao"
-                aria-expanded={fichaAberta}
-                onClick={() => { setSelecionadoId(daVez.id); setFichaAberta((v) => !v); }}
-              >
-                <Icone nome="livro" tamanho={20} /> Status
-              </button>
+              {!explorando && (
+                <button
+                  type="button"
+                  className="hud-botao"
+                  aria-expanded={fichaAberta}
+                  onClick={() => { setSelecionadoId(daVez.id); setFichaAberta((v) => !v); }}
+                >
+                  <Icone nome="livro" tamanho={20} /> Status
+                </button>
+              )}
+              {(!naMasmorra || temAliados) && (
               <button
                 type="button"
                 className={`hud-botao ${autocontrole ? "ativo" : ""}`}
@@ -5931,11 +6754,24 @@ export function App() {
               >
                 <Icone nome="escudo-roxo" tamanho={18} /> Auto {autocontrole ? "●" : "○"}
               </button>
+              )}
             </nav>
           )}
 
           {vezDoHeroi && daVez && hudVisivel && !pendente && !esperandoDirecao && submenu === "agir" && (
             <div className="hud-agir" role="group" aria-label="Agir">
+              {estado.masmorra?.ativa && (
+                <button
+                  type="button"
+                  className="hud-botao largo"
+                  disabled={ocupado || daVez.agiu}
+                  title="Percepção: procura armadilhas no chão/baú e portas secretas por perto (ação padrão)"
+                  aria-label={`Procurar armadilhas e portas secretas com Percepção de ${daVez.nome}`}
+                  onClick={() => { setSubmenu(null); void executarProcurar(); }}
+                >
+                  <Icone nome="lupa" tamanho={18} /> Procurar 🔎
+                </button>
+              )}
               <button
                 type="button"
                 className={`hud-botao largo ${modo === "atacar" ? "ativo" : ""}`}
@@ -6340,25 +7176,40 @@ export function App() {
               onClick={() => setLogAberto((v) => !v)}>
               <Icone nome="pergaminho" tamanho={17} /> Registro
             </button>
-            <button type="button" className="hud-rodape-botao" aria-pressed={!hudVisivel}
-              aria-label="Alternar exibição da HUD" title="Mostrar/esconder a HUD (tecla H)"
-              onClick={() => setHudVisivel((v) => !v)}>
-              <Icone nome="olho" tamanho={16} /> HUD
-            </button>
-            <button type="button" className={`hud-rodape-botao ${mapaAberto ? "ativo" : ""}`} aria-expanded={mapaAberto}
-              onClick={() => { setCenarioSel(estado.cenario); setTamanhoSel("automatico"); setMapaAberto((v) => !v); }}>
-              <Icone nome="pergaminho" tamanho={17} /> Mapa
-            </button>
+            {!naMasmorra && (
+              <>
+                <button type="button" className="hud-rodape-botao" aria-pressed={!hudVisivel}
+                  aria-label="Alternar exibição da HUD" title="Mostrar/esconder a HUD (tecla H)"
+                  onClick={() => setHudVisivel((v) => !v)}>
+                  <Icone nome="olho" tamanho={16} /> HUD
+                </button>
+                <button type="button" className={`hud-rodape-botao ${mapaAberto ? "ativo" : ""}`} aria-expanded={mapaAberto}
+                  onClick={() => { setCenarioSel(estado.cenario); setTamanhoSel("automatico"); setMapaAberto((v) => !v); }}>
+                  <Icone nome="pergaminho" tamanho={17} /> Mapa
+                </button>
+              </>
+            )}
             <button type="button" className="hud-rodape-botao" aria-expanded={fichaAberta}
               onClick={() => setFichaAberta((v) => !v)}>
               <Icone nome="livro" tamanho={17} /> Status
             </button>
+            {!naMasmorra && (
             <button type="button" className={`hud-rodape-botao ${wikiEfeitosAberta ? "ativo" : ""}`} aria-expanded={wikiEfeitosAberta}
               aria-label="Wiki de Efeitos: consultar condições, buffs, debuffs, venenos, doenças e perigos"
               title="Wiki de Efeitos — só consulta; os efeitos entram espontaneamente pelo jogo"
               onClick={() => setWikiEfeitosAberta((v) => !v)}>
               <Icone nome="livro" tamanho={17} /> Wiki
             </button>
+            )}
+            {/* Na masmorra o painel abre pelo minimapa (topo direito). */}
+            {!naMasmorra && (
+            <button type="button" className={`hud-rodape-botao ${masmorraAberta ? "ativo" : ""}`} aria-expanded={masmorraAberta}
+              aria-label="Masmorra: gerar mapa com salas ocultas, armadilhas, baús e chefão, e ver o progresso da exploração"
+              title="Masmorra procedural — salas ocultas, armadilhas, baús e chefão"
+              onClick={() => { setConfirmarGerarMasmorra(false); setMasmorraAberta((v) => !v); }}>
+              <Icone nome="chave" tamanho={17} /> Masmorra
+            </button>
+            )}
             {foraDeCombateDescanso(estado) && (() => {
               const permissao = permissaoDescanso(estado);
               return (
@@ -6378,9 +7229,11 @@ export function App() {
           </div>
           )}
           {/* Dica de atalhos: só desktop com mouse/teclado (CSS) */}
+          {!naMasmorra && (
           <p className="hud-atalhos" aria-hidden="true">
             Setas/WASD cursor · Enter confirma · Esc volta · +/− zoom · F focar · V visão · L registro · H HUD · roda do mouse move a câmera, Ctrl+roda aproxima
           </p>
+          )}
         </div>
 
         {/* Descanso fora de combate: folha inferior com condição da noite,
@@ -6742,6 +7595,217 @@ export function App() {
           <WikiEfeitos estado={estado} onFechar={() => setWikiEfeitosAberta(false)} />
         )}
 
+        {/* Masmorra procedural: progresso sem spoiler + gerar nova */}
+        {masmorraAberta && (
+          <section className="hud-painel hud-masmorra pb-safe" aria-label="Masmorra">
+            <div className="flex items-start gap-2">
+              <p className="hud-nome flex-1">
+                <Icone nome="chave" tamanho={19} /> Masmorra
+                {estado.masmorra?.ativa ? ` — ${estado.masmorra.nome}` : ""}
+              </p>
+              <button type="button" className="hud-botao" aria-label="Fechar painel da masmorra"
+                onClick={() => setMasmorraAberta(false)}>
+                ✕
+              </button>
+            </div>
+            {estado.masmorra?.ativa ? (
+              <>
+                <p className="hud-suave">
+                  {TEMA_MASMORRA_NOMES[estado.masmorra.tema] ?? estado.masmorra.tema} ·{" "}
+                  {TAMANHO_MASMORRA_NOMES[estado.masmorra.tamanho] ?? estado.masmorra.tamanho} ·{" "}
+                  nível {estado.masmorra.nivel}
+                  {estado.masmorra.concluida ? " · concluída 👑" : ""}
+                </p>
+                {(() => {
+                  const progresso = progressoMasmorra(estado) ?? {
+                    salasDescobertas: 0, bausAbertos: 0,
+                    chefaoRevelado: false, chefaoDerrotado: false,
+                  };
+                  return (
+                    <p className="hud-suave">
+                      Salas descobertas: {progresso.salasDescobertas} · baús abertos:{" "}
+                      {progresso.bausAbertos}
+                      {progresso.chefaoDerrotado
+                        ? " · chefão derrotado 👑"
+                        : progresso.chefaoRevelado
+                          ? " · chefão à vista! 👑"
+                          : " · chefão ainda oculto em alguma sala…"}
+                    </p>
+                  );
+                })()}
+                <p className="hud-suave">
+                  <strong>Objetivo:</strong> explore as salas ocultas, saqueie os baús e
+                  derrote o chefão no fundo. Toque numa casa azul para mover; porta/baú
+                  ao lado, toque para interagir; <strong>Procurar</strong> acha armadilhas
+                  e portas secretas. O minimapa só mostra o que você já viu.
+                </p>
+                <ul className="masmorra-legenda" aria-label="Legenda dos selos da masmorra">
+                  <li>🚪 porta fechada</li>
+                  <li>🔒 trancada (Ladinagem, Força ou chave)</li>
+                  <li>? porta secreta descoberta</li>
+                  <li>✨ baú com tesouro</li>
+                  <li>⚠️ armadilha conhecida</li>
+                  <li>✓ sala limpa / baú aberto</li>
+                  <li>👑 chefão (quando revelado)</li>
+                </ul>
+                {vezDoHeroi && daVez && selecionadoEhDaVez && !estado.encerrado && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <button type="button" className="hud-botao" disabled={ocupado || daVez.agiu}
+                      aria-label={`Procurar armadilhas e portas secretas com Percepção de ${daVez.nome}`}
+                      onClick={() => { setMasmorraAberta(false); void executarProcurar(); }}>
+                      <Icone nome="lupa" tamanho={17} /> Procurar 🔎
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="hud-suave">
+                Gere uma masmorra de tamanho variável com várias salas escondidas na
+                névoa, armadilhas, encontros com monstros, baús de tesouro e um chefão
+                na câmara mais profunda. O grupo atual entra pela sala de entrada com
+                PV/PM e itens preservados.
+              </p>
+            )}
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <label htmlFor="masmorra-tamanho-sel">Tamanho</label>
+              <select id="masmorra-tamanho-sel" aria-label="Tamanho da masmorra" className="hud-botao"
+                value={masmorraTamanhoSel} onChange={(e) => setMasmorraTamanhoSel(e.target.value)}>
+                <option value="pequena">Pequena · ~6 salas</option>
+                <option value="media">Média · ~8 salas</option>
+                <option value="grande">Grande · ~11 salas</option>
+                <option value="enorme">Enorme · ~15 salas</option>
+              </select>
+              <label htmlFor="masmorra-tema-sel">Tema</label>
+              <select id="masmorra-tema-sel" aria-label="Tema da masmorra" className="hud-botao"
+                value={masmorraTemaSel} onChange={(e) => setMasmorraTemaSel(e.target.value)}>
+                <option value="cripta">Cripta</option>
+                <option value="caverna">Caverna</option>
+                <option value="ruinas">Ruínas</option>
+                <option value="templo">Templo</option>
+              </select>
+              <label htmlFor="masmorra-nivel-sel">Nível</label>
+              <input id="masmorra-nivel-sel" aria-label="Nível da masmorra" className="hud-botao"
+                type="number" min={1} max={20} value={masmorraNivelSel}
+                onChange={(e) => setMasmorraNivelSel(Number(e.target.value) || 1)}
+                style={{ width: 64 }} />
+              <button type="button" className="hud-botao destaque" disabled={ocupado}
+                aria-label={confirmarGerarMasmorra
+                  ? "Confirmar: gerar masmorra substituindo a cena atual"
+                  : "Gerar masmorra com o grupo atual"}
+                onClick={() => void gerarMasmorraUI()}>
+                <Icone nome="portal-azul" tamanho={18} />{" "}
+                {confirmarGerarMasmorra
+                  ? "Certeza? Substituir a cena"
+                  : estado.masmorra?.ativa
+                    ? "Gerar outra masmorra"
+                    : "Gerar masmorra"}
+              </button>
+              {confirmarGerarMasmorra && (
+                <span className="hud-suave w-full">
+                  Isso substitui a cena atual pela masmorra nova — o grupo entra com
+                  PV/PM e itens de agora.
+                </span>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* Interação com porta/baú da masmorra */}
+        {interacao && estado.masmorra?.ativa && daVez && (() => {
+          const porta = interacao.tipo === "porta"
+            ? estado.masmorra.portas.find((p) => p.id === interacao.id)
+            : undefined;
+          const bau = interacao.tipo === "bau"
+            ? estado.masmorra.baus.find((b) => b.id === interacao.id)
+            : undefined;
+          if (!porta && !bau) return null;
+          const cd = (porta ?? bau)?.cd ?? 15;
+          const trancado = porta ? porta.trancada : !!bau?.trancado;
+          const bonusLadinagem = bonusPericiaMasmorra(daVez, "Ladinagem", daVez.atributos.des);
+          const bonusForca = daVez.atributos.for + Math.floor(daVez.nivel / 2);
+          const temChave = estado.itens.some(
+            (i) => i.quantidade > 0 && /chave/i.test(i.nome),
+          );
+          const semAcao = !explorandoMasmorra(estado) && daVez.agiu;
+          return (
+            <div className="hud-contra hud-interacao" role="group"
+              aria-label={porta ? "Interagir com a porta" : "Interagir com o baú"}>
+              <p className="previa-titulo">
+                {porta
+                  ? porta.secreta
+                    ? "🚪 Porta secreta"
+                    : trancado
+                      ? "🚪 Porta trancada"
+                      : "🚪 Porta fechada"
+                  : trancado
+                    ? "💰 Baú trancado"
+                    : "💰 Baú do tesouro"}
+              </p>
+              <p>
+                {porta
+                  ? "Abrir revela a sala além da porta — pode haver monstros, armadilha ou tesouro."
+                  : bau?.armadilha && bau.armadilhaDetectada && !bau.armadilhaDesarmada
+                    ? `⚠️ Armadilha detectada na tampa: ${bau.armadilha}. Desarme antes de abrir!`
+                    : bau?.armadilha && bau.armadilhaDesarmada
+                      ? "Armadilha da tampa desarmada — pode abrir."
+                      : "Pode estar armadilhado: procure antes ou abra direto e arrisque."}
+              </p>
+              {semAcao && (
+                <p className="hud-suave">
+                  {daVez.nome} já usou a ação padrão neste turno — interaja no próximo.
+                </p>
+              )}
+              <div className="flex flex-wrap gap-1.5">
+                {!trancado && (
+                  <button type="button" className="hud-botao pronto flex-1" disabled={ocupado || semAcao}
+                    aria-label={porta ? "Abrir a porta e revelar a sala" : "Abrir o baú"}
+                    onClick={() => void executarInteracao("abrir")}>
+                    {porta ? "🚪 Abrir" : "💰 Abrir"}
+                  </button>
+                )}
+                {trancado && (
+                  <>
+                    <button type="button" className="hud-botao flex-1" disabled={ocupado || semAcao}
+                      aria-label={`Destrancar com Ladinagem ${bonusLadinagem >= 0 ? "+" : ""}${bonusLadinagem} contra CD ${cd}`}
+                      onClick={() => void executarInteracao("destrancar")}>
+                      🔓 Ladinagem {bonusLadinagem >= 0 ? "+" : ""}{bonusLadinagem} vs CD {cd}
+                    </button>
+                    <button type="button" className="hud-botao flex-1" disabled={ocupado || semAcao}
+                      aria-label={`Arrombar com Força ${bonusForca >= 0 ? "+" : ""}${bonusForca} contra CD ${cd + 2}`}
+                      onClick={() => void executarInteracao("arrombar")}>
+                      💥 Arrombar {bonusForca >= 0 ? "+" : ""}{bonusForca} vs CD {cd + 2}
+                    </button>
+                    {temChave && (
+                      <button type="button" className="hud-botao flex-1" disabled={ocupado || semAcao}
+                        aria-label="Usar uma chave da bolsa para destrancar"
+                        onClick={() => void executarInteracao("chave")}>
+                        🗝️ Usar chave
+                      </button>
+                    )}
+                  </>
+                )}
+                {bau && bau.armadilha && bau.armadilhaDetectada && !bau.armadilhaDesarmada && (
+                  <button type="button" className="hud-botao flex-1" disabled={ocupado || semAcao}
+                    aria-label={`Desarmar a armadilha do baú com Ladinagem contra CD ${cd}`}
+                    onClick={() => void executarInteracao("desarmar")}>
+                    🪤 Desarmar vs CD {cd}
+                  </button>
+                )}
+                <button type="button" className="hud-botao flex-1" disabled={ocupado || semAcao}
+                  aria-label="Procurar armadilhas e portas secretas por perto com Percepção"
+                  onClick={() => void executarInteracao("procurar")}>
+                  🔎 Procurar
+                </button>
+                <button type="button" className="hud-botao cancelar flex-1"
+                  aria-label="Fechar interação"
+                  onClick={() => setInteracao(null)}>
+                  Fechar
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Menu Mapa (sobreposto) */}
         {mapaAberto && (
           <section className="hud-painel hud-mapa pb-safe" aria-label="Menu do mapa">
@@ -6900,6 +7964,13 @@ export function App() {
               .join(" · ")}
             . Volte ao chat para continuar a história — o mestre lê o resultado daqui.
           </p>
+          {estado.masmorra?.ativa && (
+            <p className="hud-suave">
+              🗝️ {estado.masmorra?.nome}: {progressoMasmorra(estado)?.salasDescobertas ?? 0}{" "}
+              salas descobertas · {progressoMasmorra(estado)?.bausAbertos ?? 0} baús abertos
+              {estado.masmorra?.concluida ? " · masmorra concluída 👑" : ""}.
+            </p>
+          )}
           <div className="mt-3 flex flex-wrap justify-center gap-2">
             <button type="button" className="hud-botao destaque" onClick={() => setFimVisto(true)}>
               <Icone nome="olho" tamanho={19} /> Ver campo

@@ -151,7 +151,7 @@ function Camada({
 // Piso CraftPix de cada cenário (autotile: variação por casa + bordas)
 // ---------------------------------------------------------------------------
 
-function pisoCp(cenario: string, tipo: string, rotulo: string, desenho: string, x: number, y: number): NomeCp {
+function pisoCp(cenario: string, tipo: string, rotulo: string, desenho: string, x: number, y: number, masmorra = false): NomeCp {
   const r = norm(rotulo);
   // Terrenos de autotile (água, caminho, tapete, passarela, gelo, areia,
   // terra arada, calçada) NÃO são um tile quadrado: são desenhados como
@@ -174,7 +174,9 @@ function pisoCp(cenario: string, tipo: string, rotulo: string, desenho: string, 
         ? variante(x, y, ["grama-flores", "grama-flores-2"], 3)
         : variante(x, y, ["grama-1", "grama-2", "grama-3", "grama-1"], 1);
     case "cripta":
-      return "pedra-cripta";
+      // Masmorra: laje gasta de vez em quando quebra a repetição do
+      // mesmo tile cinza em todas as casas.
+      return masmorra && hash(x, y, 2) > 0.82 ? "pedra-laje" : "pedra-cripta";
     case "rua":
       return "pedra-rua";
     case "estrada":
@@ -184,9 +186,9 @@ function pisoCp(cenario: string, tipo: string, rotulo: string, desenho: string, 
     case "navio":
       return "madeira-1";
     case "caverna":
-      return "pedra-caverna";
+      return masmorra && hash(x, y, 2) > 0.85 ? "pedra-cripta" : "pedra-caverna";
     case "templo":
-      return "pedra-templo";
+      return masmorra && hash(x, y, 2) > 0.82 ? "pedra-laje" : "pedra-templo";
     case "pantano":
       return variante(x, y, ["lama", "lama", "lama", "lama-2"], 1);
     case "neve":
@@ -196,6 +198,8 @@ function pisoCp(cenario: string, tipo: string, rotulo: string, desenho: string, 
     case "praia":
       return "areia-praia";
     case "ruinas":
+      // Masmorra de ruínas é interior de pedra, não gramado.
+      if (masmorra) return variante(x, y, ["pedra-laje", "pedra-rua", "pedra-laje"], 1);
       return hash(x, y, 2) > 0.9
         ? "pedra-laje"
         : variante(x, y, ["grama-escura", "grama-2", "grama-escura", "grama-1"], 1);
@@ -209,17 +213,20 @@ function pisoCp(cenario: string, tipo: string, rotulo: string, desenho: string, 
 }
 
 /** Parede CraftPix do cenário, com janela/fachada quando encara o piso. */
-function paredeCp(cenario: string, rotulo: string, x: number, y: number, sulLivre: boolean): NomeCp {
+function paredeCp(cenario: string, rotulo: string, x: number, y: number, sulLivre: boolean, masmorra = false): NomeCp {
   const r = norm(rotulo);
   if (r.includes("janela")) return "parede-janela";
   if (r.includes("fachada")) return "parede-fachada";
   if (r.includes("rocha") || cenario === "caverna") return "parede-rocha";
   if (cenario === "neve") return "parede-neve";
-  if (cenario === "cripta") return variante(x, y, ["parede-cripta", "parede-cripta", "parede-musgo"], 4);
-  if (cenario === "templo") return sulLivre && hash(x, y, 8) > 0.78 ? "parede-janela" : "parede-templo";
+  // Masmorra: nada de parede-musgo (lia como grama/vegetação e
+  // confundia parede com chão verde); o filtro escuro no TileArte
+  // tira o musgo do próprio tile da cripta.
+  if (cenario === "cripta") return masmorra ? "parede-cripta" : variante(x, y, ["parede-cripta", "parede-cripta", "parede-musgo"], 4);
+  if (cenario === "templo") return !masmorra && sulLivre && hash(x, y, 8) > 0.78 ? "parede-janela" : "parede-templo";
   if (cenario === "navio") return "parede-madeira";
   if (cenario === "deserto" || cenario === "praia") return "parede-deserto";
-  if (cenario === "ruinas") return variante(x, y, ["parede-musgo", "parede-pedra"], 4);
+  if (cenario === "ruinas") return masmorra ? variante(x, y, ["parede-pedra", "parede-pedra", "parede-musgo"], 4) : variante(x, y, ["parede-musgo", "parede-pedra"], 4);
   if (cenario === "floresta" || cenario === "pantano" || cenario === "campo" || cenario === "estrada") {
     return variante(x, y, ["parede-musgo", "parede-pedra"], 4);
   }
@@ -802,6 +809,9 @@ export interface TileProps {
   nivel?: number;
   escuro?: boolean;
   vizinhos?: VizinhosTile;
+  // Masmorra procedural: paleta de pedra escura, corredor de lajes e
+  // porta/baú/tocha maiores e legíveis.
+  masmorra?: boolean;
 }
 
 const ehParede = (categoria: string) => categoria === "parede";
@@ -1020,12 +1030,15 @@ function AguaAutotile({ cenario, rotulo, x, y, vizinhos }: {
 }
 
 /** Caminho/estrada/calçada autotile: borda de terra, leito e pedrinhas. */
-function CaminhoAutotile({ categoria, cenario, x, y, vizinhos }: {
+function CaminhoAutotile({ categoria, cenario, x, y, vizinhos, masmorra = false }: {
   categoria: string; cenario: string; rotulo: string; x: number; y: number; vizinhos?: VizinhosTile;
+  masmorra?: boolean;
 }) {
   const m = mascaraDe(categoria, vizinhos);
   const onda = ondulacoes(x, y, 2.3);
-  const calcada = categoria === "calcada" || (cenario === "rua" && categoria === "caminho");
+  // Corredor de masmorra: lajes claras sobre o piso escuro — o caminho
+  // entre salas se lê de relance, sem virar trilha de terra.
+  const calcada = categoria === "calcada" || (cenario === "rua" && categoria === "caminho") || masmorra;
   const neve = cenario === "neve";
   const deserto = cenario === "deserto" || cenario === "praia";
   const borda = calcada ? "#7d7668" : neve ? "#93bcd6" : deserto ? "#c49a58" : "#8a6a42";
@@ -1445,6 +1458,7 @@ function CanalLigacao({ cenario, categoria, x, y, vizinhos }: {
 // do arrasto) redesenhava SVG + camadas do atlas à toa.
 export const TileArte = memo(function TileArte({
   cenario, tipo, rotulo = "", tileCustom = "", x, y, nivel = 0, escuro = false, vizinhos,
+  masmorra = false,
 }: TileProps) {
   const desenho = tileCustom ? desenhoDoRotulo(tileCustom, tipo) || norm(tileCustom) : desenhoDoRotulo(rotulo, tipo);
   const rotuloEfetivo = tileCustom || rotulo;
@@ -1458,7 +1472,10 @@ export const TileArte = memo(function TileArte({
   const espelho = hash(x, y, 3) > 0.5;
   const natural = ["arvore", "pinheiro", "palmeira", "arbusto", "pedra", "cacto", "arvore-morta", "planta-vermelha"].includes(desenho);
   const escalaObjeto = natural ? 0.93 + hash(x, y, 141) * 0.16 : 1;
-  const tamanhoObjeto = objeto ? Math.round(objeto.tamanho * escalaObjeto) : 0;
+  const tamanhoObjeto = objeto
+    ? Math.round(objeto.tamanho * escalaObjeto *
+        (masmorra && ["porta", "bau", "tocha", "escada"].includes(desenho) ? 1.18 : 1))
+    : 0;
   const desvioX = natural ? (hash(x, y, 142) - 0.5) * 5 : 0;
   return (
     <span
@@ -1467,19 +1484,25 @@ export const TileArte = memo(function TileArte({
     >
       {ehParedeCasa ? (
         <Camada
-          nome={paredeCp(cenario, rotuloEfetivo, x, y, !vizinhos || !ehParede(vizinhos.sul))}
+          nome={paredeCp(cenario, rotuloEfetivo, x, y, !vizinhos || !ehParede(vizinhos.sul), masmorra)}
           tamanho={44}
           esquerda={0}
           topo={0}
           espelho={espelho}
+          filtro={masmorra
+            ? cenario === "caverna"
+              ? "brightness(0.82) saturate(0.8)"
+              : "saturate(0.32) brightness(0.68) contrast(1.1)"
+            : undefined}
         />
       ) : (
         <Camada
-          nome={pisoCp(cenario, tipo, rotuloEfetivo, desenho, x, y)}
+          nome={pisoCp(cenario, tipo, rotuloEfetivo, desenho, x, y, masmorra)}
           tamanho={44}
           esquerda={0}
           topo={0}
           espelho={espelho && categoria !== "agua"}
+          filtro={masmorra && cenario !== "ruinas" ? "brightness(0.92) saturate(0.85)" : undefined}
         />
       )}
       <svg
@@ -1494,7 +1517,7 @@ export const TileArte = memo(function TileArte({
           <AguaAutotile cenario={cenario} rotulo={rotuloEfetivo} x={x} y={y} vizinhos={vizinhos} />
         )}
         {(categoria === "caminho" || categoria === "calcada") && (
-          <CaminhoAutotile categoria={categoria} cenario={cenario} rotulo={rotuloEfetivo} x={x} y={y} vizinhos={vizinhos} />
+          <CaminhoAutotile categoria={categoria} cenario={cenario} rotulo={rotuloEfetivo} x={x} y={y} vizinhos={vizinhos} masmorra={masmorra} />
         )}
         {categoria === "tapete" && (
           <TapeteAutotile cenario={cenario} x={x} y={y} vizinhos={vizinhos} />

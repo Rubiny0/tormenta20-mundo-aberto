@@ -82,6 +82,15 @@ COMBATE E REGRAS DA CASA
   Defesa. Efeitos/condições/buffs valem com mecânica real.
 - Sprite vira só agindo de verdade, em 4 direções, e fica travado.
 
+MASMORRA, PARTY E COMPANHIA
+- Masmorra procedural no Campo: tamanho variável, salas/armadilhas/
+  baús/chefão escondidos na névoa, tochas, minimapa sem spoiler,
+  Mover/Procurar/Agir/Passar; principal mudou no Painel, o Campo troca
+  o herói da cena sozinho.
+- Party espontânea: NPC convencido, querendo se juntar ou pago
+  (mercenário, custo/prazo) — você decide aceitar. Mascotes, montarias
+  e carroças com ficha, carga, viagem e combate pelas regras do livro.
+
 COMANDOS NO CHAT
 /ficha /status /inventario /mapa /missoes /npcs /reputacao /resumo
 /regras /salvar

@@ -8,6 +8,13 @@
       "when": 1798048978085,
       "tag": "0001_initial",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1798087505525,
+      "tag": "0002_trocar_heroi_da_masmorra_pela_principal_atual",
+      "breakpoints": true
     }
   ]
 }

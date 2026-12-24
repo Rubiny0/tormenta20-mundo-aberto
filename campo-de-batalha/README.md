@@ -82,6 +82,17 @@ chapadas, sombra em dois tons, contorno de tinta).
 - **Apresentação**: vinheta na ação, d20 animado no número real com a conta,
   dano/Esquivou/Defendeu/cura sobre o alvo, faixa de turno, cut-in estilo
   Grand Chase/Elsword nas habilidades especiais e magias.
+- **Masmorra procedural** (`gerarMasmorra`, `server/src/masmorra.ts` +
+  `client/src/masmorra.ts`): tamanho variável (pequena/média/grande/
+  enorme), salas ligadas por corredores, portas comuns/trancadas/uma
+  secreta, armadilhas escondidas, baús (alguns trancados/armadilhados),
+  encontros e sala do chefão, tudo sob névoa de guerra — sala não
+  revelada não mostra tile, token nem rótulo, monstro dormente fora do
+  turno, minimapa sem spoiler. Temas: cripta, caverna, ruínas e templo.
+- **Troca de herói em cena** (`batalhaTrocarHeroi`): troca só o
+  personagem principal pelo principal atual do Painel de Personagens
+  (ficha e artes), sem tocar cena, mapa, masmorra, posição nem vez —
+  inclusive quando a cena/masmorra nasceu com outro herói.
 - **Biblioteca genérica** de criaturas em Lodoss (goblins, esqueletos,
   cultista de Tenebra, orc saqueador, salteadora, lobo cinzento, escorpião
   gigante, saqueadora qareen, arqueiro do deserto, cavaleiro) com retrato,
@@ -89,8 +100,10 @@ chapadas, sombra em dois tons, contorno de tinta).
   de Personagens.
 
 Nasce **vazio**: sem personagens, estado de batalha ou histórico de nenhuma
-campanha. O mestre monta cada confronto pela ação `batalhaEncontro` e lê o
-resultado com `batalhaResumo`.
+campanha. O mestre monta cada confronto pela ação `batalhaEncontro` (ou
+`gerarMasmorra` para masmorra procedural), troca o principal com
+`batalhaTrocarHeroi` quando o jogador trocar de personagem no Painel e lê
+o resultado com `batalhaResumo`.
 
 **Para instalar no seu Muse, siga o [INSTALAR.md](INSTALAR.md).**
 

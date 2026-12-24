@@ -17,14 +17,19 @@
 //   batalhaResumo    — lê só o resultado, leve e sem artes/base64
 //   batalhaSalvar    — grava o snapshot versionado depois de uma ação
 //   batalhaDirecao   — gira um combatente (direção final do Esperar)
+//   batalhaTrocarHeroi — troca o principal (ficha/artes do Painel) sem
+//                      tocar cena, mapa, masmorra, posição nem vez
 //   batalhaReiniciar — volta ao confronto inicial guardado
 //   montarCenario    — gera o mapa de um cenário por tipo de local
+//   gerarMasmorra    — gera masmorra procedural oculta (salas/portas/
+//                      armadilhas/encontros/baús/chefão) com o grupo atual
 //   encerrarCombate  — arquiva e limpa o campo
 //   historico        — combates encerrados de quem instalou
 
 import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
 import { desc, eq } from "drizzle-orm";
 import * as schema from "./schema";
+import { gerarMasmorra as gerarMasmorraProcedural } from "./masmorra";
 
 const inteiro = (min: number, max: number) => z.number().int().min(min).max(max);
 
@@ -410,6 +415,11 @@ const combatenteBase = {
   cutin: arteImagemSchema(400000),
   // Presença na cena: presente, escondido ou fora (fugiu/caiu/teleportou).
   situacao: z.enum(["presente", "escondido", "fora"]).default("presente"),
+  // Sala da masmorra onde o participante nasceu ("" fora de masmorra):
+  // inimigo/neutro de sala ainda não revelada fica DORMENTE — fora do
+  // turno, sem token na tela e sem ser alvo — até a porta abrir ou o
+  // grupo entrar na sala.
+  salaId: textoCortado(40).default(""),
   moveu: z.boolean().default(false),
   agiu: z.boolean().default(false),
   // Legado do contador antigo de caído (3 turnos): mantido só para estado
@@ -608,6 +618,78 @@ const descansoCenaSchema = z.object({
   atividades: listaCortada(atividadeDescansoSchema, 30).default([]),
 });
 
+// Masmorra procedural (mecânica de exploração): mapa de tamanho
+// variável com várias salas ligadas por corredores, portas comuns/
+// trancadas/secretas, armadilhas escondidas (casas de perigo com
+// vínculo ao pisar), encontros dormentes por sala, baús de tesouro e
+// chefão na sala do fundo. O conteúdo nasce OCULTO: névoa de guerra
+// sobre o não explorado (explorado), sala só revela ao abrir a porta
+// ou entrar, armadilha só aparece ao disparar ou ser detectada no
+// Procurar (detectadas) e monstro de sala não revelada não entra no
+// turno nem aparece na tela. Vitória = chefão derrotado sem inimigo
+// revelado de pé; entre combates vale exploração livre (grupo segue o
+// principal). Gerada por gerarMasmorra ou batalhaEncontro com
+// masmorra: { tamanho, tema, nivel }.
+const salaMasmorraSchema = z.object({
+  id: textoCortado(40),
+  nome: textoCortado(60).default("Sala"),
+  tipo: z
+    .enum(["entrada", "combate", "armadilha", "tesouro", "descanso", "chefao", "vazia"])
+    .default("combate"),
+  x: inteiro(0, 99), y: inteiro(0, 99),
+  largura: inteiro(1, 40), altura: inteiro(1, 40),
+  revelada: z.boolean().default(false),
+  limpa: z.boolean().default(false),
+});
+const portaMasmorraSchema = z.object({
+  id: textoCortado(40),
+  x: inteiro(0, 99), y: inteiro(0, 99),
+  // Sala além da porta: abrir revela a sala e acorda os monstros dela.
+  salaId: textoCortado(40).default(""),
+  aberta: z.boolean().default(false),
+  trancada: z.boolean().default(false),
+  // CD de Ladinagem para destrancar (arrombar com Força é CD + 2).
+  cd: inteiro(5, 40).default(15),
+  // Porta secreta: parede comum até o Procurar descobrir.
+  secreta: z.boolean().default(false),
+  descoberta: z.boolean().default(false),
+});
+const bauMasmorraSchema = z.object({
+  id: textoCortado(40),
+  x: inteiro(0, 99), y: inteiro(0, 99),
+  salaId: textoCortado(40).default(""),
+  aberto: z.boolean().default(false),
+  trancado: z.boolean().default(false),
+  cd: inteiro(5, 40).default(15),
+  // Armadilha da tampa ("" = sem): dispara ao abrir sem desarmar.
+  armadilha: textoCortado(60).default(""),
+  armadilhaDetectada: z.boolean().default(false),
+  armadilhaDesarmada: z.boolean().default(false),
+  // Tesouro em texto (o mestre lê no resumo e atualiza o Painel) e os
+  // itens que entram na bolsa do grupo ao abrir.
+  tesouro: listaCortada(textoCortado(80), 8).default([]),
+  itens: listaCortada(itemSchema, 6).default([]),
+});
+const masmorraSchema = z.object({
+  ativa: z.boolean().default(true),
+  nome: textoCortado(80).default("Masmorra"),
+  tema: z.enum(["cripta", "caverna", "ruinas", "templo"]).default("cripta"),
+  tamanho: z.enum(["pequena", "media", "grande", "enorme"]).default("media"),
+  nivel: inteiro(1, 20).default(1),
+  seed: inteiro(0, 999999999).default(0),
+  salas: listaCortada(salaMasmorraSchema, 40).default([]),
+  portas: listaCortada(portaMasmorraSchema, 60).default([]),
+  baus: listaCortada(bauMasmorraSchema, 30).default([]),
+  // Casas já vistas pelo grupo ("x,y"): névoa de guerra fora daqui;
+  // casa explorada fora da vista atual fica em memória escurecida.
+  explorado: listaCortada(textoCortado(10), 10000).default([]),
+  // Armadilhas detectadas no Procurar ("x,y"): passam a aparecer.
+  detectadas: listaCortada(textoCortado(10), 200).default([]),
+  chefaoId: textoCortado(60).nullable().default(null),
+  concluida: z.boolean().default(false),
+});
+export type Masmorra = z.infer<typeof masmorraSchema>;
+
 const estadoSchema = z.object({
   cena: z.string().trim().min(1).max(120),
   descricao: textoCortado(1200).default(""),
@@ -655,6 +737,10 @@ const estadoSchema = z.object({
   // válido; após encerrar o combate o botão Descanso abre a mesma
   // tela deduzida de cenário/local/hora/clima/estado do grupo).
   descansoCena: descansoCenaSchema.nullable().default(null),
+  // Masmorra procedural ativa (salas ocultas, portas, baús, chefão,
+  // névoa de guerra). null = cena comum, sem mecânica de masmorra;
+  // estado salvo antigo continua válido.
+  masmorra: masmorraSchema.nullable().default(null),
   ultimoDescanso: z
     .object({
       condicao: z.enum(["ruim", "normal", "confortavel", "luxuosa"]),
@@ -1593,6 +1679,135 @@ function slug(nome: string, usados: Set<string>): string {
   return id;
 }
 
+// ---------------------------------------------------------------------------
+// Masmorra procedural: monta o estado completo a partir do grupo
+// (principal + aliados + neutros presentes, com PV/PM/itens/artes
+// preservados) e da geração oculta (salas/portas/armadilhas/baús/
+// encontros dormentes/chefão). O grupo nasce na sala de entrada, a
+// vez é do principal e a exploração começa sem nenhum monstro visível.
+// ---------------------------------------------------------------------------
+const configMasmorraSchema = z.object({
+  // Tamanho variável da masmorra: pequena ~6 salas, média ~8,
+  // grande ~11, enorme ~15 (grade e salas variam com a seed).
+  tamanho: z.enum(["pequena", "media", "grande", "enorme"]).default("media"),
+  // Tema/local: cripta, caverna, ruinas ou templo (cenário e monstros).
+  tema: z.enum(["cripta", "caverna", "ruinas", "templo"]).default("cripta"),
+  // Nível do grupo para escalar monstros/armadilhas/tesouro;
+  // omitido = nível médio do grupo.
+  nivel: inteiro(1, 20).optional(),
+  seed: z.number().int().optional(),
+  // Nome próprio da masmorra; omitido = nome gerado pelo tema.
+  nome: textoCortado(80).default(""),
+});
+
+function montarEstadoMasmorra(opcoes: {
+  atual: Estado | null;
+  grupo: Combatente[];
+  itens: Estado["itens"];
+  config: z.infer<typeof configMasmorraSchema>;
+  cena?: string;
+  descricao?: string;
+  aliadosAutocontrole?: boolean;
+}): Estado {
+  const { atual, grupo, config } = opcoes;
+  const nivel =
+    config.nivel ??
+    Math.max(
+      1,
+      Math.round(
+        grupo.reduce((soma, c) => soma + c.nivel, 0) / Math.max(1, grupo.length),
+      ),
+    );
+  let seed = (config.seed ?? Math.floor(Math.random() * 1_000_000)) >>> 0;
+  let geracao = null as ReturnType<typeof gerarMasmorraProcedural> | null;
+  for (let tentativa = 0; tentativa < 12 && !geracao; tentativa++) {
+    try {
+      geracao = gerarMasmorraProcedural({
+        tamanho: config.tamanho, tema: config.tema, nivel,
+        seed, nome: config.nome,
+        grupo: grupo.map((c) => ({ id: c.id, nome: c.nome, lado: c.lado })),
+      });
+    } catch {
+      seed = (seed + 7919) >>> 0;
+    }
+  }
+  if (!geracao) throw new Error("Não consegui gerar a masmorra — tente de novo.");
+  const posicaoPorId = new Map(geracao.posicoesGrupo.map((p) => [p.id, p]));
+  const grupoNaEntrada: Combatente[] = grupo.map((c) => {
+    const posicao = posicaoPorId.get(c.id);
+    return {
+      ...c,
+      x: posicao?.x ?? c.x, y: posicao?.y ?? c.y,
+      salaId: geracao.salaEntradaId,
+      moveu: false, agiu: false, reacoesUsadas: 0,
+      // Breu da cena anterior não acompanha: a masmorra nova tem luz
+      // de tocha. O resto da ficha (PV/PM/condições/itens) é preservado.
+      condicoes: c.condicoes.filter(
+        (cond) => !/^escurid/i.test(cond.normalize("NFD").replace(/[̀-ͯ]/g, "")),
+      ),
+      situacao: c.situacao === "fora" ? "presente" : c.situacao,
+    };
+  });
+  const inimigos: Combatente[] = geracao.inimigos.map((bruto) =>
+    combatenteSchema.parse(bruto),
+  );
+  // Teto de 30 combatentes: chefão e lacaios da câmara entram antes
+  // dos monstros das outras salas — o boss nunca é cortado.
+  const chefaoGerado = inimigos.find((c) => c.id === geracao.masmorra.chefaoId);
+  const inimigosPriorizados = [...inimigos].sort((a, b) => {
+    const peso = (c: Combatente) =>
+      c.id === geracao.masmorra.chefaoId
+        ? 0
+        : chefaoGerado && c.salaId === chefaoGerado.salaId
+          ? 1
+          : 2;
+    return peso(a) - peso(b);
+  });
+  const combatentes = [...grupoNaEntrada, ...inimigosPriorizados].slice(0, 30);
+  const ordem = [...combatentes]
+    .sort((a, b) => b.iniciativa - a.iniciativa)
+    .map((c) => c.id);
+  const heroi = combatentes.find((c) => c.lado === "heroi");
+  const masmorra = masmorraSchema.parse(geracao.masmorra);
+  const tamanhoNome = {
+    pequena: "pequena", media: "média", grande: "grande", enorme: "enorme",
+  }[config.tamanho];
+  return {
+    cena: opcoes.cena?.trim() || geracao.nome,
+    descricao: opcoes.descricao?.trim() || geracao.descricao,
+    cenario: geracao.cenario,
+    luz: geracao.luz,
+    rodada: 1,
+    // Exploração: a vez começa (e volta) no personagem principal.
+    turnoIndice: Math.max(0, ordem.indexOf(heroi?.id ?? ordem[0] ?? "")),
+    ordem,
+    combatentes,
+    mapa: mapaSchema.parse(geracao.mapa),
+    itens: opcoes.itens,
+    log: [
+      `🗝️ ${geracao.nome} (masmorra ${tamanhoNome}): o grupo desce pela escadaria da entrada, à luz das tochas. O resto está oculto atrás das portas.`,
+      "🧭 Toque numa casa azul para mover. Porta ou baú ao lado: toque para interagir. Procurar acha armadilhas e portas secretas. Ache o chefão no fundo.",
+      "⚔️ TURNO 1",
+    ],
+    naoLetal: atual?.naoLetal ?? false,
+    aliadosAutocontrole:
+      opcoes.aliadosAutocontrole ?? atual?.aliadosAutocontrole ?? true,
+    clima: "",
+    situacoes: [],
+    armadilhasDisparadas: [],
+    encerrado: null,
+    descansoCondicao: "ruim",
+    descansoLocal: "",
+    descansoCena: null,
+    masmorra,
+    ultimoDescanso: atual?.ultimoDescanso ?? null,
+    versao: (atual?.versao ?? 0) + 1,
+    atualizadoEm: new Date().toISOString(),
+    geracao: (atual?.geracao ?? 0) + 1,
+    clienteSeq: 0,
+  };
+}
+
 /** Resumo leve do combate, SEM artes/base64: é o que o mestre lê para
  *  ver o resultado (rodada, vez, encerrado, PV/PM de cada um, itens e
  *  log recente) sem truncamento pelo tamanho do estado completo. */
@@ -1648,6 +1863,35 @@ const resumoSchema = z.object({
   // encerrou o descanso na tela. null = sem cena declarada.
   descansoCena: descansoCenaSchema.nullable(),
   ultimoDescanso: estadoSchema.shape.ultimoDescanso,
+  // Progresso da masmorra para o mestre narrar (o jogador não vê o
+  // total nem o conteúdo oculto): salas descobertas/total com tipo,
+  // portas abertas/trancadas/secretas, baús abertos com o tesouro
+  // coletado, armadilhas disparadas/detectadas e o chefão.
+  masmorra: z
+    .object({
+      nome: z.string(), tema: z.string(), tamanho: z.string(),
+      nivel: z.number(), concluida: z.boolean(),
+      salasDescobertas: z.number(), salasTotal: z.number(),
+      salas: z.array(
+        z.object({
+          nome: z.string(), tipo: z.string(),
+          revelada: z.boolean(), limpa: z.boolean(),
+        }),
+      ),
+      portasAbertas: z.number(), portasTotal: z.number(),
+      portasTrancadas: z.number(), portasSecretasDescobertas: z.number(),
+      bausAbertos: z.number(), bausTotal: z.number(),
+      tesourosColetados: z.array(z.string()),
+      armadilhasDisparadas: z.number(), armadilhasDetectadas: z.number(),
+      casasExploradas: z.number(),
+      chefao: z
+        .object({
+          nome: z.string(), pv: z.number(), pvMax: z.number(),
+          revelado: z.boolean(), derrotado: z.boolean(),
+        })
+        .nullable(),
+    })
+    .nullable(),
 });
 type Resumo = z.infer<typeof resumoSchema>;
 
@@ -1705,6 +1949,109 @@ function montarResumo(estado: Estado | null): Resumo | null {
     descansoCondicao: estado.descansoCondicao,
     descansoCena: estado.descansoCena,
     ultimoDescanso: estado.ultimoDescanso,
+    masmorra: estado.masmorra
+      ? (() => {
+          const m = estado.masmorra;
+          const chefao = estado.combatentes.find((c) => c.id === m.chefaoId);
+          const salaChefao = m.salas.find((sala) => sala.id === chefao?.salaId);
+          return {
+            nome: m.nome, tema: m.tema, tamanho: m.tamanho,
+            nivel: m.nivel, concluida: m.concluida,
+            salasDescobertas: m.salas.filter((sala) => sala.revelada).length,
+            salasTotal: m.salas.length,
+            salas: m.salas.map((sala) => ({
+              nome: sala.nome, tipo: sala.tipo,
+              revelada: sala.revelada, limpa: sala.limpa,
+            })),
+            portasAbertas: m.portas.filter((porta) => porta.aberta).length,
+            portasTotal: m.portas.length,
+            portasTrancadas: m.portas.filter(
+              (porta) => porta.trancada && !porta.aberta,
+            ).length,
+            portasSecretasDescobertas: m.portas.filter(
+              (porta) => porta.secreta && porta.descoberta,
+            ).length,
+            bausAbertos: m.baus.filter((bau) => bau.aberto).length,
+            bausTotal: m.baus.length,
+            tesourosColetados: m.baus
+              .filter((bau) => bau.aberto)
+              .flatMap((bau) => bau.tesouro),
+            armadilhasDisparadas: estado.armadilhasDisparadas.length,
+            armadilhasDetectadas: m.detectadas.length,
+            casasExploradas: m.explorado.length,
+            chefao: chefao
+              ? {
+                  nome: chefao.nome, pv: chefao.pv, pvMax: chefao.pvMax,
+                  revelado: !!salaChefao?.revelada,
+                  derrotado: chefao.pv <= 0,
+                }
+              : null,
+          };
+        })()
+      : null,
+  };
+}
+
+/** Troca SOMENTE o personagem principal do estado (principal mudou no
+ *  Painel, ou a cena/masmorra foi gerada com um herói antigo): o novo
+ *  herói entra com a ficha e as artes enviadas pelo mestre, mas na
+ *  mesma casa, direção, sala, movimento/ação já gastos e lugar na
+ *  ordem de turno do antigo — cena, mapa, masmorra (salas ocultas,
+ *  portas, baús, armadilhas, chefão), aliados, inimigos e rodada não
+ *  mudam. Geração nova invalida snapshot da tela com o herói antigo. */
+function trocarHeroiNoEstado(
+  estado: Estado,
+  novo: Combatente,
+  itens?: Estado["itens"],
+): Estado | null {
+  const indice = estado.combatentes.findIndex((c) => c.lado === "heroi");
+  const antigo = estado.combatentes[indice];
+  if (indice < 0 || !antigo) return null;
+  const combatente: Combatente = {
+    ...novo,
+    lado: "heroi",
+    x: antigo.x,
+    y: antigo.y,
+    direcao: antigo.direcao,
+    salaId: antigo.salaId,
+    moveu: antigo.moveu,
+    agiu: antigo.agiu,
+    situacao: "presente",
+    marcaAlvoId: null,
+    carregadoPorId: null,
+  };
+  const combatentes = [...estado.combatentes];
+  combatentes[indice] = combatente;
+  const ordem = estado.ordem.map((id) =>
+    id === antigo.id ? combatente.id : id,
+  );
+  if (!ordem.includes(combatente.id)) {
+    ordem.splice(Math.min(estado.turnoIndice, ordem.length), 0, combatente.id);
+  }
+  const descansoCena = estado.descansoCena
+    ? {
+        ...estado.descansoCena,
+        atividades: estado.descansoCena.atividades.map((a) =>
+          a.combatenteId === antigo.id
+            ? { ...a, combatenteId: combatente.id, nome: combatente.nome }
+            : a,
+        ),
+      }
+    : null;
+  return {
+    ...estado,
+    combatentes,
+    ordem,
+    itens: itens ?? estado.itens,
+    descansoCena,
+    log: [
+      ...estado.log,
+      `🦸 ${combatente.nome} entrou no lugar de ${antigo.nome} — mesma cena, mesma posição e mesma vez.`,
+    ].slice(-160),
+    versao: estado.versao + 1,
+    geracao: estado.geracao + 1,
+    clienteSeq: 0,
+    atualizadoEm: new Date().toISOString(),
   };
 }
 
@@ -1736,7 +2083,7 @@ export const Actions = {
 
   batalhaResumo: defineAction({
     description:
-      "Lê SÓ o resultado atual do Campo de Batalha, leve e sem artes/base64: cena, rodada, de quem é a vez (turnoDe), encerrado (texto do fim, se acabou), versão/geração/atualizadoEm em destaque, PV/PM (negativo = caído sangrando), Defesa, posição, situação/vital e condições de cada combatente, itens da bolsa com quantidades, cena de descanso (descansoCena — ativa=false quer dizer que o jogador encerrou o descanso na tela; ultimoDescanso traz a recuperação) e as últimas 25 linhas do log. Use ESTA ação depois que o jogador agir no mapa para narrar o resultado — batalhaEstado traz o estado completo com artes e pode truncar. resumo null = campo vazio, sem confronto.",
+      "Lê SÓ o resultado atual do Campo de Batalha, leve e sem artes/base64: cena, rodada, de quem é a vez (turnoDe), encerrado (texto do fim, se acabou), versão/geração/atualizadoEm em destaque, PV/PM (negativo = caído sangrando), Defesa, posição, situação/vital e condições de cada combatente, itens da bolsa com quantidades, cena de descanso (descansoCena — ativa=false quer dizer que o jogador encerrou o descanso na tela; ultimoDescanso traz a recuperação), progresso da masmorra quando houver (masmorra: salas descobertas/total e tipos, portas/baús abertos, tesourosColetados para atualizar o Painel, armadilhas disparadas/detectadas, chefão revelado/derrotado e concluida — narre sem revelar sala que o grupo ainda não descobriu) e as últimas 25 linhas do log. Use ESTA ação depois que o jogador agir no mapa para narrar o resultado — batalhaEstado traz o estado completo com artes e pode truncar. resumo null = campo vazio, sem confronto.",
     request: z.object({}),
     response: z.object({
       versao: z.number(),
@@ -1755,7 +2102,7 @@ export const Actions = {
 
   batalhaEncontro: defineAction({
     description:
-      "O mestre envia/substitui o confronto da cena atual (equivalente a batalha/encontro): cena, descrição, cenário condizente com o local (taverna, floresta, cripta, rua, estrada, navio, caverna, templo, pantano, neve, campo, deserto, praia, ruinas ou vazio — cada um com tileset CraftPix desenhado casa a casa a partir das folhas do pacote (árvores/pinheiros/macieiras, arbustos floridos, rochas, troncos, cogumelos, ruínas e penhascos reais das folhas) e tiles irmãos originais no mesmo estilo para tudo que elas não cobrem (pisos autotile com bordas/transições, paredes/elevação, mesas/balcão/lareira na taverna, sarcófagos/tochas na cripta, mastros/amurada/cordas no navio, casas/postes/bancas na rua, pinheiros/lago gelado na neve, junco/lama no pântano, cristais/estalactites na caverna, palmeiras/cactos/tendas no deserto e na praia), com autotile de 8 vizinhos de verdade (rio serpenteando conectado com curvas, margem arenosa, espuma, juncos e pedras; caminho/estrada contínuos com ponte de madeira onde cruzam a água; calçada, tapete, passarela, lama, gelo e penhasco de elevação sem quadrados soltos), composição desenhada por cenário (landmark, caminho que leva a algum lugar, clareiras, bosques agrupados) e iluminação do lugar; em mapa próprio, use mapa.terrenos para casas livres rotuladas de caminho/estrada/trilha, calçada/praça, tapete, passarela/píer, ponte, margem arenosa, areia molhada ou neve pisada, e desenhe rios/caminhos sempre conectados casa a casa (largura 2+); nos tiles personalizados por casa use nomes como arvore, pinheiro, palmeira, cacto, arbusto, parede, janela, arco, escada, porta, placa, poste, bau, caixote, barril, anfora, lapide, sarcofago, estatua, pilar, circulo, pedra, mesa, banco, fonte, poco, mastro, cabana, tenda, ruina, cogumelos, cristal ou tapete; ou envie mapa próprio com paredes, cobertura, terreno difícil, elevação, perigo, água, objetos e tiles personalizados por casa) numa grade de tamanho VARIADO conforme a situação, ATÉ 100×100 quadros (1 quadro = 1,5 m) — NUNCA sempre 100×100 nem sempre o mesmo tamanho: omita largura/altura e o campo escolhe pela cena (ambiente fechado pequeno como quarto/cela/beco/convés pequeno ~16×12 a 20×14; taverna/casa/câmara/cripta ~24×16 a 30×20; rua/estrada/floresta/ruínas/praia ~30×20 a 40×26; campo aberto/pântano/neve/deserto, ainda mais com atiradores ou muitos participantes, ~36×24 até 60×40; batalha enorme de cerco/exército/criatura colossal/perseguição longa 70×50 até 100×100 só quando a cena pedir), considerando nº de participantes, alcance das armas/magias, deslocamento e obstáculos — pequeno o bastante para abrir rápido e ler no celular, grande o bastante para manobra/cobertura/fuga; ou envie largura/altura explícitas (até 100×100) quando o lugar tiver tamanho próprio, que são respeitadas, e SOMENTE os personagens, aliados, NPCs e criaturas presentes nesta cena — nunca personagens de outra história; confira quem está presente, escondido (situacao escondido), fugiu/caiu/saiu (situacao fora) e quem ainda não chegou (não entra). TRAVA DE CONTROLE: lado heroi é SOMENTE o personagem principal do jogador; inimigos e neutros são sempre do mestre; aliados seguem a configuração aliadosAutocontrole (ligado = mestre, com cadeado, conforme as ordens do chat; desligado = jogador controla na tela nos turnos deles) — ninguém age fora da própria vez. Envie de cada participante posição, PV/PM, Defesa, iniciativa, armas, habilidades com custo em PM, condições e token personalizado (tokenTipo + aparencia condizentes com raça/classe/equipamento ou desenho da criatura). PADRÃO VISUAL, SEM EXCEÇÃO: TODOS os personagens e criaturas que aparecem seguem o padrão visual dele — TODAS as artes (sprite, retrato e cut-in) no estilo Record of Lodoss War: animação cel clássica de fantasia dos anos 90, cores chapadas com sombra em dois tons, contorno de tinta limpo, paleta terrosa, armaduras e tecidos detalhados — nunca pintura digital moderna, 3D ou pixel-art. (1) token = sprite chibi em cel clássico estilo Record of Lodoss War (cabeçudo, olhos grandes, cores chapadas de celuloide anos 90, contorno de tinta, arma visível; idle/andando/ataque/golpeado/caído), (2) retrato gerado fiel ao sprite/aparência para linha de turno/HUD (principal/aliados: arte do Painel, cintura para cima segurando a arma, fundo escuro mínimo; inimigos/NPCs: retrato gerado distinto de cada um), (3) habilidade especial com cut-in gerado fiel. Participante novo SÓ entra com spriteFolha + retrato (+ cutin se tiver especial) gerados nesse padrão e enviados neste encontro; derivação automática é apenas provisório visualmente no mesmo padrão chibi, nunca ícone, emoji, inicial ou genérico. TOKENS SÃO SPRITES ANIMADOS chibi em cel clássico estilo Record of Lodoss War (personagem cabeçudo, olhos grandes, contorno de tinta, cores chapadas, corpo pequeno com arma visível, de pé sobre a casa com sombra no chão), com animações de idle (respirando parado), andando (ao mover pelo caminho, virando para a direção do movimento), ataque (sincronizado com dado/dano/cut-in), golpeado (ao receber dano; no miss o alvo desvia) e caído (PV 0, deitado). Envie a folha de cada participante em spriteFolha (URL, data URL ou arquivo/base64 de PNG/WebP; fundo transparente ou sólido — sólido é removido na tela): padrão 4 colunas × 5 linhas, 4 quadros por animação, linhas idle/andando/ataque/golpeado/caído nesta ordem, personagem olhando para a direita (ajuste com spriteColunas, spriteLinhas, spriteQuadros, spriteLinhasAnimacao e spriteDirecaoPadrao se a folha for outra). Para o principal e os aliados, use EXATAMENTE a mesma folha salva no Painel de Personagens para visualização do design deles; sem folha, o campo usa a folha conhecida da biblioteca genérica do pacote ( goblins/esqueletos/cultista de Tenebra/orc saqueador/salteadora de capuz vermelho/lobo cinzento/escorpião gigante/saqueadora qareen/arqueiro do deserto/cavaleiro de armadura prateada e capa azul) ou deriva um chibi de tokenTipo/raça/classe/aparência/arma nesse design. Envie também em retrato EXATAMENTE a arte/foto do perfil do principal e dos aliados no Painel — ela aparece nos tokens da ordem de turnos, nos cartões da HUD e no cut-in (o token na grade é o sprite). Para inimigos e NPCs, envie em retrato uma imagem GERADA deles, condizente com tipo/raça/aparência/equipamento (busto, fundo limpo, mesmo design simples do painel), distinta para cada um — nunca deixe inimigo sem imagem nem use inicial/placeholder; sem retrato, o campo usa a arte gerada conhecida do tipo (ex.: goblins batedor/arqueiro, esqueletos guerreiro/arqueiro, cultista de Tenebra com cut-in do Toque Sombrio, orc saqueador com cut-in do Golpe Brutal, salteadora de capuz vermelho, lobo cinzento). APRESENTAÇÃO CINEMATOGRÁFICA: toda ação com rolagem (ataque, habilidade, magia, item com teste, resistência — do jogador, aliados e inimigos) ganha zoom centralizando atacante e alvo com o resto da tela escurecido, dado rolando sobre quem rola com o número real e a conta, e animação de dano/esquiva/defesa/cura sobre o alvo; PV/PM atualizam depois. HABILIDADE ESPECIAL estilo Grand Chase/Elsword: cut-in do personagem entrando pelo canto da tela com o nome da habilidade em faixa estilizada e flash ao atacar — vale para habilidades com custo em PM do principal e dos aliados e para magias; marque habilidade.especial=true para forçar (inclusive inimigo especial). Envie a arte do personagem lançando o ataque em combatente.cutin ou habilidade.cutin (URL, data URL ou arquivo/base64; a da habilidade tem prioridade); sem imagem, o campo usa o retrato do painel ampliado com efeito de energia. ÍCONES PIXEL-ART DA HUD: ações, condições, armas, habilidades, itens da bolsa e armaduras aparecem com desenhos pixel-art das folhas de sprites; envie combatente.armadura com a armadura/roupa vestida (ex.: Brunea de escamas, Manto roxo, Colete de couro) e, se quiser forçar um desenho, a chave do catálogo em arma.icone/habilidade.icone/item.icone (ex.: espada-longa, arco, cajado-cristal, misseis, bola-fogo, cruz-cura, flor-cura, pocao-azul, chave, armadura-prata, manto-roxo) — sem chave, o campo escolhe o ícone condizente pelo nome e efeito. ALIADOS CAÍDOS, AJUDA E DESCANSO (regras do Livro Básico): principal/aliados com PV ≤ 0 ficam inconscientes e sangrando — PV negativo visível, teste de Constituição CD 15 no início do turno deles (atributos.con é o bônus; passe estabiliza, falhe perde 1d6 PV), morte em –10 ou –metade dos PV máximos (o mais baixo), cura de pelo menos 1 PV estabiliza e PV positivo devolve a consciência; inimigos caídos seguem fora de combate, salvo sangraCompleto=true num NPC/inimigo importante. Envie de cada personagem atributos (principalmente con e sab), curaBonus/curaTreinada/maletaMedicamentos (Primeiros Socorros Cura CD 15 em aliado adjacente sangrando, ação padrão, −5 sem maleta; Tratamento de veneno/doença só treinado, ação completa contra efeitoContinuoCd, +5 no próximo Fortitude — envie efeitoContinuoNome/Cd quando houver) descansoCondicao do lugar (ruim/normal/confortavel/luxuosa: noite de 8h fora de combate recupera metade do nível/nível/dobro/triplo em PV e PM, com Cuidados Prolongados opcionais) e descansoLocal quando a cena permitir dormir (estalagem, quarto, acampamento seguro — nome do local; sem ele, fora de combate o descanso só libera se a bolsa tiver item de dormir reutilizável como saco de dormir, barraca ou rede, reconhecido pelo nome em itens; em combate não existe opção de descansar). O menu Ajuda do principal (e os aliados pelo mestre) cobre Primeiros Socorros, item de cura no aliado adjacente, levantar aliado caído consciente, arrastar inconsciente e tratamento; o resultado do descanso fica em ultimoDescanso para atualizar o Painel. CONTRA-ATAQUE E DIREÇÃO: vale a regra da casa do projeto — oponente adjacente que erra ataque corpo a corpo, ou sai da adjacência se movendo, pode levar um ataque básico corpo a corpo de quem gastar a reação (1× por rodada, renova no início do turno de quem reage; principal escolhe na tela em folha inferior, aliados/inimigos decidem pela IA; ataque à distância não gera, caído/inconsciente/desprevenido não reage e SÓ contra-ataca quem tem arma corpo a corpo pronta cadastrada na ficha (arma secundária, ex.: adaga do arqueiro; arma natural como mordida/ferrão/garra; ou punhos de lutador/ataque desarmado treinado cadastrados como arma de alcance 1) — sem isso, sem oferta de reação e sem contra-ataque desarmado genérico). Poder/magia que concede contra-ataques extras soma ao limite: envie reacoesExtras com o total extra (ou declare na habilidade/condição). Cada participante guarda direcao (só 4 sentidos: norte, sul, leste, oeste) no estado: o sprite SÓ vira quando o personagem age de verdade — a cada passo do movimento (travando na direção do último passo), ao atacar/usar habilidade (virado para o alvo), curar/ajudar (virado para quem recebe), interagir (virado para o objeto/casa), ser atacado (virado para o atacante) e na direção final do Esperar (4 setas) — e TRAVA assim nos turnos seguintes, na rodada nova e ao reabrir, até ele agir de novo; selecionar/tocar casa, alvo ou aliado para inspecionar ou mirar NÃO vira o sprite — envie a direção inicial cardinal quando a cena tiver uma (senão herói/aliado leste, inimigo oeste); diagonal enviada migra para o cardinal. A ordem de iniciativa é calculada se não for enviada e turnoIndice aponta quem age primeiro. EFEITOS, CONDIÇÕES E BUFFS (Livro Básico completo no campo): envie em condicoes os efeitos ativos de cada participante pelo nome oficial e o campo aplica a mecânica de verdade — as 34 condições oficiais + Em Chamas/Queimando (abalado, agarrado, alquebrado +1 PM, apavorado, atordoado, caído, cego, confuso com 1d6 no início do turno, debilitado, desprevenido −5 Def, doente, em chamas/queimando 1d6/rodada, enfeitiçado, enjoado 1 ação só, enredado, envenenado, esmorecido, exausto, fascinado, fatigado, fraco, frustrado, imóvel, inconsciente, indefeso −10 Def, lento, ofuscado, paralisado, pasmo, petrificado RD 8, sangrando com teste de Constituição CD 15, sobrecarregado, surdo, surpreendido, vulnerável −2 Def), buffs de magia/classe (Bênção +1 ataque/dano, Arma Mágica +1/+1, Armadura Arcana +5 Def, Escudo da Fé +2 Def, Imagem Espelhada +6 Def, Aura Divina, Proteção Divina, Resistência a Energia, Pele de Pedra RD 5, Vitalidade Fantasma, Físico/Mente Divina, Força do Touro, Primor Atlético +6 quadros, Velocidade ação extra, Invisibilidade, Camuflagem Ilusória, Concentração de Combate, Orientação, Aparência Perfeita, Santuário, Suporte Ambiental, Abençoar Alimentos, Vestimenta da Fé, Proteção contra Magia, Campo de Força, Fúria, Inspiração, Marca da Presa, Tratamento, Cosmético, comidas com buff como Batata Valkariana e Gorad Quente, Estabilizado), debuffs (Perdição −1 ataque/dano, Rogar Maldição, Selo de Mana, Marca da Obediência, Amarras Etéreas, Silêncio), os 10 venenos (beladona, bruma sonolenta, cicuta, essência de sombra, névoa tóxica, peçonha comum/concentrada/potente, pó de lich, riso de Nimb), as 8 doenças (calafrio diabólico, febre do riso/mental, infecção do esgoto, maldição pegajosa, moléstia demoníaca, tremores, varíola) e perigos contínuos (ácido 1d6/rodada, lava 2d6/rodada, fumaça densa, sufocamento, fome e sede, sono atrasado, Tormenta +2 PM, areia movediça, soterrado, escuridão total). Penalidades de condição com o mesmo efeito não se acumulam (vale a mais severa: desprevenido+vulnerável = −5 Def); bônus de buffs somam; caído ±5 é cumulativo. Reaplicar pelo jogo/habilidade escalona (abalado→apavorado, fraco→debilitado→inconsciente, fatigado→exausto, frustrado→esmorecido) e Bênção/Perdição se anulam. Duração: acrescente «· N rodadas» ao nome («Fraco · 3 rodadas») e o efeito expira sozinho no início do turno do dono; sem duração vale até o fim da cena. Valor fora do padrão vai anotado no nome («Escudo da Fé (+4 Def)», «Fúria (+3 ataque/dano corpo a corpo)», «Envenenado (2d12/rodada)») e o campo lê o número. O jogador não ativa efeito na mão (na tela há só a Wiki de Efeitos, de consulta): doença, veneno, buff de comida/magia etc. persistem entre cenas se você reenviar nas condicoes do próximo encontro — confira batalhaResumo antes de montar a cena nova e carregue os efeitos que continuam. EFEITOS LIGADOS ÀS FONTES (espontâneo, como um jogo): habilidade, arma, magia, item, armadilha do cenário e situação/ambiente APLICAM o efeito sozinhos quando o gatilho cumpre — o jogador nunca ativa efeito na mão e a Wiki de Efeitos mostra as fontes ligadas de cada efeito e cada fonte mostra o que aplica, com gatilho/CD/duração. Declare o vínculo em efeitos: [{ efeito, gatilho, resistencia, cd, rodadas, alvo, dano, tipoDano }] na arma, na habilidade, no item, na casa de perigo (mapa.perigo[].efeitos) ou na situação da cena (situacoes: [{ nome, descricao, efeitos }]): gatilho acerto/critico/uso/pisar/entrar/inicio-turno; resistencia nenhuma/fort/ref/von com cd (20 natural passa, 1 falha; Tratamento soma +5 no Fortitude); rodadas = duração (sem = até o fim da cena); alvo = alvo/si/aliados/inimigos/todos; dano [qtd, faces, bônus] + tipoDano é o dano próprio da fonte (armadilha, ácido, queda); efeito começando com «−» REMOVE o efeito (antídoto «−Envenenado», dissipar). Exemplos: arma envenenada efeitos [{efeito:'Envenenado (1d12/rodada)',gatilho:'acerto',resistencia:'fort',cd:15,rodadas:3}]; magia Sono habilidade efeito condicao com efeitos [{efeito:'Inconsciente',gatilho:'uso',resistencia:'von',cd:16}]; Bênção [{efeito:'Bênção',gatilho:'uso',alvo:'aliados'}]; armadilha de espinhos na casa de perigo [{efeito:'Sangrando',gatilho:'pisar',resistencia:'ref',cd:15,dano:[1,6,0],tipoDano:'perfuração'}] (armadilha dispara uma vez e fica desarmada); situação de fumaça situacoes [{nome:'Fumaça densa',descricao:'...',efeitos:[{efeito:'Fumaça Densa',gatilho:'inicio-turno',resistencia:'fort',cd:10,alvo:'todos'}]}]. Sem declarar, o campo reconhece pelo nome/descrição/rótulo: magia conhecida (Sono→Inconsciente com Vontade, Bênção→buff nos aliados, Fúria→buff em si, Escudo da Fé/Armadura Arcana/Velocidade e os demais buffs, Amarras Etéreas, Silêncio, Perdição nos inimigos), arma especial (envenenada/ferrão→Envenenado com Fortitude, sanguinária→Sangrando, derrubadora→Caído, rede→Enredado, flecha de fogo→Queimando), descrição que diga «aplica/deixa/causa X (Fortitude/Reflexos/Vontade CD N, N rodadas)» ou «remove X», o campo legado habilidade.condicao/item.condicao, casa de perigo pelo rótulo (Armadilha de espinhos→dano+Reflexos, Areia movediça→Agarrado, Lava/Ácido→dano por rodada, Lareira/Brasero→Em Chamas, Lago congelado/Óleo derramado→Caído, Fenda→Caído+queda, Fumaça→engasgar no início do turno) e ambiente (luz escuridao→Escuridão Total em quem não enxerga no escuro; clima com fumaça/Tormenta/frio ou calor extremo→situação correspondente). Ao acertar com a fonte, ao usar a habilidade/magia/item, ao pisar/entrar na casa e no início do turno de quem está na situação, o campo rola a resistência, aplica dano/efeito com a duração, avisa na apresentação e no log, e a mecânica roda nas contas (Defesa, ataque, dano, deslocamento, ações, PM, dano por rodada). FLECHAS DE FOGO E QUEIMANDO: arma com '(flecha de fogo)' no nome consumindo o item Flechas de fogo da bolsa causa +1d6 de fogo ao acertar E aplica a condição 'Queimando 🔥' no alvo — no início do turno dele sofre 1d6 de dano de fogo (log e apresentação sobre o alvo, condição visível no cartão/HUD/token); ele pode gastar uma ação de movimento para apagar as chamas (Reflexos CD 15; sucesso encerra, falha continua queimando; jogador pelo botão Apagar chamas, aliados/inimigos pela IA). Queimando não acumula — reacertar só renova. Vale para qualquer flecha de fogo do grupo. ATAQUES EM ÁREA (Livro Básico, Alvos & Áreas): magia, habilidade, arma empunhada (sopro, Bola de Fogo) e item (bomba/granada) em área declaram area: { forma: 'esfera'|'cone'|'linha'|'quadrado'|'cilindro', tamanho (quadros: raio da esfera/cilindro, comprimento do cone/linha, lado do quadrado; 1 quadro = 1,5 m), resistencia: 'nenhuma'|'fort'|'ref'|'von', cd (null = habilidade.cd, ou 10+Des em arma/item), metade (true = quem passa na resistência sofre metade do dano, o padrão; false = resistência anula), alvos: 'todos'|'inimigos'|'aliados' } na arma/habilidade/item — ex.: Bola de Fogo area {forma:'esfera',tamanho:4,resistencia:'ref',metade:true} com dano [6,6,0]; Relâmpago {forma:'linha',tamanho:20,resistencia:'ref',metade:true}; Explosão de Chamas/sopro {forma:'cone',tamanho:4,resistencia:'ref',metade:true}; bomba (item) {forma:'esfera',tamanho:2,resistencia:'ref',metade:true} com dados [6,6,0] e alcance curto. Na tela o jogador mira o centro (esfera/quadrado) ou a direção (cone/linha), vê as casas da área e quem está nela — inclusive aliados e ele mesmo, que também são atingidos (regra do livro; cone/linha nascem adjacentes e não pegam quem usa) —, confirma e cada criatura na área rola a resistência (dano rolado uma vez; parede interrompe a área; efeitos ligados à fonte entram em quem falhar). Sem declarar, o campo reconhece pelo nome/descrição (Bola de Fogo, Relâmpago, Explosão de Chamas, Sopro da Salvação cura aliados em cone, Desespero Esmagador, bomba/granada, 'esfera com 6m de raio', 'cone de 6m', 'linha de 30m', 'quadrado de 9m de lado', 'raio de 2 quadros'). Inimigo/aliado do mestre com arma em área também mira a área na vez dele, procurando pegar mais oponentes e poupar os dele. TAMANHO DA CRIATURA: declare tamanho: 'minusculo'|'pequeno'|'medio'|'grande'|'enorme'|'colossal' em cada participante (Tabela 1-21: até médio 1×1 quadro, grande 2×2, enorme 3×3, colossal 6×6; x/y é o canto superior esquerdo da pegada) — a pegada inteira conta para colisão, movimento, alcance natural corpo a corpo (= espaço ocupado: grande alcança 2, enorme 3, colossal 6), ser atingido por área (basta uma casa da pegada na área) e o sprite preenche a área ocupada sem vazar, com seleção/foco/zoom no centro da criatura. Sem declarar vale médio, salvo reconhecimento pelo nome/classe/aparência (ogro/cavalo/minotauro = grande; gigante/ente/hidra/escorpião gigante = enorme; dragão/colosso/kraken = colossal; goblin/hynne = pequeno) — declare sempre que a criatura for maior que média para a pegada nascer certa. TELA DE DESCANSO (grupo parou para descansar): quando a cena do chat for parar para descansar/comer/dormir — acampamento, estalagem, quarto, mesa de taverna, convés, templo, caverna segura — envie SOMENTE quem está presente (principal, aliados e NPCs da cena, nunca ausente de outra história) com descansoLocal (nome do lugar) + descansoCondicao do lugar + descansoCena: { ativa: true, local: 'acampamento na clareira', tipo: 'acampamento'|'estalagem'|'quarto'|'taverna'|'navio'|'templo'|'caverna'|'ruinas'|'auto', hora: 'amanhecer'|'dia'|'tarde'|'entardecer'|'noite'|'madrugada'|'auto', clima: 'chuva fina'|'neve'|'vento'|'céu limpo'..., descricao: 'o que está rolando no chat em uma frase', atividades: [{ combatenteId, atividade: 'descansando'|'dormindo'|'cozinhando'|'conversando'|'guarda'|'cuidando'|'comendo'|'lendo'|'meditando'|'afiando'|'tocando'|'ferido', detalhe: 'mexendo o ensopado' }] } — o campo abre sozinho uma cena animada pequena em cel estilo Record of Lodoss War com os sprites dos presentes ao redor da fogueira/mesa/camas conforme local, hora/iluminação, clima e estado (ferido deitado, guarda acordado, cozinheiro na panela, conversa com balões), HUD mínima com a recuperação do descanso conforme a condição e botão Encerrar descanso; ativa conta como fora de combate para dormir 8h (recuperação em ultimoDescanso). Declare as atividades conforme o chat; sem declarar, a tela deduz do estado (PV baixo/caído deitado, treinado em Cura cuidando, um de guarda à noite, um cozinhando). Reenvio da mesma cena sem descansoCena mantém a tela; para fechar pelo mestre envie descansoCena { ativa: false }; quando o jogador encerrar na tela, batalhaResumo mostra descansoCena.ativa=false — aí siga a história no chat. Após combate encerrado, o botão Descanso abre a mesma tela deduzida da cena, mesmo sem declarar.",
+      "O mestre envia/substitui o confronto da cena atual (equivalente a batalha/encontro): cena, descrição, cenário condizente com o local (taverna, floresta, cripta, rua, estrada, navio, caverna, templo, pantano, neve, campo, deserto, praia, ruinas ou vazio — cada um com tileset CraftPix desenhado casa a casa a partir das folhas do pacote (árvores/pinheiros/macieiras, arbustos floridos, rochas, troncos, cogumelos, ruínas e penhascos reais das folhas) e tiles irmãos originais no mesmo estilo para tudo que elas não cobrem (pisos autotile com bordas/transições, paredes/elevação, mesas/balcão/lareira na taverna, sarcófagos/tochas na cripta, mastros/amurada/cordas no navio, casas/postes/bancas na rua, pinheiros/lago gelado na neve, junco/lama no pântano, cristais/estalactites na caverna, palmeiras/cactos/tendas no deserto e na praia), com autotile de 8 vizinhos de verdade (rio serpenteando conectado com curvas, margem arenosa, espuma, juncos e pedras; caminho/estrada contínuos com ponte de madeira onde cruzam a água; calçada, tapete, passarela, lama, gelo e penhasco de elevação sem quadrados soltos), composição desenhada por cenário (landmark, caminho que leva a algum lugar, clareiras, bosques agrupados) e iluminação do lugar; em mapa próprio, use mapa.terrenos para casas livres rotuladas de caminho/estrada/trilha, calçada/praça, tapete, passarela/píer, ponte, margem arenosa, areia molhada ou neve pisada, e desenhe rios/caminhos sempre conectados casa a casa (largura 2+); nos tiles personalizados por casa use nomes como arvore, pinheiro, palmeira, cacto, arbusto, parede, janela, arco, escada, porta, placa, poste, bau, caixote, barril, anfora, lapide, sarcofago, estatua, pilar, circulo, pedra, mesa, banco, fonte, poco, mastro, cabana, tenda, ruina, cogumelos, cristal ou tapete; ou envie mapa próprio com paredes, cobertura, terreno difícil, elevação, perigo, água, objetos e tiles personalizados por casa) numa grade de tamanho VARIADO conforme a situação, ATÉ 100×100 quadros (1 quadro = 1,5 m) — NUNCA sempre 100×100 nem sempre o mesmo tamanho: omita largura/altura e o campo escolhe pela cena (ambiente fechado pequeno como quarto/cela/beco/convés pequeno ~16×12 a 20×14; taverna/casa/câmara/cripta ~24×16 a 30×20; rua/estrada/floresta/ruínas/praia ~30×20 a 40×26; campo aberto/pântano/neve/deserto, ainda mais com atiradores ou muitos participantes, ~36×24 até 60×40; batalha enorme de cerco/exército/criatura colossal/perseguição longa 70×50 até 100×100 só quando a cena pedir), considerando nº de participantes, alcance das armas/magias, deslocamento e obstáculos — pequeno o bastante para abrir rápido e ler no celular, grande o bastante para manobra/cobertura/fuga; ou envie largura/altura explícitas (até 100×100) quando o lugar tiver tamanho próprio, que são respeitadas, e SOMENTE os personagens, aliados, NPCs e criaturas presentes nesta cena — nunca personagens de outra história; confira quem está presente, escondido (situacao escondido), fugiu/caiu/saiu (situacao fora) e quem ainda não chegou (não entra). TRAVA DE CONTROLE: lado heroi é SOMENTE o personagem principal do jogador; inimigos e neutros são sempre do mestre; aliados seguem a configuração aliadosAutocontrole (ligado = mestre, com cadeado, conforme as ordens do chat; desligado = jogador controla na tela nos turnos deles) — ninguém age fora da própria vez. Envie de cada participante posição, PV/PM, Defesa, iniciativa, armas, habilidades com custo em PM, condições e token personalizado (tokenTipo + aparencia condizentes com raça/classe/equipamento ou desenho da criatura). PADRÃO VISUAL, SEM EXCEÇÃO: TODOS os personagens e criaturas que aparecem seguem o padrão visual dele — TODAS as artes (sprite, retrato e cut-in) no estilo Record of Lodoss War: animação cel clássica de fantasia dos anos 90, cores chapadas com sombra em dois tons, contorno de tinta limpo, paleta terrosa, armaduras e tecidos detalhados — nunca pintura digital moderna, 3D ou pixel-art. (1) token = sprite chibi em cel clássico estilo Record of Lodoss War (cabeçudo, olhos grandes, cores chapadas de celuloide anos 90, contorno de tinta, arma visível; idle/andando/ataque/golpeado/caído), (2) retrato gerado fiel ao sprite/aparência para linha de turno/HUD (principal/aliados: arte do Painel, cintura para cima segurando a arma, fundo escuro mínimo; inimigos/NPCs: retrato gerado distinto de cada um), (3) habilidade especial com cut-in gerado fiel. Participante novo SÓ entra com spriteFolha + retrato (+ cutin se tiver especial) gerados nesse padrão e enviados neste encontro; derivação automática é apenas provisório visualmente no mesmo padrão chibi, nunca ícone, emoji, inicial ou genérico. TOKENS SÃO SPRITES ANIMADOS chibi em cel clássico estilo Record of Lodoss War (personagem cabeçudo, olhos grandes, contorno de tinta, cores chapadas, corpo pequeno com arma visível, de pé sobre a casa com sombra no chão), com animações de idle (respirando parado), andando (ao mover pelo caminho, virando para a direção do movimento), ataque (sincronizado com dado/dano/cut-in), golpeado (ao receber dano; no miss o alvo desvia) e caído (PV 0, deitado). Envie a folha de cada participante em spriteFolha (URL, data URL ou arquivo/base64 de PNG/WebP; fundo transparente ou sólido — sólido é removido na tela): padrão 4 colunas × 5 linhas, 4 quadros por animação, linhas idle/andando/ataque/golpeado/caído nesta ordem, personagem olhando para a direita (ajuste com spriteColunas, spriteLinhas, spriteQuadros, spriteLinhasAnimacao e spriteDirecaoPadrao se a folha for outra). Para o principal e os aliados, use EXATAMENTE a mesma folha salva no Painel de Personagens para visualização do design deles; sem folha, o campo usa a folha conhecida da biblioteca genérica do pacote ( goblins/esqueletos/cultista de Tenebra/orc saqueador/salteadora de capuz vermelho/lobo cinzento/escorpião gigante/saqueadora qareen/arqueiro do deserto/cavaleiro de armadura prateada e capa azul) ou deriva um chibi de tokenTipo/raça/classe/aparência/arma nesse design. Envie também em retrato EXATAMENTE a arte/foto do perfil do principal e dos aliados no Painel — ela aparece nos tokens da ordem de turnos, nos cartões da HUD e no cut-in (o token na grade é o sprite). Para inimigos e NPCs, envie em retrato uma imagem GERADA deles, condizente com tipo/raça/aparência/equipamento (busto, fundo limpo, mesmo design simples do painel), distinta para cada um — nunca deixe inimigo sem imagem nem use inicial/placeholder; sem retrato, o campo usa a arte gerada conhecida do tipo (ex.: goblins batedor/arqueiro, esqueletos guerreiro/arqueiro, cultista de Tenebra com cut-in do Toque Sombrio, orc saqueador com cut-in do Golpe Brutal, salteadora de capuz vermelho, lobo cinzento). APRESENTAÇÃO CINEMATOGRÁFICA: toda ação com rolagem (ataque, habilidade, magia, item com teste, resistência — do jogador, aliados e inimigos) ganha zoom centralizando atacante e alvo com o resto da tela escurecido, dado rolando sobre quem rola com o número real e a conta, e animação de dano/esquiva/defesa/cura sobre o alvo; PV/PM atualizam depois. HABILIDADE ESPECIAL estilo Grand Chase/Elsword: cut-in do personagem entrando pelo canto da tela com o nome da habilidade em faixa estilizada e flash ao atacar — vale para habilidades com custo em PM do principal e dos aliados e para magias; marque habilidade.especial=true para forçar (inclusive inimigo especial). Envie a arte do personagem lançando o ataque em combatente.cutin ou habilidade.cutin (URL, data URL ou arquivo/base64; a da habilidade tem prioridade); sem imagem, o campo usa o retrato do painel ampliado com efeito de energia. ÍCONES PIXEL-ART DA HUD: ações, condições, armas, habilidades, itens da bolsa e armaduras aparecem com desenhos pixel-art das folhas de sprites; envie combatente.armadura com a armadura/roupa vestida (ex.: Brunea de escamas, Manto roxo, Colete de couro) e, se quiser forçar um desenho, a chave do catálogo em arma.icone/habilidade.icone/item.icone (ex.: espada-longa, arco, cajado-cristal, misseis, bola-fogo, cruz-cura, flor-cura, pocao-azul, chave, armadura-prata, manto-roxo) — sem chave, o campo escolhe o ícone condizente pelo nome e efeito. ALIADOS CAÍDOS, AJUDA E DESCANSO (regras do Livro Básico): principal/aliados com PV ≤ 0 ficam inconscientes e sangrando — PV negativo visível, teste de Constituição CD 15 no início do turno deles (atributos.con é o bônus; passe estabiliza, falhe perde 1d6 PV), morte em –10 ou –metade dos PV máximos (o mais baixo), cura de pelo menos 1 PV estabiliza e PV positivo devolve a consciência; inimigos caídos seguem fora de combate, salvo sangraCompleto=true num NPC/inimigo importante. Envie de cada personagem atributos (principalmente con e sab), curaBonus/curaTreinada/maletaMedicamentos (Primeiros Socorros Cura CD 15 em aliado adjacente sangrando, ação padrão, −5 sem maleta; Tratamento de veneno/doença só treinado, ação completa contra efeitoContinuoCd, +5 no próximo Fortitude — envie efeitoContinuoNome/Cd quando houver) descansoCondicao do lugar (ruim/normal/confortavel/luxuosa: noite de 8h fora de combate recupera metade do nível/nível/dobro/triplo em PV e PM, com Cuidados Prolongados opcionais) e descansoLocal quando a cena permitir dormir (estalagem, quarto, acampamento seguro — nome do local; sem ele, fora de combate o descanso só libera se a bolsa tiver item de dormir reutilizável como saco de dormir, barraca ou rede, reconhecido pelo nome em itens; em combate não existe opção de descansar). O menu Ajuda do principal (e os aliados pelo mestre) cobre Primeiros Socorros, item de cura no aliado adjacente, levantar aliado caído consciente, arrastar inconsciente e tratamento; o resultado do descanso fica em ultimoDescanso para atualizar o Painel. CONTRA-ATAQUE E DIREÇÃO: vale a regra da casa do projeto — oponente adjacente que erra ataque corpo a corpo, ou sai da adjacência se movendo, pode levar um ataque básico corpo a corpo de quem gastar a reação (1× por rodada, renova no início do turno de quem reage; principal escolhe na tela em folha inferior, aliados/inimigos decidem pela IA; ataque à distância não gera, caído/inconsciente/desprevenido não reage e SÓ contra-ataca quem tem arma corpo a corpo pronta cadastrada na ficha (arma secundária, ex.: adaga do arqueiro; arma natural como mordida/ferrão/garra; ou punhos de lutador/ataque desarmado treinado cadastrados como arma de alcance 1) — sem isso, sem oferta de reação e sem contra-ataque desarmado genérico). Poder/magia que concede contra-ataques extras soma ao limite: envie reacoesExtras com o total extra (ou declare na habilidade/condição). Cada participante guarda direcao (só 4 sentidos: norte, sul, leste, oeste) no estado: o sprite SÓ vira quando o personagem age de verdade — a cada passo do movimento (travando na direção do último passo), ao atacar/usar habilidade (virado para o alvo), curar/ajudar (virado para quem recebe), interagir (virado para o objeto/casa), ser atacado (virado para o atacante) e na direção final do Esperar (4 setas) — e TRAVA assim nos turnos seguintes, na rodada nova e ao reabrir, até ele agir de novo; selecionar/tocar casa, alvo ou aliado para inspecionar ou mirar NÃO vira o sprite — envie a direção inicial cardinal quando a cena tiver uma (senão herói/aliado leste, inimigo oeste); diagonal enviada migra para o cardinal. A ordem de iniciativa é calculada se não for enviada e turnoIndice aponta quem age primeiro. EFEITOS, CONDIÇÕES E BUFFS (Livro Básico completo no campo): envie em condicoes os efeitos ativos de cada participante pelo nome oficial e o campo aplica a mecânica de verdade — as 34 condições oficiais + Em Chamas/Queimando (abalado, agarrado, alquebrado +1 PM, apavorado, atordoado, caído, cego, confuso com 1d6 no início do turno, debilitado, desprevenido −5 Def, doente, em chamas/queimando 1d6/rodada, enfeitiçado, enjoado 1 ação só, enredado, envenenado, esmorecido, exausto, fascinado, fatigado, fraco, frustrado, imóvel, inconsciente, indefeso −10 Def, lento, ofuscado, paralisado, pasmo, petrificado RD 8, sangrando com teste de Constituição CD 15, sobrecarregado, surdo, surpreendido, vulnerável −2 Def), buffs de magia/classe (Bênção +1 ataque/dano, Arma Mágica +1/+1, Armadura Arcana +5 Def, Escudo da Fé +2 Def, Imagem Espelhada +6 Def, Aura Divina, Proteção Divina, Resistência a Energia, Pele de Pedra RD 5, Vitalidade Fantasma, Físico/Mente Divina, Força do Touro, Primor Atlético +6 quadros, Velocidade ação extra, Invisibilidade, Camuflagem Ilusória, Concentração de Combate, Orientação, Aparência Perfeita, Santuário, Suporte Ambiental, Abençoar Alimentos, Vestimenta da Fé, Proteção contra Magia, Campo de Força, Fúria, Inspiração, Marca da Presa, Tratamento, Cosmético, comidas com buff como Batata Valkariana e Gorad Quente, Estabilizado), debuffs (Perdição −1 ataque/dano, Rogar Maldição, Selo de Mana, Marca da Obediência, Amarras Etéreas, Silêncio), os 10 venenos (beladona, bruma sonolenta, cicuta, essência de sombra, névoa tóxica, peçonha comum/concentrada/potente, pó de lich, riso de Nimb), as 8 doenças (calafrio diabólico, febre do riso/mental, infecção do esgoto, maldição pegajosa, moléstia demoníaca, tremores, varíola) e perigos contínuos (ácido 1d6/rodada, lava 2d6/rodada, fumaça densa, sufocamento, fome e sede, sono atrasado, Tormenta +2 PM, areia movediça, soterrado, escuridão total). Penalidades de condição com o mesmo efeito não se acumulam (vale a mais severa: desprevenido+vulnerável = −5 Def); bônus de buffs somam; caído ±5 é cumulativo. Reaplicar pelo jogo/habilidade escalona (abalado→apavorado, fraco→debilitado→inconsciente, fatigado→exausto, frustrado→esmorecido) e Bênção/Perdição se anulam. Duração: acrescente «· N rodadas» ao nome («Fraco · 3 rodadas») e o efeito expira sozinho no início do turno do dono; sem duração vale até o fim da cena. Valor fora do padrão vai anotado no nome («Escudo da Fé (+4 Def)», «Fúria (+3 ataque/dano corpo a corpo)», «Envenenado (2d12/rodada)») e o campo lê o número. O jogador não ativa efeito na mão (na tela há só a Wiki de Efeitos, de consulta): doença, veneno, buff de comida/magia etc. persistem entre cenas se você reenviar nas condicoes do próximo encontro — confira batalhaResumo antes de montar a cena nova e carregue os efeitos que continuam. EFEITOS LIGADOS ÀS FONTES (espontâneo, como um jogo): habilidade, arma, magia, item, armadilha do cenário e situação/ambiente APLICAM o efeito sozinhos quando o gatilho cumpre — o jogador nunca ativa efeito na mão e a Wiki de Efeitos mostra as fontes ligadas de cada efeito e cada fonte mostra o que aplica, com gatilho/CD/duração. Declare o vínculo em efeitos: [{ efeito, gatilho, resistencia, cd, rodadas, alvo, dano, tipoDano }] na arma, na habilidade, no item, na casa de perigo (mapa.perigo[].efeitos) ou na situação da cena (situacoes: [{ nome, descricao, efeitos }]): gatilho acerto/critico/uso/pisar/entrar/inicio-turno; resistencia nenhuma/fort/ref/von com cd (20 natural passa, 1 falha; Tratamento soma +5 no Fortitude); rodadas = duração (sem = até o fim da cena); alvo = alvo/si/aliados/inimigos/todos; dano [qtd, faces, bônus] + tipoDano é o dano próprio da fonte (armadilha, ácido, queda); efeito começando com «−» REMOVE o efeito (antídoto «−Envenenado», dissipar). Exemplos: arma envenenada efeitos [{efeito:'Envenenado (1d12/rodada)',gatilho:'acerto',resistencia:'fort',cd:15,rodadas:3}]; magia Sono habilidade efeito condicao com efeitos [{efeito:'Inconsciente',gatilho:'uso',resistencia:'von',cd:16}]; Bênção [{efeito:'Bênção',gatilho:'uso',alvo:'aliados'}]; armadilha de espinhos na casa de perigo [{efeito:'Sangrando',gatilho:'pisar',resistencia:'ref',cd:15,dano:[1,6,0],tipoDano:'perfuração'}] (armadilha dispara uma vez e fica desarmada); situação de fumaça situacoes [{nome:'Fumaça densa',descricao:'...',efeitos:[{efeito:'Fumaça Densa',gatilho:'inicio-turno',resistencia:'fort',cd:10,alvo:'todos'}]}]. Sem declarar, o campo reconhece pelo nome/descrição/rótulo: magia conhecida (Sono→Inconsciente com Vontade, Bênção→buff nos aliados, Fúria→buff em si, Escudo da Fé/Armadura Arcana/Velocidade e os demais buffs, Amarras Etéreas, Silêncio, Perdição nos inimigos), arma especial (envenenada/ferrão→Envenenado com Fortitude, sanguinária→Sangrando, derrubadora→Caído, rede→Enredado, flecha de fogo→Queimando), descrição que diga «aplica/deixa/causa X (Fortitude/Reflexos/Vontade CD N, N rodadas)» ou «remove X», o campo legado habilidade.condicao/item.condicao, casa de perigo pelo rótulo (Armadilha de espinhos→dano+Reflexos, Areia movediça→Agarrado, Lava/Ácido→dano por rodada, Lareira/Brasero→Em Chamas, Lago congelado/Óleo derramado→Caído, Fenda→Caído+queda, Fumaça→engasgar no início do turno) e ambiente (luz escuridao→Escuridão Total em quem não enxerga no escuro; clima com fumaça/Tormenta/frio ou calor extremo→situação correspondente). Ao acertar com a fonte, ao usar a habilidade/magia/item, ao pisar/entrar na casa e no início do turno de quem está na situação, o campo rola a resistência, aplica dano/efeito com a duração, avisa na apresentação e no log, e a mecânica roda nas contas (Defesa, ataque, dano, deslocamento, ações, PM, dano por rodada). FLECHAS DE FOGO E QUEIMANDO: arma com '(flecha de fogo)' no nome consumindo o item Flechas de fogo da bolsa causa +1d6 de fogo ao acertar E aplica a condição 'Queimando 🔥' no alvo — no início do turno dele sofre 1d6 de dano de fogo (log e apresentação sobre o alvo, condição visível no cartão/HUD/token); ele pode gastar uma ação de movimento para apagar as chamas (Reflexos CD 15; sucesso encerra, falha continua queimando; jogador pelo botão Apagar chamas, aliados/inimigos pela IA). Queimando não acumula — reacertar só renova. Vale para qualquer flecha de fogo do grupo. ATAQUES EM ÁREA (Livro Básico, Alvos & Áreas): magia, habilidade, arma empunhada (sopro, Bola de Fogo) e item (bomba/granada) em área declaram area: { forma: 'esfera'|'cone'|'linha'|'quadrado'|'cilindro', tamanho (quadros: raio da esfera/cilindro, comprimento do cone/linha, lado do quadrado; 1 quadro = 1,5 m), resistencia: 'nenhuma'|'fort'|'ref'|'von', cd (null = habilidade.cd, ou 10+Des em arma/item), metade (true = quem passa na resistência sofre metade do dano, o padrão; false = resistência anula), alvos: 'todos'|'inimigos'|'aliados' } na arma/habilidade/item — ex.: Bola de Fogo area {forma:'esfera',tamanho:4,resistencia:'ref',metade:true} com dano [6,6,0]; Relâmpago {forma:'linha',tamanho:20,resistencia:'ref',metade:true}; Explosão de Chamas/sopro {forma:'cone',tamanho:4,resistencia:'ref',metade:true}; bomba (item) {forma:'esfera',tamanho:2,resistencia:'ref',metade:true} com dados [6,6,0] e alcance curto. Na tela o jogador mira o centro (esfera/quadrado) ou a direção (cone/linha), vê as casas da área e quem está nela — inclusive aliados e ele mesmo, que também são atingidos (regra do livro; cone/linha nascem adjacentes e não pegam quem usa) —, confirma e cada criatura na área rola a resistência (dano rolado uma vez; parede interrompe a área; efeitos ligados à fonte entram em quem falhar). Sem declarar, o campo reconhece pelo nome/descrição (Bola de Fogo, Relâmpago, Explosão de Chamas, Sopro da Salvação cura aliados em cone, Desespero Esmagador, bomba/granada, 'esfera com 6m de raio', 'cone de 6m', 'linha de 30m', 'quadrado de 9m de lado', 'raio de 2 quadros'). Inimigo/aliado do mestre com arma em área também mira a área na vez dele, procurando pegar mais oponentes e poupar os dele. TAMANHO DA CRIATURA: declare tamanho: 'minusculo'|'pequeno'|'medio'|'grande'|'enorme'|'colossal' em cada participante (Tabela 1-21: até médio 1×1 quadro, grande 2×2, enorme 3×3, colossal 6×6; x/y é o canto superior esquerdo da pegada) — a pegada inteira conta para colisão, movimento, alcance natural corpo a corpo (= espaço ocupado: grande alcança 2, enorme 3, colossal 6), ser atingido por área (basta uma casa da pegada na área) e o sprite preenche a área ocupada sem vazar, com seleção/foco/zoom no centro da criatura. Sem declarar vale médio, salvo reconhecimento pelo nome/classe/aparência (ogro/cavalo/minotauro = grande; gigante/ente/hidra/escorpião gigante = enorme; dragão/colosso/kraken = colossal; goblin/hynne = pequeno) — declare sempre que a criatura for maior que média para a pegada nascer certa. TELA DE DESCANSO (grupo parou para descansar): quando a cena do chat for parar para descansar/comer/dormir — acampamento, estalagem, quarto, mesa de taverna, convés, templo, caverna segura — envie SOMENTE quem está presente (principal, aliados e NPCs da cena, nunca ausente de outra história) com descansoLocal (nome do lugar) + descansoCondicao do lugar + descansoCena: { ativa: true, local: 'acampamento na clareira', tipo: 'acampamento'|'estalagem'|'quarto'|'taverna'|'navio'|'templo'|'caverna'|'ruinas'|'auto', hora: 'amanhecer'|'dia'|'tarde'|'entardecer'|'noite'|'madrugada'|'auto', clima: 'chuva fina'|'neve'|'vento'|'céu limpo'..., descricao: 'o que está rolando no chat em uma frase', atividades: [{ combatenteId, atividade: 'descansando'|'dormindo'|'cozinhando'|'conversando'|'guarda'|'cuidando'|'comendo'|'lendo'|'meditando'|'afiando'|'tocando'|'ferido', detalhe: 'mexendo o ensopado' }] } — o campo abre sozinho uma cena animada pequena em cel estilo Record of Lodoss War com os sprites dos presentes ao redor da fogueira/mesa/camas conforme local, hora/iluminação, clima e estado (ferido deitado, guarda acordado, cozinheiro na panela, conversa com balões), HUD mínima com a recuperação do descanso conforme a condição e botão Encerrar descanso; ativa conta como fora de combate para dormir 8h (recuperação em ultimoDescanso). Declare as atividades conforme o chat; sem declarar, a tela deduz do estado (PV baixo/caído deitado, treinado em Cura cuidando, um de guarda à noite, um cozinhando). Reenvio da mesma cena sem descansoCena mantém a tela; para fechar pelo mestre envie descansoCena { ativa: false }; quando o jogador encerrar na tela, batalhaResumo mostra descansoCena.ativa=false — aí siga a história no chat. Após combate encerrado, o botão Descanso abre a mesma tela deduzida da cena, mesmo sem declarar. MASMORRA PROCEDURAL (exploração com salas ocultas): quando a história entrar numa masmorra/cripta/caverna/ruína/templo para explorar, envie SÓ o grupo presente (principal, aliados e NPCs que acompanham, com artes do Painel) + masmorra: { tamanho: 'pequena'|'media'|'grande'|'enorme', tema: 'cripta'|'caverna'|'ruinas'|'templo', nivel (omitido = nível médio do grupo), nome opcional } — o campo gera mapa de tamanho variável com várias salas ligadas por corredores, portas comuns/trancadas e uma secreta, armadilhas escondidas no chão, encontros com monstros dormentes por sala, baús de tesouro (trancados/armadilhados, chave do chefão escondida antes dele), sala segura de descanso e chefão na sala do fundo, TUDO OCULTO: névoa de guerra sobre o não explorado, sala só revela ao abrir a porta ou entrar, armadilha só aparece ao disparar ou ser detectada no Procurar (Percepção), baú abre com Ladinagem/Força/chave e o tesouro entra na bolsa; entre combates vale exploração livre (aliados seguem o principal), sala revelada com monstros vira combate normal e vitória é derrotar o chefão sem inimigo revelado de pé. Não envie inimigos nem mapa junto — a geração cuida disso; PV/PM/itens do grupo são preservados. A mesma geração existe na ação gerarMasmorra (grupo atual do campo ou combatentes enviados) e no botão Masmorra da tela. Acompanhe o progresso em batalhaResumo.masmorra (salas descobertas/total, baús abertos e tesouros coletados para atualizar o Painel, chefão revelado/derrotado) e narre sem revelar o que o grupo ainda não descobriu.",
     request: z.object({
       cena: z.string().trim().min(1).max(120),
       descricao: textoCortado(1200).default(""),
@@ -1804,6 +2151,10 @@ export const Actions = {
       // conforme o chat; omita para manter a da mesma cena, ou envie
       // ativa=false para encerrar. Cena nova sem declarar = sem tela.
       descansoCena: descansoCenaSchema.optional(),
+      // Masmorra procedural oculta: com masmorra declarada, envie só o
+      // grupo presente em combatentes (principal/aliados/NPCs) — mapa,
+      // salas, portas, armadilhas, encontros, baús e chefão são gerados.
+      masmorra: configMasmorraSchema.optional(),
     }),
     response: z.object({
       ok: z.literal(true), versao: z.number(), estado: estadoSchema,
@@ -1813,6 +2164,45 @@ export const Actions = {
       ok: true; versao: number; estado: Estado; tamanho: TamanhoGrade;
     }> {
       const atual = await garantirEstado(ctx);
+      if (args.masmorra) {
+        const usadosGrupo = new Set<string>();
+        const grupo: Combatente[] = args.combatentes
+          .filter((c) => c.lado !== "inimigo" && c.situacao !== "fora")
+          .map((c) =>
+            combatenteSchema.parse({
+              ...c,
+              id:
+                c.id && !usadosGrupo.has(c.id)
+                  ? (usadosGrupo.add(c.id), c.id)
+                  : slug(c.nome, usadosGrupo),
+              pvMax: c.pvMax ?? Math.max(c.pv, 1),
+              pmMax: c.pmMax ?? c.pm,
+            }),
+          );
+        if (!grupo.some((c) => c.lado === "heroi")) {
+          throw new Error(
+            "Masmorra precisa do personagem principal (lado heroi) em combatentes — envie só o grupo presente, sem inimigos nem mapa.",
+          );
+        }
+        const estadoMasmorra = montarEstadoMasmorra({
+          atual, grupo, itens: args.itens, config: args.masmorra,
+          cena: args.cena, descricao: args.descricao,
+          aliadosAutocontrole: args.aliadosAutocontrole,
+        });
+        await gravar(ctx, estadoMasmorra, estadoMasmorra);
+        return {
+          ok: true, versao: estadoMasmorra.versao, estado: estadoMasmorra,
+          tamanho: {
+            largura: estadoMasmorra.mapa.largura,
+            altura: estadoMasmorra.mapa.altura,
+            automatico: false,
+            rotulo: rotuloGrade(
+              estadoMasmorra.mapa.largura, estadoMasmorra.mapa.altura,
+            ),
+            motivo: "masmorra procedural de tamanho variável",
+          },
+        };
+      }
       const usados = new Set<string>();
       const seed = args.seed ?? Math.floor(Math.random() * 1_000_000);
       // Tamanho variado pela situação quando o mestre não fixa a grade:
@@ -1958,6 +2348,12 @@ export const Actions = {
         descansoCena:
           args.descansoCena ??
           (atual && atual.cena === args.cena ? atual.descansoCena : null),
+        // Reenvio da mesma cena sem mapa próprio mantém a masmorra em
+        // exploração; cena nova/mapa novo nasce sem mecânica de masmorra.
+        masmorra:
+          atual && atual.cena === args.cena && !args.mapa
+            ? atual.masmorra
+            : null,
         ultimoDescanso: atual?.ultimoDescanso ?? null,
         versao: (atual?.versao ?? 0) + 1,
         atualizadoEm: new Date().toISOString(),
@@ -2016,6 +2412,36 @@ export const Actions = {
         }
         // Snapshot sem direção não reseta o sprite para o estado zero.
         if (!c.direcao) c.direcao = o.direcao;
+        // Snapshot sem sala da masmorra não acorda monstro dormente.
+        if (!c.salaId && o.salaId) c.salaId = o.salaId;
+      }
+      // Masmorra: snapshot sem ela não apaga a exploração; no rebase,
+      // o descoberto dos dois lados se soma (explorado/detectadas e
+      // salas/portas/baús já revelados/abertos nunca voltam a ocultar).
+      if (!estado.masmorra && atual.masmorra) {
+        estado.masmorra = atual.masmorra;
+      } else if (estado.masmorra && atual.masmorra) {
+        const m = estado.masmorra;
+        const o = atual.masmorra;
+        m.explorado = [...new Set([...m.explorado, ...o.explorado])].slice(0, 10000);
+        m.detectadas = [...new Set([...m.detectadas, ...o.detectadas])].slice(0, 200);
+        for (const sala of m.salas) {
+          const outra = o.salas.find((x) => x.id === sala.id);
+          if (outra?.revelada) sala.revelada = true;
+          if (outra?.limpa) sala.limpa = true;
+        }
+        for (const porta of m.portas) {
+          const outra = o.portas.find((x) => x.id === porta.id);
+          if (outra?.aberta) { porta.aberta = true; porta.trancada = false; }
+          if (outra?.descoberta) porta.descoberta = true;
+        }
+        for (const bau of m.baus) {
+          const outro = o.baus.find((x) => x.id === bau.id);
+          if (outro?.aberto) { bau.aberto = true; bau.trancado = false; }
+          if (outro?.armadilhaDetectada) bau.armadilhaDetectada = true;
+          if (outro?.armadilhaDesarmada) bau.armadilhaDesarmada = true;
+        }
+        if (o.concluida) m.concluida = true;
       }
       if (rebased) {
         // Registros do mestre feitos enquanto o jogador jogava (item na
@@ -2113,6 +2539,89 @@ export const Actions = {
     },
   }),
 
+  batalhaTrocarHeroi: defineAction({
+    description:
+      "Troca SOMENTE o personagem principal da cena atual pelo principal atual do Painel de Personagens — use quando o jogador trocar de personagem no Painel ou quando a cena/masmorra tiver sido gerada com um herói antigo. Envie em combatente a ficha completa do novo principal (PV/PM, Defesa, iniciativa, resistências, atributos, perícias, armas, habilidades e as artes do Painel em retrato/spriteFolha/cutin e habilidade.cutin, no estilo Record of Lodoss War) e, se a bolsa mudar junto, os itens atuais do grupo em itens. O novo herói entra na mesma casa, direção, sala da masmorra e lugar na ordem de turno do antigo (a vez continua sendo dele se era dele): cena, mapa, masmorra com salas ocultas/portas/baús/armadilhas/chefão, aliados, inimigos, rodada e log ficam intactos, e o confronto guardado (batalhaReiniciar) troca junto. Sem cena ou sem principal no campo, retorna ok=false com o motivo e nada muda. Confira o resultado em batalhaResumo.",
+    request: z.object({
+      combatente: combatenteEntradaSchema,
+      // Bolsa atual do grupo; omitida = itens atuais do campo.
+      itens: listaCortada(itemSchema, 20).optional(),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      motivo: z.string(),
+      versao: z.number(),
+      resumo: resumoSchema.nullable(),
+    }),
+    async handler(ctx, args) {
+      const atual = await garantirEstado(ctx);
+      if (!atual) {
+        return {
+          ok: false,
+          motivo:
+            "Campo vazio, sem cena para trocar o herói: monte o confronto primeiro (batalhaEncontro ou gerarMasmorra).",
+          versao: 0,
+          resumo: null,
+        };
+      }
+      const antigo = atual.combatentes.find((c) => c.lado === "heroi");
+      if (!antigo) {
+        return {
+          ok: false,
+          motivo:
+            "A cena atual não tem personagem principal (lado heroi) para trocar.",
+          versao: atual.versao,
+          resumo: montarResumo(atual),
+        };
+      }
+      const usados = new Set(
+        atual.combatentes.filter((c) => c.id !== antigo.id).map((c) => c.id),
+      );
+      const novo: Combatente = combatenteSchema.parse({
+        ...args.combatente,
+        lado: "heroi",
+        id:
+          args.combatente.id && !usados.has(args.combatente.id)
+            ? args.combatente.id
+            : slug(args.combatente.nome, usados),
+        pvMax: args.combatente.pvMax ?? Math.max(args.combatente.pv, 1),
+        pmMax: args.combatente.pmMax ?? args.combatente.pm,
+      });
+      const estado = trocarHeroiNoEstado(atual, novo, args.itens);
+      if (!estado) {
+        return {
+          ok: false,
+          motivo: "Não consegui trocar o herói da cena atual.",
+          versao: atual.versao,
+          resumo: montarResumo(atual),
+        };
+      }
+      // O confronto guardado troca junto: reiniciar não traz o herói
+      // antigo de volta.
+      const linha = await lerLinha(ctx);
+      const guardado = linha ? parseEstado(linha.encontro) : null;
+      const encontroTrocado =
+        guardado && guardado.cena === atual.cena
+          ? trocarHeroiNoEstado(guardado, novo, args.itens)
+          : null;
+      const encontro: Estado = encontroTrocado
+        ? {
+            ...encontroTrocado,
+            versao: estado.versao,
+            geracao: estado.geracao,
+            atualizadoEm: estado.atualizadoEm,
+          }
+        : estado;
+      await gravar(ctx, estado, encontro);
+      return {
+        ok: true,
+        motivo: "",
+        versao: estado.versao,
+        resumo: montarResumo(estado),
+      };
+    },
+  }),
+
   batalhaReiniciar: defineAction({
     description:
       "Reinicia a batalha para o confronto inicial guardado (o último enviado pelo mestre via batalhaEncontro), desfazendo as ações já feitas no mapa. Sem confronto guardado — campo zerado, aguardando a próxima cena — o campo continua vazio (estado null): nenhum confronto de teste é remontado.",
@@ -2135,6 +2644,79 @@ export const Actions = {
       };
       await gravar(ctx, estado, estado);
       return { ok: true, estado };
+    },
+  }),
+
+  gerarMasmorra: defineAction({
+    description:
+      "Gera uma MASMORRA procedural de tamanho variável no Campo de Batalha, com o conteúdo das salas OCULTO: várias salas ligadas por corredores (pequena ~6 salas, media ~8, grande ~11, enorme ~15; grade varia com a seed), portas comuns/trancadas e uma secreta, armadilhas escondidas no chão que disparam ao pisar (espinhos, dardos envenenados, lâmina, fosso, chamas, rede, gás sonífero — com resistência/CD/dano/efeito do motor de vínculos), encontros com monstros dormentes por sala (goblins, esqueletos, cultistas de Tenebra, orcs, salteadoras, lobos, escorpião gigante, qareen, arqueiros, cavaleiro — sprite chibi Lodoss/retrato/cut-in da biblioteca genérica), baús de tesouro trancados/armadilhados (moedas, poções, antídoto, flechas de fogo, gemas, relíquias e a chave do chefão escondida antes dele), sala segura de descanso e CHEFÃO na sala do fundo. Névoa de guerra cobre o não explorado: sala só revela ao abrir a porta ou entrar, armadilha só aparece ao disparar ou ser detectada no Procurar, monstro dormente não entra no turno nem aparece; entre combates vale exploração livre com aliados seguindo o principal, e vitória é derrotar o chefão sem inimigo revelado de pé. Tema cripta/caverna/ruinas/templo define cenário, luz e monstros; nivel escala monstros/armadilhas/tesouro (omitido = nível médio do grupo). O grupo entra pela sala de entrada com PV/PM/itens/artes preservados: sem combatentes, usa o grupo atual do campo (principal/aliados/neutros presentes); com combatentes, usa só quem for heroi/aliado/neutro enviado (artes do Painel) — nunca envie inimigos nem mapa. Sem personagem principal, retorna ok=false com o motivo e nada muda. Substitui a cena atual (geração nova; batalhaReiniciar volta à entrada da mesma masmorra). Acompanhe em batalhaResumo.masmorra e narre sem revelar o que o grupo ainda não descobriu; tesouro coletado entra na bolsa e aparece em tesourosColetados para atualizar o Painel.",
+    request: z.object({
+      tamanho: z.enum(["pequena", "media", "grande", "enorme"]).default("media"),
+      tema: z.enum(["cripta", "caverna", "ruinas", "templo"]).default("cripta"),
+      nivel: inteiro(1, 20).optional(),
+      seed: z.number().int().optional(),
+      nome: textoCortado(80).default(""),
+      // Grupo presente (principal/aliados/NPCs com artes do Painel).
+      // Omitido/vazio = grupo atual do campo.
+      combatentes: listaCortada(combatenteEntradaSchema, 30).default([]),
+      // Bolsa do grupo; omitida = itens atuais do campo.
+      itens: listaCortada(itemSchema, 20).optional(),
+      aliadosAutocontrole: z.boolean().optional(),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      motivo: z.string(),
+      versao: z.number(),
+      estado: estadoSchema.nullable(),
+      resumo: resumoSchema.nullable(),
+    }),
+    async handler(ctx, args) {
+      const atual = await garantirEstado(ctx);
+      const usadosGrupo = new Set<string>();
+      const grupoEnviado: Combatente[] = args.combatentes
+        .filter((c) => c.lado !== "inimigo" && c.situacao !== "fora")
+        .map((c) =>
+          combatenteSchema.parse({
+            ...c,
+            id:
+              c.id && !usadosGrupo.has(c.id)
+                ? (usadosGrupo.add(c.id), c.id)
+                : slug(c.nome, usadosGrupo),
+            pvMax: c.pvMax ?? Math.max(c.pv, 1),
+            pmMax: c.pmMax ?? c.pm,
+          }),
+        );
+      const grupo =
+        grupoEnviado.length > 0
+          ? grupoEnviado
+          : (atual?.combatentes.filter(
+              (c) => c.lado !== "inimigo" && c.situacao !== "fora",
+            ) ?? []);
+      if (!grupo.some((c) => c.lado === "heroi")) {
+        return {
+          ok: false,
+          motivo:
+            "A masmorra precisa do personagem principal no campo: monte o grupo primeiro (batalhaEncontro com principal e aliados) ou envie combatentes com lado heroi.",
+          versao: atual?.versao ?? 0,
+          estado: atual,
+          resumo: montarResumo(atual),
+        };
+      }
+      const estado = montarEstadoMasmorra({
+        atual,
+        grupo,
+        itens: args.itens ?? atual?.itens ?? [],
+        config: {
+          tamanho: args.tamanho, tema: args.tema, nivel: args.nivel,
+          seed: args.seed, nome: args.nome,
+        },
+        aliadosAutocontrole: args.aliadosAutocontrole,
+      });
+      await gravar(ctx, estado, estado);
+      return {
+        ok: true, motivo: "", versao: estado.versao, estado,
+        resumo: montarResumo(estado),
+      };
     },
   }),
 
