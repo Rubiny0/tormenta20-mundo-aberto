@@ -15,10 +15,9 @@ precisar descrever o estilo de novo.
 Regras que acompanham: arte gera sozinha ao salvar personagem, trocar
 foto, pedir outra arte ou escolher poder; trocou a foto, sprite, cut-in,
 vitruviano e cabecinha do mapa seguem a foto nova; vitruviano do
-inventário personalizado, 100% nu, com mosaico pequeno só na área íntima
-se o gerador não conseguir; foto enviada pelo jogador tem prioridade e
+inventário personalizado, seminua apenas com panos cobrindo as partes
+íntimas, gerado assim que o personagem é salvo; foto enviada pelo jogador tem prioridade e
 fica intocada.
 
-> As imagens binárias desta pasta são publicadas junto do kit quando a
-> via de publicação aceita binários; se você baixou uma versão só com
-> este README, as descrições acima bastam para o Muse seguir o molde.
+> As imagens de referência vão junto nesta pasta, no repositório e no
+> pacote completo — é só anexar a pasta na instalação.
