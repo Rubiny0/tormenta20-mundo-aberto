@@ -1,44 +1,90 @@
 GUIA RÁPIDO — TORMENTA 20 MUNDO ABERTO
 =======================================
 
-COMO COMEÇA
-Cole o prompt completo num chat novo. A IA monta o kit e guia a criação do
-personagem (conceito, raça, classe, origem, devoção, atributos, perícias,
-poderes, equipamento inicial). Depois você é jogado em Arton com uma cena
-viva e 3 ganchos. Liberdade total: siga qualquer rumo ou invente o seu.
+COMO COMEÇA (3 passos)
+1. Baixe o repositório (Code -> Download ZIP).
+2. Chat novo no Muse: anexe o ZIP (e seus PDFs de livros, se tiver) e
+   cole 1-PROMPT-COMPLETO.txt inteiro como primeira mensagem.
+3. Crie o personagem (ou 🎲 Randomizar no painel). Pronto: cena viva em
+   Arton com 3 ganchos e "O que você faz?". Liberdade total depois disso.
+Opcional: Spotify conectado = trilha automática da playlist RPG T20
+(spotify:playlist:6mmnhFU2gMxwDCz3ZJ8ONi) conforme o momento, sem
+pedir; sem aparelho ativo, o mestre avisa para abrir o Spotify.
 
-O KIT (montado sozinho, sem configurar nada)
-- Mapa Interativo de Arton: lugares clicáveis, sua posição, rotas e dias de
-  viagem, alfinetes e o Mural de Missões com 38 cartazes pegáveis.
-  Marcações estilo GPS: de longe agrupam com contagem; ampliando o zoom
-  (ou tocando num agrupamento) elas se separam e os nomes aparecem.
-- Painel de Personagens: ficha sua e dos aliados, inventário, árvore de
-  habilidades completa, Wiki de Itens (só consulta) e Diário da Campanha
-  (conquistas, bestiário, missões, batalhas e NPCs). Item, PV, PM e XP só
-  mudam pela história, pelas mãos do mestre — nada grátis pela tela.
-- Campo de Batalha: combate tático em grade (1 quadro = 1,5 m, tamanho
-  variado até 100x100 conforme a cena), cenário do lugar da luta, sprites
-  chibi animados com retrato e cut-in de especial para todo mundo.
-  Você só controla seu personagem; aliados e inimigos agem pelo mestre
-  (autocontrole de aliados pode ser desligado nas configurações do campo).
+O KIT (montado sozinho, desktop e celular)
+- Painel de Personagens: ficha sua e dos aliados, inventário com arte
+  vitruviana personalizada (100% nu; mosaico pequeno só na área íntima se
+  o gerador não conseguir), aba Efeitos com condições/buffs/debuffs/
+  doenças/venenos/perigos dos livros valendo de verdade dentro e fora de
+  combate (113 itens no painel; no campo, 34 condições, 31 buffs,
+  6 debuffs, 9 venenos, 8 doenças e 11 perigos), árvore completa e TRAVADA (só escolhe poder com
+  escolha pendente de nível), cut-ins em exibição nas habilidades/magias,
+  Wiki de Itens só consulta e Diário (conquistas e missões com arte em
+  Record of Lodoss War, bestiário, batalhas, NPCs). Item/PV/PM/XP só mudam
+  pela história, pelas mãos do mestre. Quadro amarelo = novidade (item,
+  habilidade, conquista, NPC...), aparece uma vez e some ao ver.
+- Campo de Batalha: grade variada até 100x100 (1 quadro = 1,5 m),
+  cenário do lugar da luta, sprite chibi animado dentro do quadrado
+  preenchendo a casa, idle centralizado sem flick, retrato e cut-in para
+  todo mundo. Zoom +/− ancorado em você, botão Focar centraliza, e ao
+  atacar o zoom te deixa exatamente no centro da tela durante todo o
+  golpe. Você só controla seu personagem; aliados pelo mestre
+  (autocontrole desligável), inimigos nunca controláveis.
+- Mapa Interativo de Arton: 33 lugares clicáveis, sua posição com
+  cabecinha chibi de adesivo (party inteira, você no centro), rotas e
+  dias de viagem, alfinetes, névoa de guerra opcional e Mural só com as
+  34 missões secundárias. Marcações agrupam de longe e separam com zoom.
 
-COMBATE
-- Iniciativa, mover uma vez, uma ação, reação. Cobertura, elevação,
-  flanquear, terreno difícil e linha de visão valem de verdade.
-- Contra-ataque: inimigo adjacente errou corpo a corpo ou saiu da sua
-  adjacência, você pode gastar a reação (1x por rodada) e revidar.
-- Sprite vira só andando/atacando/curando/interagindo/Esperar, em 4
-  direções, e fica travado na direção final.
-- Aliado caído sangra: Constituição CD 15 no turno dele, Primeiros
-  Socorros (Cura CD 15) ou cura estabiliza. Ajude antes que morra.
-- Descanso não é turno parado: é noite de 8h em estalagem/local seguro
-  ou com saco de dormir/barraca.
+ARTES (automáticas, sem cobrar no chat)
+Salvou personagem, trocou a foto, pediu outra arte ou escolheu poder:
+retrato, sprite, cut-in, vitruviano e cabecinha do mapa geram sozinhos,
+fiéis à descrição/sexo/raça/classe/itens equipados e seguindo a foto
+atual. Foto enviada por você tem prioridade e nunca é substituída.
+Painel/campo em Record of Lodoss War; mapa chibi adesivo (exceção).
+Sprite folha 4x5 três-quartos para a direita, sem costas/perfil/topo,
+caído ajoelhado nunca deitado. Se algo ficar pendente, botão discreto
+"Gerar artes agora"/"Cancelar e gerar de novo" na ficha (cancelar
+invalida a tentativa antiga, que não sobrescreve a nova). Ao montar a
+party no painel, o mestre monta a mesma party no mapa sozinho.
+
+CRIAÇÃO PELO LIVRO
+Sexo obrigatório (Masculino/Feminino/Outro). Atributos: 10 pontos
+(-1 devolve 1, 0=0, 1=1, 2=2, 3=4, 4=7; máx. 4 antes da raça).
+Perícias por fonte com limite (classe + 2 da origem + INT positiva +
+raça), sem duplicar. Poderes/magias legais do nível, equipamento inicial
+nas proficiências e no dinheiro. Randomizar preenche tudo válido,
+sem salvar até você confirmar; reroll sorteia outro e editar é livre.
+
+MISSÕES
+Só Aventuras vol. 1-4 = principais espontâneas pelo mundo (sem cartaz,
+sem spoiler, sem trilho). Aventuras Adaptadas (34) = secundárias de NPC
+ou Mural, convertidas para T20, reviravolta secreta. Mural local com 3-6
+cartazes ao chegar a lugar novo; pegar vira missão ativa com alfinete;
+ignorar tem consequência.
+
+COMBATE E REGRAS DA CASA
+- Dados sempre mostrados: dado + bônus = total vs CD/Defesa.
+- Contra-ataque: reação 1x/rodada se inimigo adjacente erra corpo a corpo
+  ou sai da adjacência (só arma corpo a corpo pronta).
+- Queimando: flecha de fogo +1d6 ao acertar e 1d6 de fogo no início do
+  turno do alvo; apagar = movimento +
+  Reflexos CD 15; não acumula.
+- Aliado caído sangra: Constituição CD 15 no turno dele; Primeiros
+  Socorros (Cura CD 15, ação padrão, adjacente, -5 sem maleta) ou cura
+  de 1+ PV estabiliza; morre a -10 ou -metade dos PV máximos, o mais
+  baixo dos dois.
+- Descanso: só fora de combate, 8h, estalagem/local seguro ou saco de
+  dormir/barraca/rede; recuperação pela condição do livro (Ruim metade
+  do nível, Normal o nível, Confortável o dobro, Luxuosa o triplo).
+- Rendição por Diplomacia no combate vale. Casca Grossa soma CON na
+  Defesa. Efeitos/condições/buffs valem com mecânica real.
+- Sprite vira só agindo de verdade, em 4 direções, e fica travado.
 
 COMANDOS NO CHAT
 /ficha /status /inventario /mapa /missoes /npcs /reputacao /resumo
 /regras /salvar
 
 XP E NÍVEL
-XP = ND x 1.000 dividido pelo número de personagens do grupo.
-Nível 2 = 1.000, nível 3 = 3.000, nível 4 = 6.000. Ao subir, você escolhe
-os poderes; atributo só sobe com Aumento de Atributo.
+XP = ND x 1.000 dividido pelo grupo. Nível 2 = 1.000, 3 = 3.000,
+4 = 6.000, 5 = 10.000. Ao subir, você escolhe os poderes legais;
+atributo só com Aumento de Atributo.

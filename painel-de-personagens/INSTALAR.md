@@ -1,135 +1,92 @@
 # Instalar o Painel de Personagens — Mundo Aberto no Muse
 
-Este pacote contém o **código-fonte completo e limpo** do espaço
-**Painel de Personagens — Mundo Aberto** (fichas de Tormenta 20, inventário,
-Wiki de Itens, árvore de habilidades e Diário da Campanha).
+Código-fonte limpo do espaço **Painel de Personagens — Mundo Aberto**.
+Nasce **vazio**: sem personagem, aliado, inventário, conquista, diário,
+banco, arte de campanha, PDF, senha ou token de ninguém.
 
-Ele nasce **vazio**: não traz personagem, aliado, inventário, conquista,
-diário, banco de dados, imagem de campanha, PDF de livro, senha ou token de
-ninguém. Quem instala cria o próprio personagem principal e começa a própria
-campanha.
+Um espaço do Muse roda dentro do Muse, com banco e ações próprios da
+conta de cada pessoa; não há botão mágico de importação. O caminho que
+funciona: pedir ao seu Muse para **criar um espaço novo usando esta pasta
+como fonte**, aplicando as definições abaixo mesmo se o código da pasta
+for de uma versão anterior. Não tente `bun install`/`npm install` fora do
+Muse (`@hatch/space-sdk` é interno).
 
-## Antes de começar: o que “instalar” significa aqui
-
-Um espaço do Muse não é um programa comum de computador nem um arquivo que se
-abre com dois cliques. Ele roda dentro do Muse, com banco de dados e ações do
-servidor próprios da conta de cada pessoa.
-
-Por isso, este pacote **não promete um botão mágico de importação**: o caminho
-que funciona é pedir ao Muse da pessoa para **criar um espaço novo usando esta
-pasta como fonte exata**. O código já está pronto; o Muse só precisa copiar os
-arquivos para o espaço novo, aplicar a migração vazia e compilar. Não é para
-ele reinventar o painel nem resumir as regras.
-
-Não tente rodar `bun install`, `npm install` ou abrir o `index.html` fora do
-Muse: o pacote usa o SDK interno de espaços do Muse
-(`@hatch/space-sdk`), que só existe dentro do ambiente de construção dele.
-
-## Passo a passo para quem vai jogar
-
-1. Baixe este repositório no GitHub (botão **Code → Download ZIP**) ou clone o
-   repositório, se souber usar Git.
-2. Abra o Muse e inicie uma conversa nova.
-3. Anexe o ZIP baixado — ou, se o Muse conseguir ler o repositório, envie o
-   link da pasta `painel-de-personagens`.
-4. Cole o pedido pronto abaixo, sem apagar nada.
-5. Quando o espaço abrir, confira se ele está vazio e crie o personagem
-   principal. Se aparecer qualquer personagem pronto, a instalação foi feita
-   errada: peça para refazer com banco novo e vazio.
+## Passo a passo (esforço mínimo)
+1. Baixe o repositório (**Code → Download ZIP**).
+2. Chat novo no Muse, anexe o ZIP e cole `1-PROMPT-COMPLETO.txt` inteiro
+   (ele já manda montar os três programas). Se quiser só o painel, cole o
+   pedido pronto abaixo.
+3. Confira que abriu vazio e crie o personagem principal. Personagem
+   pronto aparecendo = instalação errada; refazer com banco novo e vazio.
 
 ### Pedido pronto para colar no Muse
-
 ```text
 Crie um espaço web TypeScript novo chamado "Painel de Personagens — Mundo
-Aberto", com slug painel-de-personagens-mundo-aberto, usando EXATAMENTE o
-código-fonte da pasta painel-de-personagens que anexei/enviei.
-
-Regras da instalação:
-1. Copie os arquivos como estão, sem reescrever, resumir ou “melhorar”:
-   space.json, package.json, bunfig.toml, tsconfig.base.json,
-   client/ (build.mjs, index.html, tsconfig.json e todo o client/src,
-   incluindo dados/catalogo-regras.json, dados/catalogo-itens.json e
-   assets/icones-pixel.webp), server/ (tsconfig.json e server/src) e
-   drizzle/ (a migração limpa e meta/_journal.json).
-2. O banco de dados tem que nascer NOVO e VAZIO. Aplique somente a migração
-   drizzle/0001_painel_personagens.sql, que cria as tabelas sem inserir
-   nenhum personagem, item, conquista ou registro de diário. Não importe
-   app.db, blobs, personagens ou progresso de outra conta.
-3. Dependências: use o mecanismo normal de pacotes do Muse. O
-   @hatch/space-sdk é interno e fornecido pelo próprio Muse; o
-   lucide-react deve ser instalado na versão fixada da plataforma. As
-   demais dependências estão no package.json do pacote.
-4. Não altere nomes de ações, tabelas, colunas nem o visual. As ações do
-   servidor precisam continuar sendo: listarPersonagens, criarPersonagem,
-   atualizarPersonagem, excluirPersonagem, ajustarStatus, adicionarPericia,
-   atualizarPericia, excluirPericia, adicionarItem, atualizarItem,
-   removerItem, adicionarHabilidade, atualizarHabilidade,
-   desbloquearHabilidade, escolherPoderDaArvore, excluirHabilidade,
-   adicionarMagia, atualizarMagia, excluirMagia, registrarConquista,
-   atualizarConquista, excluirConquista, definirRetrato, definirSprite,
-   alternarDesejoItem, venderItem, descartarItem, listarDiario,
-   registrarCriatura, atualizarCriatura, excluirCriatura, registrarMissao,
-   atualizarMissao, excluirMissao, registrarBatalha, atualizarBatalha,
-   excluirBatalha, registrarNpc, atualizarNpc e excluirNpc.
-5. Compile, audite no celular e no desktop e me entregue o espaço aberto.
-   Ele deve abrir sem nenhum personagem, pronto para eu criar o principal.
+Aberto" (slug painel-de-personagens-mundo-aberto) a partir da pasta
+painel-de-personagens anexada, banco NOVO e VAZIO (só a migração limpa;
+nunca importe app.db/blobs/personagens de outra conta), otimizado para
+desktop (até ~1680px, grades de várias colunas) e celular (toque 44px+,
+menu de seções rolável, pinça liberada). Mantenha nomes de ações/tabelas
+do pacote e acrescente as que faltarem para cumprir TODAS as definições
+do 1-PROMPT-COMPLETO.txt, em especial:
+- Criação estritamente pelo Livro Básico: atributos por 10 pontos
+  (-1 devolve 1, 0=0, 1=1, 2=2, 3=4, 4=7, máx. 4 antes da raça; base,
+  modificador de raça e total separados), perícias por fonte com limite
+  (classe + 2 da origem + INT positiva + raça, sem duplicar), sexo
+  obrigatório (Masculino/Feminino/Outro com texto livre), catálogos
+  52 raças/19 classes/100 origens/20 divindades/416 poderes+classe/
+  248 magias/290 itens, PV/PM/Defesa calculados, poderes/magias legais,
+  equipamento inicial nas proficiências/dinheiro, validação no servidor.
+- Grupo em colunas de altura cheia, arte até as bordas, losango de
+  nível, classe, nome grande e barras finas de PV verde/PM ciano.
+- Botão "🎲 Randomizar personagem" preenchendo tudo válido sem salvar
+  (reroll e edição livre depois).
+- Árvore de habilidades completa (1.884 nós) e TRAVADA: só escolhe poder
+  com escolha pendente de nível (1/nível, consumida); sem pendência, nó
+  só mostra descrição (efeito, custo, duração, requisitos ✓/✗).
+- Aba Efeitos: catálogo completo dos livros (condições oficiais, buffs,
+  debuffs, doenças, venenos, perigos; 113 itens, com 35 condições e
+  10 venenos), intensidade/duração,
+  passar rodada/fim da cena/descansar/passar dia, modificadores somados
+  na ficha, escalonamento, Bênção×Perdição se anulando, efeito
+  personalizado, chips no Status. Vale dentro e fora de combate.
+- Inventário com arte VITRUVIANA personalizada por personagem imitando O
+  Homem Vitruviano no lugar do stickman, slots nos mesmos lugares,
+  estilo Record of Lodoss War, 100% nu; se o gerador não conseguir nu,
+  mosaico pequeno só na área íntima como arte final.
+- ARTES AUTOMÁTICAS: ao salvar personagem, trocar foto, pedir outra arte
+  (remover arte = gerar outra, nunca só deletar) ou escolher poder,
+  disparar geração em segundo plano de retrato, sprite, cut-ins e
+  vitruviano sem o jogador pedir no chat; foto trocou = tudo segue a foto
+  nova (arte antiga visível até a nova entrar); foto do jogador nunca é
+  substituída; botões discretos "Gerar artes agora"/"Cancelar e gerar de
+  novo" como reserva (cancelar invalida a tentativa antiga). Ao salvar
+  a party, o mestre também monta a mesma party no mapa e gera a
+  cabecinha chibi de cada um seguindo o retrato (programa do mapa).
+- Estilo Record of Lodoss War em retrato/sprite/cut-in/vitruviano/Diário/
+  conquistas/missões. Sprite chibi folha 4x5 três-quartos para a direita,
+  sem costas/perfil/topo, caído ajoelhado nunca deitado; no perfil,
+  parado e estável, animação só por botão. Cut-in Grand Chase/Elsword em
+  exibição nas Habilidades/Magias, toque abre tela cheia.
+- QUADRO AMARELO só de novidade (item, habilidade, magia, perícia, efeito,
+  conquista, NPC, criatura, missão, batalha, personagem novo): selo NOVO
+  + contador, aparece uma vez e some ao ver a seção. Nunca quadro amarelo
+  de arte pendente sobre retrato/ficha/inventário.
+- Wiki de Itens só consulta; item/dinheiro/XP/PV/PM/condições/conquistas
+  só pelo mestre na história. Diário: conquistas (arte Lodoss própria),
+  bestiário, missões (imagem de momento Lodoss), batalhas, NPCs.
+Compile, audite desktop e celular e entregue aberto e vazio.
 ```
 
-## Conferência depois de instalar
+## Conferência
+Abre sem personagem; criação com sexo, pontos, perícias por fonte e
+randomizar; árvore travada; aba Efeitos; inventário vitruviano; artes
+gerando sozinhas ao salvar; quadro amarelo só em novidade.
 
-- O painel abre **sem personagem nenhum** e oferece criar o principal.
-- A criação mostra raças, classes, origens, divindades, poderes, magias e o
-  equipamento inicial do catálogo.
-- Inventário, Wiki de Itens, árvore de habilidades e Diário existem e começam
-  vazios (a Wiki é só consulta; item, dinheiro e XP entram pela história,
-  pelas ações do mestre).
-- Na árvore, cumprir requisito não entrega a habilidade sozinho: só escolhe
-  poder quem tem escolha pendente de subida de nível.
-- Retrato e sprite começam montados a partir da ficha; foto/folha gerada pode
-  ser salva depois pelo mestre.
-
-## O que tem em cada parte do pacote
-
-| Caminho | O que é |
-| --- | --- |
-| `space.json` | Nome, descrição, slug e runtime do espaço. |
-| `package.json`, `bunfig.toml`, `tsconfig.base.json` | Dependências e configuração de compilação. |
-| `client/index.html`, `client/build.mjs`, `client/tsconfig.json` | Entrada e compilação do cliente. |
-| `client/src/App.tsx` | Tela principal: grupo, ficha, inventário, Wiki, árvore e criação. |
-| `client/src/diario.tsx` | Diário da Campanha (conquistas, bestiário, missões, batalhas, NPCs). |
-| `client/src/retrato.tsx`, `client/src/sprite.tsx` | Retrato e sprite chibi montados a partir da ficha. |
-| `client/src/catalogo.ts`, `client/src/dados/*.json` | Catálogo de regras e itens usado na criação e na Wiki. |
-| `client/src/habilidades.ts`, `descricoes-arvore.ts`, `descricoes-poderes.ts` | Árvore de habilidades, requisitos e descrições. |
-| `client/src/itens-livro.ts`, `icones-itens.tsx`, `icones-pixel*.tsx`, `assets/icones-pixel.webp` | Itens, ícones desenhados e atlas de ícones pixel-art. |
-| `client/src/opcoes.ts`, `theme.css`, `api.ts`, `main.tsx`, `globals.d.ts` | Opções de ficha, visual, cliente das ações e entrada do React. |
-| `server/src/actions.ts` | Todas as ações do servidor (fichas, itens, diário etc.). |
-| `server/src/schema.ts` | Tabelas do banco de dados. |
-| `drizzle/0001_painel_personagens.sql` | Migração inicial limpa: só estrutura, nenhum dado. |
-| `drizzle/meta/_journal.json` | Registro da migração para o Muse. |
-| `DATA-PLAN.md` | Origem dos catálogos e o que não entra no pacote. |
-
-## Atualizar uma instalação que já existe
-
-Baixe a versão nova do pacote e peça ao Muse para atualizar **somente os
-arquivos de código** (`client/`, `server/`, configurações e migrações novas),
-**sem apagar nem substituir o banco de dados** da campanha em andamento.
-Nunca copie `app.db` ou `blobs/` de outra pessoa: é lá que ficam personagens,
-inventário e progresso.
-
-## Problemas comuns
-
-- **“Não consigo abrir o ZIP / ler o GitHub.”** Baixe o ZIP pelo navegador e
-  anexe o arquivo na conversa com o Muse.
-- **O Muse quer redesenhar o painel.** Repita que é para copiar o código como
-  está; o pedido pronto acima já diz isso.
-- **Apareceu personagem pronto.** A instalação importou dados de outra conta.
-  Peça para recriar com banco novo e vazio, só com a migração deste pacote.
-- **Erro de dependência fora do Muse.** Normal: o SDK de espaços é interno.
-  A instalação é feita pelo construtor de espaços do Muse, não no computador.
+## Atualizar instalação existente
+Atualize só código/migrações novas, **sem apagar o banco** da campanha.
+Nunca copie `app.db`/`blobs/` de outra pessoa.
 
 ## Direitos
-
-Tormenta 20 é da Jambô Editora. Este é um projeto de fã, sem afiliação: o
-pacote não contém PDF nem texto integral dos livros — só código próprio,
-catálogos de dados resumidos para uso na ficha e artes/ícones do projeto.
-Quem for publicar uma cópia deve manter esse cuidado.
+Projeto de fã, sem afiliação com a Jambô Editora; sem PDF nem texto
+integral dos livros — só código próprio e catálogos resumidos de ficha.

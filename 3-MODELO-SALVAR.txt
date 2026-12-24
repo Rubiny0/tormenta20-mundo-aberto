@@ -1,19 +1,28 @@
 MODELO PARA SALVAR/CONTINUAR A CAMPANHA
 ========================================
 (Peça /salvar no chat e cole o resultado aqui, ou preencha à mão.
-Para continuar depois: cole o prompt completo + este bloco preenchido.)
+Para continuar depois: cole o prompt completo + este bloco preenchido.
+Os três programas guardam o estado na sua conta; este bloco é a cópia
+portátil para trocar de chat/conta sem perder a campanha.)
 
-PERSONAGEM: nome / raça / classe / origem / devoção / nível / XP
+PERSONAGEM: nome / sexo / raça / classe e caminho / origem / devoção /
+  aparência / personalidade / vínculo / objetivo pessoal /
+  alinhamento / nível / XP
 ATRIBUTOS: FOR DES CON INT SAB CAR
 PV / PM / DEFESA / DESLOCAMENTO / INICIATIVA / FORT REF VON
 PERÍCIAS TREINADAS:
-PODERES E MAGIAS:
+PODERES E MAGIAS (com escolhas de poder pendentes):
+EFEITOS ATIVOS (condições/buffs/debuffs, duração restante):
 EQUIPAMENTO E TO:
-ALIADOS (ficha resumida de cada um):
+ALIADOS (ficha resumida de cada um, na ordem da party do mapa):
 LOCAL ATUAL / DATA E HORA NA CAMPANHA:
-MISSÕES ATIVAS / CONCLUÍDAS / FAVORES:
+MISSÕES ATIVAS / CONCLUÍDAS / RECUSADAS / FAVORES:
 NPCS IMPORTANTES E RELAÇÃO:
 REPUTAÇÃO POR REGIÃO/FACÇÃO:
-LUGARES CONHECIDOS NO MAPA:
+LUGARES CONHECIDOS NO MAPA / ALFINETES:
+CONQUISTAS / CRIATURAS DO BESTIÁRIO / BATALHAS DO DIÁRIO:
+PARTY NO MAPA (principal no centro + companheiros, posição atual):
+ARTES (retrato/sprite/cut-ins/vitruviano/cabecinha: prontas ou pendentes):
 REGRAS DA CASA REGISTRADAS:
+PREFERÊNCIAS (áudio nas respostas sim/não, Spotify sim/não):
 ÚLTIMA CENA (o que estava acontecendo):

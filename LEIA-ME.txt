@@ -3,21 +3,47 @@ TORMENTA 20 — ARTON MUNDO ABERTO (kit pronto para jogar)
 
 Você não precisa configurar nem ajustar nada. É só isto:
 
-1) Abra um chat novo com a sua IA (Muse ou outra que crie espaços/páginas).
-2) Cole o conteúdo inteiro do arquivo "1-PROMPT-COMPLETO.txt" como primeira mensagem.
-3) A IA monta sozinha o kit (mapa interativo de Arton com mural de missões,
-   painel de personagens e campo de batalha) e já começa a criação do seu
-   personagem. Você só cria o personagem e joga livre em Arton.
+1) Baixe este repositório (Code -> Download ZIP).
+2) Abra um chat novo no seu Muse e anexe o ZIP. Se tiver os seus livros
+   de Tormenta 20 em PDF, anexe também (eles não vêm no pacote).
+3) Cole o conteúdo inteiro de "1-PROMPT-COMPLETO.txt" como primeira
+   mensagem.
+4) Crie seu personagem quando o mestre pedir — ou randomize no painel.
+   Mapa, painel, campo de batalha, artes e mural são montados e mantidos
+   sozinhos. Você só cria o personagem e joga livre em Arton.
+
+Opcional: conecte o Spotify para trilha automática da playlist "RPG T20"
+(spotify:playlist:6mmnhFU2gMxwDCz3ZJ8ONi) conforme o momento (combate,
+exploração, tensão, descanso, cidade...); sem aparelho ativo, o mestre
+avisa para abrir o Spotify. Nunca envie senha nem código no chat.
 
 O que vem no pacote:
-- 1-PROMPT-COMPLETO.txt .... o prompt mestre completo (cole e jogue)
-- 2-GUIA-RAPIDO.txt ........ comandos e como funciona cada parte do kit
+- 1-PROMPT-COMPLETO.txt .... prompt mestre completo (cole e jogue)
+- 2-GUIA-RAPIDO.txt ........ comandos e como funciona cada parte
 - 3-MODELO-SALVAR.txt ...... modelo para guardar/continuar a campanha
+- painel-de-personagens/ ... código do painel (+ ZIP), com INSTALAR.md
+- campo-de-batalha/ ........ código do campo (+ ZIP), com INSTALAR.md
+- mapa-de-arton/ ........... código do mapa (+ ZIP), com INSTALAR.md
 
-Regras da mesa já embutidas: severidade total com os livros de Tormenta 20
-(Livro Básico vence conflitos), mundo aberto sem roteiro, missões de mural,
-combate tático em grade com sprites animados, contra-ataque como reação,
-aliado caído/sangrando, descanso só dormindo a noite em estalagem ou com
-saco de dormir/barraca, XP = ND x 1.000 dividido pelo grupo.
+Definições já embutidas, sem você pedir de novo:
+- Campanha nova em mundo aberto, livros mandando (Livro Básico vence),
+  dados mostrados, 3 ganchos iniciais, liberdade total.
+- Só Aventuras = missões principais espontâneas pelo mundo;
+  Aventuras Adaptadas (34) = secundárias de NPC/mural, sem spoiler.
+- Criação pelo livro: 10 pontos de atributo, perícias por fonte, sexo
+  obrigatório, randomizar válido, equipamento inicial legal.
+- Artes automáticas ao salvar/trocar foto/pedir outra arte/escolher
+  poder: retrato, sprite, cut-in, vitruviano e cabecinha do mapa, sempre
+  seguindo a foto atual. Painel/campo em Record of Lodoss War; mapa com
+  cabecinhas chibi de adesivo da party inteira, você no centro.
+- Efeitos/condições/buffs dos livros dentro e fora de combate; quadro
+  amarelo só para novidade, uma vez, some ao ver.
+- Campo: sprite preenchendo o quadrado sem vazar, idle sem flick, zoom
+  ancorado, botão Focar, ataque com você no centro da tela.
+- Regras da casa: contra-ataque, Queimando, aliado caído, descanso só
+  dormindo 8h, rendição por Diplomacia, Casca Grossa, árvore travada.
+- Desktop e celular otimizados nos três programas.
+- Se o código das pastas/ZIPs for anterior a alguma definição, vale a
+  definição do prompt/INSTALAR, aplicada na instalação.
 
 Bom jogo — Arton é seu.
