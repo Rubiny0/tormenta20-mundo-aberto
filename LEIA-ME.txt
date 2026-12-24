@@ -45,7 +45,13 @@ Definições já embutidas, sem você pedir de novo:
 - Efeitos espontâneos dos livros (Wiki só leitura; fonte aplica sozinha)
   dentro e fora de combate; ataques em área e criaturas grandes; descanso
   com GIF curto no chat condizente com a cena + trilha de descanso; quadro
-  amarelo só para novidade, uma vez, some ao ver.
+  amarelo só para novidade, uma vez, some ao ver, com a aba brilhando até
+  abrir (menos Status e História).
+- Loja imersiva: Wiki de Itens só consulta, nada se compra por ela; aba
+  Loja bloqueada, desbloqueada só diante de mercador/loja/feira na cena,
+  estoque surpresa que esgota, arte do vendedor automática em Lodoss e
+  aba brilhando enquanto aberta. Touch do mapa lisinho: arrastar 1:1 e
+  pinça centrada nos dedos.
 - Campo: sprite preenchendo o quadrado sem vazar, idle sem flick, zoom
   ancorado, botão Focar, ataque com você no centro da tela.
 - Regras da casa: contra-ataque, Queimando, aliado caído, descanso só

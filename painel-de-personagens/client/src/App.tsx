@@ -58,9 +58,11 @@ type Painel = ApiResponse<typeof api, "listarPersonagens">;
 type Personagem = Painel["personagens"][number];
 type Item = Personagem["itens"][number];
 type Habilidade = Personagem["habilidades"][number];
+type Loja = NonNullable<Painel["loja"]>;
+type ItemEstoque = Loja["estoque"][number];
 
 type Acao = (fn: () => Promise<unknown>) => void;
-type Aba = "status" | "atributos" | "historia" | "inventario" | "wiki" | "wiki-efeitos" | "habilidades" | "conquistas";
+type Aba = "status" | "atributos" | "historia" | "inventario" | "loja" | "wiki" | "wiki-efeitos" | "habilidades" | "conquistas";
 
 type Modal =
   | { kind: "personagem"; papel: "principal" | "aliado"; personagem?: Personagem }
@@ -72,6 +74,7 @@ const ABAS: { id: Aba; rotulo: string; icone: string }[] = [
   { id: "atributos", rotulo: "Atributos", icone: "hud-atributos" },
   { id: "historia", rotulo: "História", icone: "hud-historia" },
   { id: "inventario", rotulo: "Inventário", icone: "hud-inventario" },
+  { id: "loja", rotulo: "Loja", icone: "hud-dinheiro" },
   { id: "habilidades", rotulo: "Habilidades", icone: "hud-habilidades" },
   { id: "conquistas", rotulo: "Diário", icone: "hud-conquistas" },
   { id: "wiki", rotulo: "Wiki de Itens", icone: "hud-wiki" },
@@ -2817,7 +2820,7 @@ const SLOTS_EQUIPAMENTO: SlotEquipDef[] = [
   { id: "botas", rotulo: "Botas", x: 50, y: 91, ancoraX: 50, ancoraY: 83, icone: (s) => <IconePixel nome="botas" size={s} /> },
 ];
 
-function iconeItem(item: Item, size: number): ReactNode {
+function iconeItem(item: Pick<Item, "nome" | "categoria">, size: number): ReactNode {
   const nome = normalizar(item.nome);
   const pixel = (n: string) => <IconePixel nome={n} size={size} />;
   if (/(arco|besta|funda)/.test(nome)) return pixel("arco-curto");
@@ -2845,7 +2848,7 @@ function iconeItem(item: Item, size: number): ReactNode {
 // armadura com a sua). Item criado à mão sem tipo reconhecível usa o
 // ícone pixel da categoria.
 function ImagemItem({ item, size, className = "" }: {
-  item: Item; size: number; className?: string;
+  item: Pick<Item, "nome" | "categoria">; size: number; className?: string;
 }) {
   const imagem = imagemDoItem(item.nome);
   if (!imagem) return <>{iconeItem(item, size)}</>;
@@ -2914,8 +2917,7 @@ function DetalheItemInventario({ item, slot, acao, onClose, onWiki, itensLivro, 
   itensLivro?: ItemLivro[];
   abrirEfeito: (efeitoId: string) => void;
 }) {
-  const [confirmandoSaida, setConfirmandoSaida] = useState<"venda" | "descarte" | null>(null);
-  const valorVendaTO = Math.round((item.valorTO / 2) * 100) / 100;
+  const [confirmandoDescarte, setConfirmandoDescarte] = useState(false);
   const btnDourado =
     "inline-flex items-center justify-center gap-1.5 rounded-md border border-[#35d0e6] bg-gradient-to-b from-[#1b5b74] to-[#12303f] px-3 py-2 font-semibold text-[#eafcff] shadow-[inset_0_1px_0_rgba(255,240,200,0.35)]";
   const btnEscuro =
@@ -2985,34 +2987,24 @@ function DetalheItemInventario({ item, slot, acao, onClose, onWiki, itensLivro, 
         <EfeitosLigados fonteTipo="item" nome={item.nome} detalhado
           descricao={`${item.descricao} ${livro ? descricaoItemLivro(livro) : ""} ${livro?.propriedades ?? ""}`}
           abrirEfeito={(efeitoId) => { onClose(); abrirEfeito(efeitoId); }} />
-        {confirmandoSaida ? (
+        {confirmandoDescarte ? (
           <div className="mt-5 rounded-md border border-[#35d0e6]/70 bg-black/35 p-3">
             <p className="font-medium text-[#eafcff]">
-              {confirmandoSaida === "venda"
-                ? <>Vender um <strong>{item.nome}</strong> por {fmt(valorVendaTO)} TO
-                    ({formatarPrecoT(valorVendaTO * 10)}), metade do valor registrado?
-                    A venda fica registrada e o item sai do inventário.</>
-                : <>Descartar um <strong>{item.nome}</strong> sem receber nada?
-                    O descarte fica registrado e o item sai do inventário.</>}
+              Descartar um <strong>{item.nome}</strong> sem receber nada?
+              O descarte fica registrado e o item sai do inventário.
             </p>
             <div className="mt-3 grid grid-cols-2 gap-2">
               <button type="button" className={btnDourado}
-                aria-label={confirmandoSaida === "venda"
-                  ? `Confirmar venda de um ${item.nome} por ${fmt(valorVendaTO)} TO`
-                  : `Confirmar descarte de um ${item.nome}`}
+                aria-label={`Confirmar descarte de um ${item.nome}`}
                 onClick={() => {
-                  const tipo = confirmandoSaida;
                   onClose();
-                  acao(async () => {
-                    if (tipo === "venda") await api.venderItem({ id: item.id, quantidade: 1 });
-                    else await api.descartarItem({ id: item.id, quantidade: 1 });
-                  });
+                  acao(async () => { await api.descartarItem({ id: item.id, quantidade: 1 }); });
                 }}>
-                {confirmandoSaida === "venda" ? "Confirmar venda" : "Confirmar descarte"}
+                Confirmar descarte
               </button>
               <button type="button" className={btnEscuro}
-                aria-label="Cancelar venda ou descarte"
-                onClick={() => setConfirmandoSaida(null)}>
+                aria-label="Cancelar descarte"
+                onClick={() => setConfirmandoDescarte(false)}>
                 Cancelar
               </button>
             </div>
@@ -3035,15 +3027,11 @@ function DetalheItemInventario({ item, slot, acao, onClose, onWiki, itensLivro, 
                 <IconePixel nome="hud-wiki" size={18} /> Ver na Wiki
               </button>
             )}
-            <button type="button" className={btnEscuro} disabled={valorVendaTO <= 0}
-              aria-label={valorVendaTO > 0
-                ? `Vender um ${item.nome} por ${fmt(valorVendaTO)} TO`
-                : `${item.nome} sem valor de venda registrado`}
-              onClick={() => setConfirmandoSaida("venda")}>
-              <IconePixel nome="hud-dinheiro" size={18} /> Vender um{valorVendaTO > 0 ? ` · ${fmt(valorVendaTO)} TO` : ""}
-            </button>
+            <span className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[#5f93a6]/40 bg-black/25 px-3 py-2 text-center text-sm text-[#8fc6d4]">
+              <Lock size={14} aria-hidden /> Vender só na Loja, diante de um mercador
+            </span>
             <button type="button" className={btnEscuro} aria-label={`Descartar um ${item.nome}`}
-              onClick={() => setConfirmandoSaida("descarte")}>
+              onClick={() => setConfirmandoDescarte(true)}>
               <Trash2 size={15} /> Descartar um
             </button>
           </div>
@@ -3156,9 +3144,10 @@ function InventarioTabBase({ p, acao, abrirWiki, abrirEfeito }: {
 
       <p className="relative mt-2 flex items-start gap-1.5 text-sm text-[#8fc6d4]">
         <Lock size={15} aria-hidden className="mt-0.5 shrink-0" />
-        <span>Inventário travado: aqui só entra o que foi escolhido na criação ou o que o mestre
-        entregar na história (compra, saque, recompensa ou fabricação). Consulte a Wiki para
-        descobrir itens e planejar a build sem pegá-los de graça.</span>
+        <span>Inventário travado: aqui só entra o que foi escolhido na criação, o que você
+        comprar na Loja diante de um mercador presente ou o que o mestre entregar na
+        história (saque, recompensa ou fabricação). A Wiki é só consulta para planejar
+        a build — nada se compra por ela.</span>
       </p>
 
       <div className="relative mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
@@ -3331,7 +3320,7 @@ function InventarioTabBase({ p, acao, abrirWiki, abrirEfeito }: {
           </div>
           {p.itens.length === 0 && (
             <p className="mt-3 text-center text-sm text-[#8fc6d4]">
-              Mochila vazia por enquanto. Item novo entra na criação do personagem ou pelo mestre na história — a Wiki serve para planejar o próximo.
+              Mochila vazia por enquanto. Item novo entra na criação, comprando na Loja diante de um mercador presente ou pelo mestre na história — a Wiki serve só para planejar o próximo.
             </p>
           )}
         </section>
@@ -3360,19 +3349,19 @@ function InventarioTabBase({ p, acao, abrirWiki, abrirEfeito }: {
             </section>
           )}
           {p.movimentacoesItens.length > 0 && (
-            <section aria-label="Registro de vendas e descartes" className="painel-inventario rounded-lg p-3">
+            <section aria-label="Registro de compras, vendas e descartes" className="painel-inventario rounded-lg p-3">
               <h4 className="font-grimorio font-bold uppercase tracking-wider text-[#eafcff]">
-                Registro de saídas
+                Registro de compras e saídas
               </h4>
               <ul className="mt-2 space-y-1.5 text-sm text-[#cfe9ef]">
                 {p.movimentacoesItens.slice(0, 8).map((m) => (
                   <li key={m.id} className="flex flex-wrap items-baseline justify-between gap-2">
                     <span>
-                      {m.tipo === "venda" ? "Vendeu" : "Descartou"} {m.itemNome}
+                      {m.tipo === "compra" ? "Comprou" : m.tipo === "venda" ? "Vendeu" : "Descartou"} {m.itemNome}
                       {m.quantidade > 1 ? ` ×${m.quantidade}` : ""}
                     </span>
                     <span className="text-[#8fc6d4]">
-                      {m.tipo === "venda" ? `+${fmt(m.valorTO)} TO · ` : ""}
+                      {m.tipo === "venda" ? `+${fmt(m.valorTO)} TO · ` : m.tipo === "compra" ? `-${fmt(m.valorTO)} TO · ` : ""}
                       {new Date(m.criadoEm).toLocaleDateString("pt-BR")}
                     </span>
                   </li>
@@ -3426,6 +3415,598 @@ function InventarioTabBase({ p, acao, abrirWiki, abrirEfeito }: {
   );
 }
 const InventarioTab = memo(InventarioTabBase);
+
+// ---------- Loja do mercador presente ----------
+// Nada de comprar pela Wiki: a Wiki de Itens é só consulta. Comprar e
+// vender só aqui, e a aba fica bloqueada por padrão — desbloqueia
+// apenas na presença de mercadores, lojas, feiras, ferreiros,
+// alquimistas etc. na cena (o mestre abre/fecha pelo que acontece na
+// história) e volta a bloquear ao sair. O estoque é próprio de cada
+// mercador e desconhecido de antemão: o jogador só descobre o que tem
+// ao entrar, quantidades são limitadas, pode esgotar e muda entre
+// visitas e mercadores.
+
+const ROTULO_RARIDADE: Record<ItemEstoque["raridade"], string> = {
+  comum: "Comum", incomum: "Incomum", raro: "Raro", muito_raro: "Muito raro",
+};
+const COR_RARIDADE: Record<ItemEstoque["raridade"], string> = {
+  comum: "bg-[#2a4a5a] text-[#cfe9ef]",
+  incomum: "bg-[#2f6b4f] text-white",
+  raro: "bg-[#5b3a8a] text-white",
+  muito_raro: "bg-[#b8860b] text-[#24313a]",
+};
+const ROTULO_TAMANHO_LUGAR: Record<Loja["tamanho"], string> = {
+  aldeia: "aldeia", vila: "vila", cidade: "cidade", metropole: "metrópole",
+};
+
+function LojaTabBase({ p, loja, abrirWiki, abrirEfeito }: {
+  p: Personagem; loja: Painel["loja"]; abrirWiki: (nome?: string) => void;
+  abrirEfeito?: (efeitoId: string) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [quantidades, setQuantidades] = useState<Record<number, number>>({});
+  const [mensagem, setMensagem] = useState<{ texto: string; erro: boolean } | null>(null);
+  const [pendente, setPendente] = useState<string | null>(null);
+  // Detalhe completo do item da prateleira (toque no item) e arte do
+  // mercante ampliada em tela cheia (toque na arte); fechar volta para
+  // a loja com os itens abaixo.
+  const [detalheId, setDetalheId] = useState<number | null>(null);
+  const [arteAmpliada, setArteAmpliada] = useState(false);
+  useEffect(() => {
+    if (detalheId === null && !arteAmpliada) return;
+    const aoTeclar = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (arteAmpliada) setArteAmpliada(false);
+      else setDetalheId(null);
+    };
+    document.addEventListener("keydown", aoTeclar);
+    const overflowAnterior = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", aoTeclar);
+      document.body.style.overflow = overflowAnterior;
+    };
+  }, [detalheId, arteAmpliada]);
+  const transacao = useMutation({
+    mutationFn: async (t: { chave: string; fn: () => Promise<unknown>; sucesso: string }) => {
+      setPendente(t.chave);
+      await t.fn();
+      return t.sucesso;
+    },
+    onSuccess: (sucesso) => {
+      setMensagem({ texto: sucesso, erro: false });
+      void queryClient.invalidateQueries({ queryKey: ["personagens"] });
+    },
+    onError: (e) => setMensagem({
+      texto: e instanceof Error ? e.message : "A negociação não deu certo. Tente de novo.",
+      erro: true,
+    }),
+    onSettled: () => setPendente(null),
+  });
+  const executar = (chave: string, fn: () => Promise<unknown>, sucesso: string) =>
+    transacao.mutate({ chave, fn, sucesso });
+  // Comprar vale igual no cartão da prateleira e dentro do detalhe do
+  // item: debita TO, entrega no inventário e baixa o estoque.
+  const comprar = (item: ItemEstoque, quantidade: number) => {
+    const total = Math.round(item.precoTO * quantidade * 100) / 100;
+    executar(`comprar-${item.id}`,
+      async () => {
+        await api.comprarItemLoja({
+          personagemId: p.id, estoqueId: item.id, quantidade,
+        });
+      },
+      `Comprou ${quantidade > 1 ? `${quantidade}× ` : ""}${item.nome} por ${fmt(total)} TO. Foi para a mochila de ${p.nome}.`);
+  };
+
+  if (!loja) {
+    return (
+      <div className="inventario-fantasia inventario-holo relative overflow-hidden rounded-2xl p-5 text-center sm:p-8">
+        <div className="relative mx-auto flex h-20 w-20 items-center justify-center rounded-full border border-[#35d0e6]/70 bg-black/40 text-[#7fe3f2]">
+          <Lock size={38} aria-hidden />
+        </div>
+        <h3 className="font-grimorio relative mt-4 text-2xl font-bold uppercase tracking-[0.18em] text-[#eafcff]">
+          Loja bloqueada
+        </h3>
+        <p className="relative mx-auto mt-2 max-w-md leading-relaxed text-[#8fc6d4]">
+          Nenhum mercador presente. A Loja só desbloqueia diante de mercadores,
+          lojas, feiras, ferreiros, alquimistas e afins na cena — e volta a
+          bloquear quando você sair.
+        </p>
+        <p className="relative mx-auto mt-2 max-w-md leading-relaxed text-[#8fc6d4]">
+          O que cada mercador vai ter na prateleira é surpresa: estoque próprio,
+          quantidades limitadas e preços dele. A Wiki de Itens serve só para
+          consultar e planejar — nada se compra por ela.
+        </p>
+        <button type="button"
+          className="relative mt-5 inline-flex items-center justify-center gap-1.5 rounded-md border border-[#35d0e6] bg-gradient-to-b from-[#1b5b74] to-[#12303f] px-4 py-2 font-semibold text-[#eafcff]"
+          onClick={() => abrirWiki()}>
+          <IconePixel nome="hud-wiki" size={20} /> Consultar a Wiki de Itens
+        </button>
+      </div>
+    );
+  }
+
+  const planejados = new Set(p.desejos.map((n) => normalizar(n)));
+  const vendaveis = p.itens.filter((i) => i.valorTO > 0);
+  const recompraDe = (item: Item) =>
+    Math.round((item.valorTO * loja.recompraPercentual / 100) * 100) / 100;
+  const detalhe = detalheId !== null
+    ? loja.estoque.find((i) => i.id === detalheId) ?? null
+    : null;
+
+  return (
+    <>
+    <div className="inventario-fantasia inventario-holo relative overflow-hidden rounded-2xl p-2.5 sm:p-5">
+      <div className="relative flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="font-grimorio flex items-center gap-2 text-2xl font-bold text-[#eafcff]">
+            <IconePixel nome="hud-dinheiro" size={30} /> {loja.nome}
+          </h3>
+          <p className="mt-0.5 text-sm text-[#8fc6d4]">
+            {loja.tipoRotulo}
+            {loja.local ? ` · ${loja.local}` : ""}
+            {` · ${ROTULO_TAMANHO_LUGAR[loja.tamanho]}`}
+          </p>
+          {loja.descricao && (
+            <p className="mt-1 max-w-xl leading-relaxed text-[#cfe9ef]">{loja.descricao}</p>
+          )}
+        </div>
+        <div className="painel-inventario rounded-md px-3 py-2 text-center">
+          <div className="text-xs font-bold uppercase tracking-wider text-[#7fe3f2]">
+            Dinheiro de {p.nome}
+          </div>
+          <div className="font-grimorio mt-0.5 text-xl font-bold leading-none text-[#eafcff]">
+            {fmt(p.dinheiroTO)} TO
+          </div>
+        </div>
+      </div>
+      {/* Arte do vendedor e da sua loja, gerada automaticamente ao
+          abrir (estilo Record of Lodoss War): fica no topo da aba, com
+          os itens do estoque listados abaixo dela. Enquanto não chega
+          (ou se a geração falhar), a loja funciona normalmente. */}
+      {loja.arteUrl ? (
+        <figure className="arte-loja relative mt-3 overflow-hidden rounded-xl">
+          {/* Toque na arte abre em tela cheia; fechar volta para a loja. */}
+          <button type="button" className="relative block w-full cursor-zoom-in text-left"
+            aria-label={`Ampliar a arte de ${loja.nome} em tela cheia`}
+            onClick={() => setArteAmpliada(true)}>
+            <img src={loja.arteUrl}
+              alt={`Arte de ${loja.nome}, ${loja.tipoRotulo.toLowerCase()}${loja.local ? ` em ${loja.local}` : ""}, no seu estabelecimento`}
+              className="aspect-[16/9] w-full object-cover sm:aspect-[21/9]" />
+            <span aria-hidden
+              className="absolute bottom-2 right-2 flex h-8 w-8 items-center justify-center rounded-full border border-white/40 bg-black/60 text-white">
+              <Maximize size={15} />
+            </span>
+          </button>
+          <figcaption className="pointer-events-none absolute inset-x-0 bottom-0 bg-[linear-gradient(180deg,transparent,rgba(3,16,26,0.88))] px-3 pb-2 pr-12 pt-8 text-sm text-[#eafcff]">
+            <span className="font-grimorio font-bold">{loja.nome}</span>
+            <span className="text-[#8fc6d4]">
+              {" · "}{loja.tipoRotulo}
+              {loja.local ? ` · ${loja.local}` : ""}
+            </span>
+          </figcaption>
+        </figure>
+      ) : (
+        <div className="arte-loja arte-loja-gerando relative mt-3 flex min-h-56 w-full flex-col items-center justify-center gap-2 overflow-hidden rounded-xl px-4 py-6 text-center sm:aspect-[21/9] sm:min-h-0 sm:py-4"
+          role="status" aria-label={`Arte de ${loja.nome} sendo gerada`}>
+          <IconePixel nome="hud-dinheiro" size={40} />
+          <p className="font-grimorio text-lg font-bold text-[#eafcff]">
+            {loja.nome} está se apresentando…
+          </p>
+          <p className="max-w-md text-sm text-[#8fc6d4]">
+            A arte do vendedor e da loja está sendo gerada e aparece aqui
+            sozinha. Enquanto isso, a prateleira abaixo já está aberta.
+          </p>
+          <button type="button"
+            className="mt-1 inline-flex items-center justify-center gap-1.5 rounded-md border border-[#fea61e] bg-black/40 px-3 py-1.5 text-sm font-semibold text-[#ffd98a] disabled:opacity-50"
+            disabled={pendente === "arte-loja"}
+            aria-label={`Gerar agora a arte de ${loja.nome} e da sua loja`}
+            onClick={() => executar("arte-loja",
+              async () => {
+                const r = await api.gerarArteLoja({});
+                if (!r.disparado && !r.arteUrl) {
+                  throw new Error("Não deu para disparar a geração da arte agora. A loja segue aberta — tente de novo em instantes.");
+                }
+              },
+              `Geração da arte de ${loja.nome} disparada — ela aparece no topo da Loja quando ficar pronta.`)}>
+            <Sparkles size={15} aria-hidden /> Gerar arte agora
+          </button>
+        </div>
+      )}
+      <p className="relative mt-3 text-sm text-[#8fc6d4]">
+        Prateleira deste mercador, aqui e agora: o estoque é dele, as quantidades
+        são limitadas e pode esgotar. Toque num item para ver os detalhes
+        completos e comprar por lá. Ao sair, a Loja bloqueia de novo.
+      </p>
+      {mensagem && (
+        <p role="status" className={`relative mt-3 rounded-md border px-3 py-2 font-medium ${
+          mensagem.erro
+            ? "border-[#c4554d] bg-black/40 text-[#ffb3ab]"
+            : "border-[#35d0e6]/70 bg-black/40 text-[#cfe9ef]"}`}>
+          {mensagem.texto}
+        </p>
+      )}
+
+      {loja.estoque.length === 0 ? (
+        <p className="relative mt-4 text-center text-[#8fc6d4]">
+          A prateleira está vazia neste momento.
+        </p>
+      ) : (
+        <div className="relative mt-4 grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+          {loja.estoque.map((item) => {
+            const esgotado = item.quantidade <= 0;
+            const quantidade = Math.min(
+              Math.max(1, quantidades[item.id] ?? 1), Math.max(1, item.quantidade));
+            const total = Math.round(item.precoTO * quantidade * 100) / 100;
+            const semDinheiro = p.dinheiroTO < total;
+            const chave = `comprar-${item.id}`;
+            return (
+              <article key={item.id} aria-label={`Na prateleira: ${item.nome}`}
+                onClick={() => setDetalheId(item.id)}
+                className={`painel-inventario relative cursor-pointer rounded-lg p-3 ${esgotado ? "opacity-60" : ""}`}>
+                <div className="flex items-start gap-3">
+                  <div className="slot-inventario flex h-16 w-16 shrink-0 items-center justify-center rounded-md text-[#7fe3f2]">
+                    <ImagemItem item={item} size={58} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h4 className="font-grimorio text-lg font-bold leading-tight text-[#eafcff]">
+                      <button type="button" className="text-left"
+                        aria-label={`Ver detalhes de ${item.nome}`}
+                        onClick={(e) => { e.stopPropagation(); setDetalheId(item.id); }}>
+                        {item.nome}
+                      </button>
+                    </h4>
+                    <p className="mt-0.5 text-xs text-[#8fc6d4]">
+                      {ROTULO_CATEGORIA_ITEM[item.categoria]}
+                      {item.grupo ? ` · ${item.grupo}` : ""}
+                    </p>
+                    <p className="mt-1 flex flex-wrap gap-1 text-[11px] font-bold">
+                      <span className={`rounded-full px-2 py-0.5 ${COR_RARIDADE[item.raridade]}`}>
+                        {ROTULO_RARIDADE[item.raridade]}
+                      </span>
+                      {planejados.has(normalizar(item.nome)) && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#fea61e] px-2 py-0.5 text-[#24313a]">
+                          <IconePixel nome="hud-estrela" size={12} /> Você planejava este!
+                        </span>
+                      )}
+                      {item.novo && !esgotado && <SeloNovo />}
+                    </p>
+                  </div>
+                </div>
+                {(item.dano || item.alcance || item.peso > 0) && (
+                  <p className="mt-2 text-sm text-[#cfe9ef]">
+                    {[
+                      item.dano && `Dano ${item.dano}`,
+                      item.critico && `crítico ${item.critico}`,
+                      item.alcance,
+                      item.peso > 0 && `${fmt(item.peso)} espaços`,
+                    ].filter(Boolean).join(" · ")}
+                  </p>
+                )}
+                {item.descricao && (
+                  <p className="mt-1 line-clamp-3 text-sm leading-snug text-[#8fc6d4]">
+                    {item.descricao}
+                  </p>
+                )}
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <span className="font-grimorio text-lg font-bold text-[#eafcff]">
+                    {fmt(item.precoTO)} TO
+                  </span>
+                  <span className="text-xs text-[#8fc6d4]">
+                    {formatarPrecoT(item.precoTO * 10)} ·{" "}
+                    {esgotado ? "esgotado" : `${item.quantidade} na prateleira`}
+                  </span>
+                  {!esgotado && item.quantidade > 1 && (
+                    <span className="ml-auto inline-flex items-center gap-1">
+                      <button type="button" className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[#5f93a6]/70 bg-[#0a1a26]/80 text-[#cfe9ef] disabled:opacity-40"
+                        aria-label={`Diminuir quantidade de ${item.nome}`}
+                        disabled={quantidade <= 1}
+                        onClick={(e) => { e.stopPropagation(); setQuantidades((q) => ({ ...q, [item.id]: quantidade - 1 })); }}>
+                        <Minus size={15} />
+                      </button>
+                      <span className="min-w-8 text-center font-bold text-[#eafcff]" aria-label={`Quantidade de ${item.nome}: ${quantidade}`}>
+                        ×{quantidade}
+                      </span>
+                      <button type="button" className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[#5f93a6]/70 bg-[#0a1a26]/80 text-[#cfe9ef] disabled:opacity-40"
+                        aria-label={`Aumentar quantidade de ${item.nome}`}
+                        disabled={quantidade >= item.quantidade}
+                        onClick={(e) => { e.stopPropagation(); setQuantidades((q) => ({ ...q, [item.id]: quantidade + 1 })); }}>
+                        <Plus size={15} />
+                      </button>
+                    </span>
+                  )}
+                </div>
+                <button type="button"
+                  className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-[#35d0e6] bg-gradient-to-b from-[#1b5b74] to-[#12303f] px-3 py-2 font-semibold text-[#eafcff] disabled:opacity-50"
+                  disabled={esgotado || semDinheiro || pendente === chave}
+                  aria-label={esgotado
+                    ? `${item.nome} esgotado neste mercador`
+                    : semDinheiro
+                      ? `Comprar ${quantidade} de ${item.nome} por ${fmt(total)} TO — dinheiro insuficiente`
+                      : `Comprar ${quantidade} de ${item.nome} por ${fmt(total)} TO`}
+                  onClick={(e) => { e.stopPropagation(); comprar(item, quantidade); }}>
+                  <IconePixel nome="hud-dinheiro" size={18} />
+                  {esgotado ? "Esgotado"
+                    : semDinheiro ? `Comprar · faltam TO`
+                    : `Comprar${quantidade > 1 ? ` ×${quantidade}` : ""} · ${fmt(total)} TO`}
+                </button>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {loja.aceitaVenda && (
+        <section aria-label={`Vender para ${loja.nome}`} className="relative mt-5">
+          <h4 className="font-grimorio text-lg font-bold uppercase tracking-wider text-[#eafcff]">
+            Vender para {loja.nome}
+          </h4>
+          <p className="mt-0.5 text-sm text-[#8fc6d4]">
+            Recompra a {loja.recompraPercentual}% do valor registrado, só enquanto
+            você estiver diante deste mercador.
+          </p>
+          {vendaveis.length === 0 ? (
+            <p className="mt-2 text-sm text-[#8fc6d4]">
+              {p.nome} não tem item com valor registrado para vender.
+            </p>
+          ) : (
+            <ul className="mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+              {vendaveis.map((item) => {
+                const recompra = recompraDe(item);
+                const chave = `vender-${item.id}`;
+                return (
+                  <li key={item.id} className="painel-inventario flex items-center gap-2.5 rounded-lg p-2.5">
+                    <span className="slot-inventario flex h-12 w-12 shrink-0 items-center justify-center rounded-md text-[#7fe3f2]">
+                      <ImagemItem item={item} size={44} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold text-[#eafcff]">
+                        {item.nome}{item.quantidade > 1 ? ` ×${item.quantidade}` : ""}
+                      </span>
+                      <span className="block text-xs text-[#8fc6d4]">
+                        {item.equipado ? "equipado · " : ""}recompra {fmt(recompra)} TO cada
+                      </span>
+                    </span>
+                    <button type="button"
+                      className="shrink-0 rounded-md border border-[#5f93a6]/70 bg-[#0a1a26]/80 px-3 py-2 font-medium text-[#cfe9ef] disabled:opacity-50"
+                      disabled={recompra <= 0 || pendente === chave}
+                      aria-label={`Vender um ${item.nome} para ${loja.nome} por ${fmt(recompra)} TO`}
+                      onClick={() => executar(chave,
+                        async () => { await api.venderItem({ id: item.id, quantidade: 1 }); },
+                        `Vendeu um ${item.nome} por ${fmt(recompra)} TO para ${loja.nome}.`)}>
+                      Vender um
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      )}
+    </div>
+
+    {detalhe && (
+      <DetalheItemLoja item={detalhe} p={p} lojaNome={loja.nome}
+        planejado={planejados.has(normalizar(detalhe.nome))}
+        quantidade={Math.min(
+          Math.max(1, quantidades[detalhe.id] ?? 1), Math.max(1, detalhe.quantidade))}
+        onQuantidade={(q) => setQuantidades((antes) => ({ ...antes, [detalhe.id]: q }))}
+        comprando={pendente === `comprar-${detalhe.id}`}
+        mensagem={mensagem}
+        onComprar={(q) => comprar(detalhe, q)}
+        onClose={() => setDetalheId(null)}
+        abrirEfeito={abrirEfeito
+          ? (efeitoId) => { setDetalheId(null); abrirEfeito(efeitoId); }
+          : undefined} />
+    )}
+    {arteAmpliada && loja.arteUrl && (
+      <ArteLojaAmpliada loja={loja} onFechar={() => setArteAmpliada(false)} />
+    )}
+    </>
+  );
+}
+const LojaTab = memo(LojaTabBase);
+
+// Detalhes completos de um item da prateleira (toque no item): nome,
+// categoria/grupo, raridade, preço deste mercador em TO, quantidade em
+// estoque, peso/espaços, dano/crítico/alcance quando arma, descrição/
+// efeito e página do livro quando houver — com comprar ali dentro.
+// Fechar volta para a loja, com a prateleira como estava.
+function DetalheItemLoja({ item, p, lojaNome, planejado, quantidade, onQuantidade,
+  comprando, mensagem, onComprar, onClose, abrirEfeito }: {
+  item: ItemEstoque; p: Personagem; lojaNome: string; planejado: boolean;
+  quantidade: number; onQuantidade: (q: number) => void;
+  comprando: boolean;
+  mensagem: { texto: string; erro: boolean } | null;
+  onComprar: (quantidade: number) => void;
+  onClose: () => void;
+  abrirEfeito?: (efeitoId: string) => void;
+}) {
+  // Catálogo do livro sob demanda (página, proficiência, propriedades):
+  // baixa na primeira abertura de detalhe e fica em cache, como na Wiki.
+  const catalogoItens = useItensCatalogo();
+  const livro = buscarItemLivro(item.nome, catalogoItens.dados?.itensLivro);
+  const esgotado = item.quantidade <= 0;
+  const total = Math.round(item.precoTO * quantidade * 100) / 100;
+  const semDinheiro = p.dinheiroTO < total;
+  const dados: { rotulo: string; valor: string }[] = [
+    { rotulo: "Categoria", valor: ROTULO_CATEGORIA_ITEM[item.categoria] },
+    ...(item.grupo ? [{ rotulo: "Grupo", valor: item.grupo }] : []),
+    { rotulo: "Raridade", valor: ROTULO_RARIDADE[item.raridade] },
+    {
+      rotulo: "Preço deste mercador",
+      valor: `${fmt(item.precoTO)} TO · ${formatarPrecoT(item.precoTO * 10)}`,
+    },
+    ...(item.valorTO > 0 && item.valorTO !== item.precoTO
+      ? [{
+          rotulo: "Valor de tabela",
+          valor: `${fmt(item.valorTO)} TO · ${formatarPrecoT(item.valorTO * 10)}`,
+        }]
+      : []),
+    {
+      rotulo: "Em estoque",
+      valor: esgotado ? "Esgotado" : `${item.quantidade} na prateleira`,
+    },
+    { rotulo: "Peso / espaços (cada)", valor: fmt(item.peso) },
+    ...(livro?.proficiencia ? [{ rotulo: "Proficiência", valor: livro.proficiencia }] : []),
+    ...(livro?.empunhadura ? [{ rotulo: "Empunhadura", valor: livro.empunhadura }] : []),
+    ...(item.dano || livro?.dano ? [{ rotulo: "Dano", valor: item.dano || livro?.dano || "" }] : []),
+    ...(item.critico || livro?.critico ? [{ rotulo: "Crítico", valor: item.critico || livro?.critico || "" }] : []),
+    ...(item.alcance || livro?.alcance ? [{ rotulo: "Alcance", valor: item.alcance || livro?.alcance || "" }] : []),
+    ...(livro?.tipoDano ? [{ rotulo: "Tipo de dano", valor: livro.tipoDano }] : []),
+    ...(livro?.defesa != null ? [{ rotulo: "Bônus na Defesa", valor: `+${livro.defesa}` }] : []),
+    ...(livro?.penalidade != null ? [{ rotulo: "Penalidade de armadura", valor: String(livro.penalidade) }] : []),
+    ...(livro ? [{ rotulo: "Fonte", valor: `Livro Básico, p. ${livro.pagina}` }] : []),
+  ];
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 sm:items-center sm:p-4"
+      role="dialog" aria-modal="true" aria-label={`Detalhes de ${item.nome} na loja`}
+      onClick={onClose}>
+      <div className="inventario-fantasia inventario-holo max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl p-5 pb-safe sm:max-w-xl sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start gap-4">
+          <div className="slot-inventario flex h-20 w-20 shrink-0 items-center justify-center rounded-md text-[#7fe3f2]">
+            <ImagemItem item={item} size={76} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h3 className="font-grimorio text-2xl font-bold leading-tight text-[#eafcff]">{item.nome}</h3>
+            <p className="mt-1 text-sm text-[#8fc6d4]">
+              {ROTULO_CATEGORIA_ITEM[item.categoria]}
+              {item.grupo ? ` · ${item.grupo}` : ""}
+              {` · na prateleira de ${lojaNome}`}
+            </p>
+            <p className="mt-1.5 flex flex-wrap gap-1 text-[11px] font-bold">
+              <span className={`rounded-full px-2 py-0.5 ${COR_RARIDADE[item.raridade]}`}>
+                {ROTULO_RARIDADE[item.raridade]}
+              </span>
+              {planejado && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#fea61e] px-2 py-0.5 text-[#24313a]">
+                  <IconePixel nome="hud-estrela" size={12} /> Você planejava este!
+                </span>
+              )}
+              {item.novo && !esgotado && <SeloNovo />}
+            </p>
+          </div>
+          <button type="button" className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-[#5f93a6]/70 bg-[#0a1a26]/80 text-[#cfe9ef]"
+            aria-label={`Fechar detalhes de ${item.nome} e voltar para a loja`} onClick={onClose}>
+            <X size={18} />
+          </button>
+        </div>
+        <dl className="mt-4 grid grid-cols-2 gap-2">
+          {dados.map((d) => (
+            <div key={d.rotulo} className="painel-inventario rounded-md px-3 py-2">
+              <dt className="text-xs font-semibold uppercase tracking-wide text-[#35d0e6]">{d.rotulo}</dt>
+              <dd className="mt-0.5 font-semibold text-[#eafcff]">{d.valor}</dd>
+            </div>
+          ))}
+        </dl>
+        {(item.descricao || livro) && (
+          <p className="mt-4 whitespace-pre-wrap leading-relaxed text-[#cfe9ef]">
+            {item.descricao || (livro ? descricaoItemLivro(livro) : "")}
+          </p>
+        )}
+        <EfeitosLigados fonteTipo="item" nome={item.nome} detalhado
+          descricao={`${item.descricao} ${livro ? descricaoItemLivro(livro) : ""} ${livro?.propriedades ?? ""}`}
+          abrirEfeito={abrirEfeito} />
+        {mensagem && (
+          <p role="status" className={`mt-4 rounded-md border px-3 py-2 font-medium ${
+            mensagem.erro
+              ? "border-[#c4554d] bg-black/40 text-[#ffb3ab]"
+              : "border-[#35d0e6]/70 bg-black/40 text-[#cfe9ef]"}`}>
+            {mensagem.texto}
+          </p>
+        )}
+        <div className="mt-5 flex flex-wrap items-center gap-2">
+          <span className="font-grimorio text-xl font-bold text-[#eafcff]">
+            {fmt(item.precoTO)} TO
+          </span>
+          <span className="text-sm text-[#8fc6d4]">
+            {formatarPrecoT(item.precoTO * 10)} · dinheiro de {p.nome}: {fmt(p.dinheiroTO)} TO
+          </span>
+          {!esgotado && item.quantidade > 1 && (
+            <span className="ml-auto inline-flex items-center gap-1">
+              <button type="button" className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[#5f93a6]/70 bg-[#0a1a26]/80 text-[#cfe9ef] disabled:opacity-40"
+                aria-label={`Diminuir quantidade de ${item.nome} nos detalhes`}
+                disabled={quantidade <= 1}
+                onClick={() => onQuantidade(quantidade - 1)}>
+                <Minus size={15} />
+              </button>
+              <span className="min-w-8 text-center font-bold text-[#eafcff]"
+                aria-label={`Quantidade de ${item.nome} nos detalhes: ${quantidade}`}>
+                ×{quantidade}
+              </span>
+              <button type="button" className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[#5f93a6]/70 bg-[#0a1a26]/80 text-[#cfe9ef] disabled:opacity-40"
+                aria-label={`Aumentar quantidade de ${item.nome} nos detalhes`}
+                disabled={quantidade >= item.quantidade}
+                onClick={() => onQuantidade(quantidade + 1)}>
+                <Plus size={15} />
+              </button>
+            </span>
+          )}
+        </div>
+        <button type="button"
+          className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-[#35d0e6] bg-gradient-to-b from-[#1b5b74] to-[#12303f] px-3 py-2.5 font-semibold text-[#eafcff] disabled:opacity-50"
+          disabled={esgotado || semDinheiro || comprando}
+          aria-label={esgotado
+            ? `${item.nome} esgotado neste mercador`
+            : semDinheiro
+              ? `Comprar ${quantidade} de ${item.nome} por ${fmt(total)} TO nos detalhes — dinheiro insuficiente`
+              : `Comprar ${quantidade} de ${item.nome} por ${fmt(total)} TO nos detalhes`}
+          onClick={() => onComprar(quantidade)}>
+          <IconePixel nome="hud-dinheiro" size={18} />
+          {esgotado ? "Esgotado"
+            : semDinheiro ? "Comprar · faltam TO"
+            : `Comprar${quantidade > 1 ? ` ×${quantidade}` : ""} · ${fmt(total)} TO`}
+        </button>
+        <button type="button"
+          className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-[#5f93a6]/70 bg-[#0a1a26]/80 px-3 py-2 font-medium text-[#cfe9ef]"
+          aria-label="Voltar para a loja"
+          onClick={onClose}>
+          Voltar para a loja
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// Arte do mercante e da sua loja em tela cheia (toque na arte do topo
+// da aba Loja); fechar — X, toque fora ou Esc — volta para a loja com
+// os itens abaixo.
+function ArteLojaAmpliada({ loja, onFechar }: { loja: Loja; onFechar: () => void }) {
+  return (
+    <div className="fixed inset-0 z-[60] flex flex-col bg-black/[0.97] pt-safe"
+      role="dialog" aria-modal="true" aria-label={`Arte de ${loja.nome} em tela cheia`}
+      onClick={onFechar}>
+      <div className="flex shrink-0 justify-end px-3 pt-3">
+        <button type="button" aria-label="Fechar arte ampliada e voltar para a loja"
+          onClick={onFechar}
+          className="flex min-h-11 min-w-11 items-center justify-center rounded-full border border-white/40 bg-white/10 text-white">
+          <X size={22} aria-hidden />
+        </button>
+      </div>
+      <figure className="flex min-h-0 flex-1 items-center justify-center px-3">
+        <img src={loja.arteUrl ?? ""}
+          alt={`Arte de ${loja.nome}, ${loja.tipoRotulo.toLowerCase()}${loja.local ? ` em ${loja.local}` : ""}, no seu estabelecimento`}
+          onClick={(e) => e.stopPropagation()}
+          className="max-h-full max-w-full object-contain" />
+      </figure>
+      <figcaption className="shrink-0 px-4 pt-3 text-center pb-safe">
+        <div className="pb-4">
+          <p className="font-grimorio text-xl font-bold leading-snug text-white">{loja.nome}</p>
+          <p className="mx-auto mt-1 max-w-xl text-sm italic leading-snug text-[#cfe6ec]">
+            {loja.tipoRotulo}
+            {loja.local ? ` · ${loja.local}` : ""}
+            {` · ${ROTULO_TAMANHO_LUGAR[loja.tamanho]}`}
+          </p>
+          {loja.descricao && (
+            <p className="mx-auto mt-1 max-w-xl text-sm leading-snug text-[#cfe6ec]">{loja.descricao}</p>
+          )}
+          <p className="mt-2 text-xs text-[#9dbdc7]">Toque fora da imagem para fechar</p>
+        </div>
+      </figcaption>
+    </div>
+  );
+}
 
 // ---------- Wiki de Itens (somente leitura) ----------
 // Compêndio para descobrir itens e planejar a build: busca, filtros,
@@ -3555,9 +4136,11 @@ function WikiItensInterno({ p, acao, buscaInicial, dadosItens, abrirEfeito }: {
       </div>
       <p className="mt-2 rounded-xl border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-2.5 leading-relaxed">
         <Lock size={15} aria-hidden className="mr-1.5 inline" />
-        Wiki é consulta — item só entra no inventário pelo mestre (compra, saque ou recompensa
-        na história) ou na criação do personagem. Use <strong>Planejar</strong> para montar
-        sua lista de desejos e <strong>Comparar</strong> para decidir a build.
+        Wiki é só consulta — nada se compra por aqui. Comprar e vender só na aba
+        <strong> Loja</strong>, desbloqueada diante de mercadores, lojas e feiras na cena,
+        com o estoque que aquele mercador tiver (você não sabe de antemão). Use
+        <strong> Planejar</strong> para montar sua lista de desejos e
+        <strong> Comparar</strong> para decidir a build.
       </p>
 
       {p && p.desejos.length > 0 && (
@@ -3821,8 +4404,9 @@ function WikiItensInterno({ p, acao, buscaInicial, dadosItens, abrirEfeito }: {
                 : undefined} />
             <p className="mt-4 flex items-start gap-1.5 text-sm text-[#8fc6d4]">
               <Lock size={15} aria-hidden className="mt-0.5 shrink-0" />
-              Consulta apenas: para ter este item, compre, saqueie ou receba como recompensa
-              na história com o mestre — ou escolha na criação, se for equipamento inicial.
+              Consulta apenas: para ter este item, encontre um mercador que o tenha na
+              prateleira e compre na aba Loja — ou saqueie, receba como recompensa na
+              história ou escolha na criação, se for equipamento inicial.
             </p>
             <div className="mt-4 grid grid-cols-2 gap-2">
               <button type="button" disabled={!p}
@@ -5461,23 +6045,46 @@ function PainelAtributosBase({ p }: { p: Personagem }) {
 }
 const PainelAtributos = memo(PainelAtributosBase);
 
-function MenuSecoesBase({ aba, onEscolher, compacto = false, novidades }: {
+function MenuSecoesBase({ aba, onEscolher, compacto = false, novidades, lojaAberta = false }: {
   aba: Aba; onEscolher: (a: Aba) => void; compacto?: boolean;
   novidades?: Partial<Record<Aba, number>>;
+  /** Loja só desbloqueia com mercador presente; sem ele, cadeado no menu. */
+  lojaAberta?: boolean;
 }) {
   return (
     <nav aria-label="Seções da ficha"
       className={compacto ? "grid grid-cols-1 gap-0.5" : "rolagem-grupo -mx-1 flex gap-1 overflow-x-auto px-1 pb-1.5 lg:mx-0 lg:grid lg:grid-cols-1 lg:gap-0.5 lg:overflow-visible lg:px-0 lg:pb-0"}>
-      {ABAS.map((a) => (
+      {ABAS.map((a) => {
+        // Pisca e brilha em dourado (mesmo efeito da Loja) em toda aba
+        // com novidade ainda não vista — menos Status e História, que
+        // nunca piscam por novidade. Ao abrir a aba, a novidade é
+        // marcada como vista (quadro amarelo) e o brilho para.
+        const temNovidade = (novidades?.[a.id] ?? 0) > 0
+          && a.id !== "status" && a.id !== "historia";
+        return (
         <button key={a.id} type="button" aria-pressed={aba === a.id}
+          aria-label={a.id === "loja" && !lojaAberta
+            ? "Loja bloqueada — nenhum mercador presente"
+            : a.id === "loja" ? "Loja aberta — mercador presente, entre para comprar" : undefined}
           onClick={() => onEscolher(a.id)}
           className={`faixa-menu flex min-h-11 items-center font-light tracking-wide ${
+            // Loja disponível: pisca e brilha em dourado chamando
+            // atenção enquanto o mercador estiver presente; fecha/
+            // bloqueia, o brilho some junto. Aba com novidade ganha o
+            // mesmo brilho até ser aberta e vista.
+            a.id === "loja" && lojaAberta ? "loja-disponivel "
+              : temNovidade ? "aba-novidade " : ""}${
             compacto ? "gap-1 px-1.5 py-2 text-[11px] leading-tight lg:gap-2 lg:px-3 lg:text-[15px] xl:text-base" : "shrink-0 gap-2 whitespace-nowrap px-3 py-2 text-[15px] lg:shrink xl:text-base"}`}>
           <IconePixel nome={a.icone} size={compacto ? 18 : 22} />
           <span className={compacto ? "min-w-0 [overflow-wrap:normal]" : "min-w-0 truncate"}>{a.rotulo}</span>
+          {a.id === "loja" && !lojaAberta && <Lock size={14} aria-hidden className="shrink-0 opacity-80" />}
+          {a.id === "loja" && lojaAberta && !compacto && (
+            <span aria-hidden className="loja-aberta-selo shrink-0">Aberta</span>
+          )}
           <ContadorNovidades quantidade={novidades?.[a.id] ?? 0} rotulo={a.rotulo} />
         </button>
-      ))}
+        );
+      })}
     </nav>
   );
 }
@@ -5614,14 +6221,17 @@ export function App() {
     queryFn: () => api.listarPersonagens({}),
     // Arte gerando em segundo plano (retrato/sprite/vitruviano/cut-ins)
     // aparece sozinha na tela aberta, sem fechar e abrir o painel:
-    // enquanto houver pendência, relê a ficha a cada 15 segundos.
+    // enquanto houver pendência, relê a ficha a cada 15 segundos. A
+    // Loja também: ela desbloqueia/bloqueia pela cena (mestre abre ao
+    // chegar no mercador e fecha ao sair), então a tela relê de tempos
+    // em tempos para o cadeado abrir e fechar sozinho.
     refetchInterval: (query) => {
       const dados = query.state.data;
       const gerando = dados?.personagens.some((p) =>
         p.artePendente || p.spritePendente || p.novaArtePedida || p.vitruvianoPendente
         || p.habilidades.some((h) => h.cutinPendente)
         || p.magias.some((m) => m.cutinPendente));
-      return gerando ? 15000 : false;
+      return gerando || dados?.loja ? 15000 : 30000;
     },
   });
 
@@ -5643,10 +6253,14 @@ export function App() {
     "personagem", personagens, tela === "grupo" && personagens.length > 0,
   );
   const novidadesDiario = painel.data?.novidadesDiario;
+  // Contagem por aba para o contador amarelo e o brilho pulsante.
+  // Status e História nunca chamam atenção por novidade: efeito novo
+  // conta para a Wiki de Efeitos (e continua visível no Status).
   const novidadesPorAba: Partial<Record<Aba, number>> = selecionado ? {
-    status: contarNovos(selecionado.efeitos),
+    "wiki-efeitos": contarNovos(selecionado.efeitos),
     atributos: contarNovos(selecionado.pericias),
     inventario: contarNovos(selecionado.itens),
+    loja: painel.data?.loja ? contarNovos(painel.data.loja.estoque) : 0,
     habilidades: contarNovos(selecionado.habilidades) + contarNovos(selecionado.magias),
     conquistas: contarNovos(selecionado.conquistas)
       + (novidadesDiario
@@ -5770,7 +6384,7 @@ export function App() {
         ) : tela === "grupo" || !selecionado ? (
           <div className="entrar-ficha grid h-[calc(100dvh-10.75rem)] min-h-[420px] grid-cols-[108px_minmax(0,1fr)] sm:grid-cols-[150px_minmax(0,1fr)] lg:h-[calc(100dvh-8.5rem)] lg:min-h-[520px] lg:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[250px_minmax(0,1fr)]">
             <div className="min-w-0 pr-1.5 pt-1 lg:pr-3 lg:pt-2">
-              <MenuSecoes compacto aba={aba} onEscolher={abrirSecaoDoGrupo} novidades={novidadesPorAba} />
+              <MenuSecoes compacto aba={aba} onEscolher={abrirSecaoDoGrupo} novidades={novidadesPorAba} lojaAberta={!!painel.data?.loja} />
               <p className="mt-4 hidden px-3 text-sm leading-relaxed text-[var(--dim)] lg:block">
                 Toque num personagem para abrir a ficha dele, ou escolha uma seção
                 para ir direto a ela.
@@ -5870,13 +6484,13 @@ export function App() {
               </p>
 
               <div className="mt-4 hidden lg:block">
-                <MenuSecoes aba={aba} onEscolher={escolherAba} novidades={novidadesPorAba} />
+                <MenuSecoes aba={aba} onEscolher={escolherAba} novidades={novidadesPorAba} lojaAberta={!!painel.data?.loja} />
               </div>
             </aside>
 
             <section className="min-w-0" aria-label={`Ficha de ${selecionado.nome}`}>
               <div className="mb-3 lg:hidden">
-                <MenuSecoes aba={aba} onEscolher={escolherAba} novidades={novidadesPorAba} />
+                <MenuSecoes aba={aba} onEscolher={escolherAba} novidades={novidadesPorAba} lojaAberta={!!painel.data?.loja} />
               </div>
               <div key={`${selecionado.id}-${aba}`} className="entrar-ficha painel-jrpg p-3 sm:p-5 xl:p-6">
                 {aba === "status" && <StatusTab p={selecionado} abrirEfeito={abrirEfeito} />}
@@ -5889,6 +6503,10 @@ export function App() {
                 {aba === "inventario" && (
                   <InventarioTab p={selecionado} acao={acao} abrirWiki={abrirWiki}
                     abrirEfeito={abrirEfeito} />
+                )}
+                {aba === "loja" && (
+                  <LojaTab p={selecionado} loja={painel.data?.loja ?? null}
+                    abrirWiki={abrirWiki} abrirEfeito={abrirEfeito} />
                 )}
                 {aba === "wiki" && (
                   <WikiItensTab p={selecionado} acao={acao} buscaInicial={wikiBusca}
@@ -5912,7 +6530,7 @@ export function App() {
           <p className="mt-6 flex items-center justify-center gap-1.5 text-center text-sm text-[var(--dim)]">
             <IconePixel nome="hud-historia" size={18} /> Ficha viva da campanha: PV, PM, XP, itens,
             dinheiro e conquistas mudam na história, pelo mestre; aqui você consulta,
-            planeja na Wiki, equipa, usa itens, desbloqueia o que tem requisito e põe a foto.
+            planeja na Wiki, compra e vende só na Loja diante de um mercador presente, equipa, usa itens e põe a foto.
           </p>
         )}
       </main>

@@ -17,6 +17,7 @@ import {
   efeitoDoCatalogo, efeitoPorNome,
   type CategoriaEfeito, type DuracaoTipo, type EfeitoCatalogo,
 } from "./efeitos-catalogo";
+import { gerarEstoqueLoja, ROTULO_TIPO_LOJA } from "./loja";
 import regrasCatalogoJson from "../../client/src/dados/catalogo-regras.json" with { type: "json" };
 import itensCatalogoJson from "../../client/src/dados/catalogo-itens.json" with { type: "json" };
 
@@ -251,11 +252,55 @@ const npcDiarioSchema = z.object({
 });
 const movimentacaoItemSchema = z.object({
   id: z.number(),
-  tipo: z.enum(["venda", "descarte"]),
+  tipo: z.enum(["compra", "venda", "descarte"]),
   itemNome: z.string(),
   quantidade: z.number(),
   valorTO: z.number(),
   criadoEm: z.string(),
+});
+// Loja imersiva: só existe na tela com mercador/loja presente na cena
+// (mestre abre com abrirLoja e fecha com fecharLoja ao sair). Sem loja
+// aberta, `loja` vai nula — o estoque nem é exposto, porque o jogador
+// não sabe de antemão o que cada mercador vai ter.
+const tipoLojaEnum = z.enum([
+  "geral", "ferreiro", "alquimista", "feira", "mercado", "magica",
+  "templo", "contrabandista", "viajante",
+]);
+const tamanhoLugarEnum = z.enum(["aldeia", "vila", "cidade", "metropole"]);
+const raridadeEstoqueEnum = z.enum(["comum", "incomum", "raro", "muito_raro"]);
+const itemEstoqueSchema = z.object({
+  id: z.number(),
+  nome: z.string(),
+  categoria: categoriaItemEnum,
+  grupo: z.string(),
+  raridade: raridadeEstoqueEnum,
+  quantidade: z.number(),
+  precoTO: z.number(),
+  valorTO: z.number(),
+  peso: z.number(),
+  dano: z.string(),
+  critico: z.string(),
+  alcance: z.string(),
+  descricao: z.string(),
+  novo: z.boolean(),
+});
+const lojaSchema = z.object({
+  id: z.number(),
+  nome: z.string(),
+  tipo: tipoLojaEnum,
+  tipoRotulo: z.string(),
+  local: z.string(),
+  tamanho: tamanhoLugarEnum,
+  descricao: z.string(),
+  aceitaVenda: z.boolean(),
+  recompraPercentual: z.number(),
+  // Arte do vendedor e da sua loja, gerada automaticamente ao abrir
+  // (estilo Record of Lodoss War), exibida no topo da aba com os itens
+  // abaixo. artePendente=true enquanto ela não foi definida — a loja
+  // funciona normalmente sem ela se a geração falhar.
+  arteUrl: z.string().nullable(),
+  artePendente: z.boolean(),
+  estoque: z.array(itemEstoqueSchema),
 });
 const personagemSchema = z.object({
   id: z.number(),
@@ -894,12 +939,163 @@ function chamadaDaPagina(ctx: Ctx): boolean {
 // consulta e os ativos aparecem no Status. Chamada vinda da página do
 // painel é recusada; mestre no chat (delegate "agent") e tarefa em segundo
 // plano (sem viewer) seguem podendo registrar.
+function exigirPeloMestre(ctx: Ctx, mensagem: string): void {
+  if (chamadaDaPagina(ctx)) throw new Error(mensagem);
+}
+
 function exigirEfeitoPeloMestre(ctx: Ctx): void {
-  if (chamadaDaPagina(ctx)) {
+  exigirPeloMestre(
+    ctx,
+    "Efeitos não se ativam pela tela: eles acontecem espontaneamente no jogo e quem registra é o mestre, pelo que acontece na história. A Wiki de Efeitos é só para consultar.",
+  );
+}
+
+// --- Loja do mercador presente ------------------------------------------
+// Nada de comprar pela Wiki (só consulta). A aba Loja fica bloqueada e
+// só desbloqueia com mercador/loja/feira/ferreiro/alquimista presente
+// na cena: quem abre/fecha é o mestre, pelo que acontece na história —
+// nunca o jogador por botão na tela. O estoque é próprio de cada
+// mercador e imprevisível (gerarEstoqueLoja): o jogador só descobre o
+// que tem ao entrar, pode esgotar e muda entre visitas/mercadores.
+async function lojaAbertaAtual(ctx: Ctx) {
+  const db = ctx.db<typeof schema>();
+  const [loja] = await db.select().from(schema.shopSessions)
+    .where(eq(schema.shopSessions.aberta, 1))
+    .orderBy(desc(schema.shopSessions.id));
+  return loja ?? null;
+}
+
+async function exigirLojaAberta(ctx: Ctx) {
+  const loja = await lojaAbertaAtual(ctx);
+  if (!loja) {
     throw new Error(
-      "Efeitos não se ativam pela tela: eles acontecem espontaneamente no jogo e quem registra é o mestre, pelo que acontece na história. A Wiki de Efeitos é só para consultar.",
+      "Nenhum mercador presente: a Loja está bloqueada. Comprar e vender só acontece diante de um mercador, loja, feira, ferreiro, alquimista etc. na cena — a Wiki de Itens é só para consultar e planejar.",
     );
   }
+  return loja;
+}
+
+// Arte do vendedor e da sua loja (pedido do jogador): ao abrir a loja,
+// o painel dispara sozinho, em segundo plano, a geração da arte no
+// estilo Record of Lodoss War — o mercador no seu estabelecimento,
+// condizente com nome, tipo de loja, local e tamanho do lugar — para
+// exibição no topo da aba Loja, com os itens do estoque abaixo. Uma
+// arte por sessão/mercador: loja nova gera arte nova. Se a geração
+// falhar, a loja aparece normalmente e comprar/vender não trava; a
+// pendência continua marcada e o disparo se repete em janelas de 15
+// minutos enquanto a loja estiver aberta (ou na hora, com
+// gerarArteLoja). A chave de deduplicação por janela evita acordar
+// uma tarefa a cada atualização da tela.
+const DESCRICAO_ARTE_LOJA =
+  "arte em banner largo cinematográfico do vendedor/mercador e da sua loja, desenhada no " + ESTILO_LODOSS + ": o vendedor em destaque atrás do balcão, banca ou tenda do seu estabelecimento, em pose acolhedora de quem recebe o cliente (gesticulando para as mercadorias, segurando um item ou apoiado no balcão), com a loja ao redor cheia de prateleiras, barris, caixas e mercadorias condizentes com o tipo de comércio e com alguns itens do estoque visíveis nas prateleiras/balcão, iluminação quente de lamparina/tocha ou luz do dia conforme o lugar, composição de cena de OVA clássico com profundidade, SEM texto, sem letras, sem placas legíveis e sem preços escritos";
+
+async function dispararGeracaoArteLoja(
+  ctx: Ctx,
+  loja: { id: number; nome: string; tipo: keyof typeof ROTULO_TIPO_LOJA; local: string; tamanho: string; descricao: string; arteBlobKey: string | null },
+  opcoes: { forcar?: boolean } = {},
+): Promise<boolean> {
+  if (loja.arteBlobKey && !opcoes.forcar) return false;
+  const db = ctx.db<typeof schema>();
+  const estoque = await db.select({ nome: schema.shopStock.nome })
+    .from(schema.shopStock)
+    .where(eq(schema.shopStock.sessionId, loja.id))
+    .orderBy(asc(schema.shopStock.sortOrder), asc(schema.shopStock.id));
+  const mercadorias = estoque.slice(0, 10).map((i) => i.nome).join(", ");
+  const mensagem = [
+    `Geração automática da arte do vendedor da loja — Painel de Personagens — Mundo Aberto (Tormenta 20). A loja "${loja.nome}" (sessão id ${loja.id}) foi aberta na cena e o jogador pediu: ao abrir uma loja, gerar automaticamente uma arte do vendedor e da sua loja, exibida no topo da aba Loja com os itens do estoque abaixo. Faça agora em segundo plano, sem pedir confirmação.`,
+    `1. Confira com a ação listarPersonagens deste painel se a loja aberta continua sendo a sessão id ${loja.id} ("${loja.nome}") e se loja.arteUrl ainda está nula${opcoes.forcar ? " (ou se esta é a regeneração pedida, mesmo com arte antiga visível)" : ""}. Se a loja já fechou, trocou de mercador ou a arte já foi definida, encerre sem gerar nada.`,
+    `2. Gere ${DESCRICAO_ARTE_LOJA}. Dados desta loja: nome do vendedor/loja: ${loja.nome}; tipo: ${ROTULO_TIPO_LOJA[loja.tipo]}; local: ${loja.local || "não informado"}; tamanho do lugar: ${loja.tamanho}${loja.descricao ? `; descrição da cena: ${loja.descricao}` : ""}. O vendedor e o estabelecimento devem ser condizentes com esses dados (ferreiro junto à forja e bigorna, alquimista entre frascos e ervas, feira em banca ao ar livre, contrabandista em canto discreto, templo com símbolos sagrados discretos etc.).${mercadorias ? ` Mercadorias deste estoque para inspirar as prateleiras (sem texto nem preços na imagem): ${mercadorias}.` : ""}`,
+    `3. Salve com definirArteLoja({ sessaoId: ${loja.id}, imagem: { "$file": "<caminho do arquivo gerado>" } }). Se a geração falhar, tente de novo uma vez; se ainda assim falhar, encerre sem travar nada — a loja funciona sem a arte e a pendência continua marcada. Não altere estoque, preços, dinheiro nem nenhuma ficha.`,
+  ].join("\n");
+  try {
+    const resultado = await ctx.agent.spawnTask(mensagem, {
+      dedupeKey: opcoes.forcar
+        ? `arte-loja-${loja.id}-${Date.now()}`
+        : `arte-loja-${loja.id}-${Math.floor(Date.now() / 900000)}`,
+    });
+    return resultado.ok;
+  } catch {
+    // Sem disparo, a loja segue aberta e vendendo normalmente; a
+    // pendência fica marcada e o próximo ciclo tenta de novo.
+    return false;
+  }
+}
+
+// Salva a arte do vendedor na sessão da loja. Só vale para a loja
+// aberta: arte de sessão fechada/trocada é recusada para a tarefa de
+// um mercador antigo nunca sobrescrever a do mercador atual.
+async function salvarArteLoja(
+  ctx: Ctx, sessaoId: number,
+  imagem: z.infer<typeof imagemRetratoSchema> | null,
+): Promise<string | null> {
+  const db = ctx.db<typeof schema>();
+  const [loja] = await db.select().from(schema.shopSessions)
+    .where(eq(schema.shopSessions.id, sessaoId));
+  if (!loja) throw new Error("Esta loja não existe mais.");
+  if (!imagem) {
+    await db.update(schema.shopSessions)
+      .set({ arteBlobKey: null, artePendente: 1, updatedAt: new Date() })
+      .where(eq(schema.shopSessions.id, sessaoId));
+    return null;
+  }
+  if (loja.aberta !== 1) {
+    throw new Error(
+      "Esta loja já fechou ou trocou de mercador; a arte dela não é mais salva. A loja atual gera a sua própria arte.",
+    );
+  }
+  const bytes = decodificarBase64(imagem.dataBase64);
+  if (bytes.length === 0 || bytes.length > 8 * 1024 * 1024) {
+    throw new Error("A arte da loja precisa ter até 8 MB.");
+  }
+  const extensao = imagem.mimeType === "image/png" ? "png" : imagem.mimeType === "image/webp" ? "webp" : "jpg";
+  const chave = `lojas/sessao-${sessaoId}-${Date.now()}.${extensao}`;
+  await ctx.blobs.put(chave, bytes, { contentType: imagem.mimeType });
+  const gravado = await ctx.blobs.head(chave).catch(() => null);
+  if (!gravado || gravado.size === 0) {
+    throw new Error("A arte da loja não gravou no armazenamento; tente salvar de novo.");
+  }
+  await db.update(schema.shopSessions)
+    .set({ arteBlobKey: chave, artePendente: 0, updatedAt: new Date() })
+    .where(eq(schema.shopSessions.id, sessaoId));
+  return ctx.blobs.getUrl(chave);
+}
+
+async function lojaParaTela(ctx: Ctx) {
+  const loja = await lojaAbertaAtual(ctx);
+  if (!loja) return null;
+  const db = ctx.db<typeof schema>();
+  const estoque = await db.select().from(schema.shopStock)
+    .where(eq(schema.shopStock.sessionId, loja.id))
+    .orderBy(asc(schema.shopStock.sortOrder), asc(schema.shopStock.id));
+  // Loja aberta sem arte: dispara a geração automática (na abertura,
+  // ao abrir o painel com loja já aberta e, se falhar, de novo a cada
+  // janela de 15 minutos — deduplicado, sem travar a tela nem a compra).
+  if (loja.artePendente === 1 && !loja.arteBlobKey) {
+    await dispararGeracaoArteLoja(ctx, loja);
+  }
+  let arteUrl: string | null = null;
+  if (loja.arteBlobKey) {
+    try { arteUrl = await ctx.blobs.getUrl(loja.arteBlobKey); } catch { arteUrl = null; }
+  }
+  return {
+    id: loja.id,
+    nome: loja.nome,
+    tipo: loja.tipo,
+    tipoRotulo: ROTULO_TIPO_LOJA[loja.tipo],
+    local: loja.local,
+    tamanho: loja.tamanho,
+    descricao: loja.descricao,
+    aceitaVenda: loja.aceitaVenda === 1,
+    recompraPercentual: loja.recompraPercentual,
+    arteUrl,
+    artePendente: loja.artePendente === 1,
+    estoque: estoque.map((i) => ({
+      id: i.id, nome: i.nome, categoria: i.categoria, grupo: i.grupo,
+      raridade: i.raridade, quantidade: i.quantidade, precoTO: i.precoTO,
+      valorTO: i.valorTO, peso: i.peso, dano: i.dano, critico: i.critico,
+      alcance: i.alcance, descricao: i.descricao, novo: i.novo === 1,
+    })),
+  };
 }
 
 // Trocar a foto/retrato (ou pedir nova arte) desatualiza os cut-ins e a
@@ -1103,7 +1299,7 @@ async function dispararGeracaoArte(
 export const Actions = {
   listarPersonagens: defineAction({
     description:
-      "Lista o personagem principal e os aliados da campanha em mundo aberto com as fichas completas (status, atributos, perícias, história, inventário, habilidades, magias e conquistas). Confira artePendente/spritePendente/novaArtePedida de cada um no início do turno: spritePendente=true significa que a foto/retrato mudou e o sprite ficou desatualizado — o mestre regenera o sprite fiel à foto nova e salva com definirSprite no mesmo turno, sem esperar o jogador pedir; novaArtePedida=true significa que o jogador clicou em gerar outra arte — o mestre gera retrato novo no estilo Record of Lodoss War (OVA clássico de 1990, design de Yutaka Izubuchi — NOVO padrão de TODAS as artes do painel pedido pelo jogador com o pôster de referência, substituindo o design clássico de Tormenta simples e limpo; retrato, sprite chibi, arte vitruviana do inventário, cut-ins e imagens do Diário seguem esse estilo, e arte antiga em outro estilo não conta mais como arte final; correção de escopo do jogador: a volta ao estilo anterior vale SOMENTE para as cabecinhas chibi de adesivo do Mapa Interativo de Arton, outro programa — o painel NÃO volta e o vitruviano não é o único em Lodoss) seguindo a descrição, aparência, sexo, raça/classe e itens equipados (arma/armadura equipadas visíveis), salva com definirRetrato e depois gera sprite novo seguindo a foto nova e salva com definirSprite, tudo no mesmo turno; a arte atual fica visível até a nova ser definida. CUT-IN DE HABILIDADE: habilidade desbloqueada ou magia conhecida com cutinPendente=true está sem a arte de cut-in ou com o cut-in desatualizado pela troca de foto (a arte antiga continua visível até a nova entrar) em composição dinâmica tipo Grand Chase/Elsword desenhada no estilo Record of Lodoss War, que o jogador pediu em exibição na parte das Habilidades — o mestre gera o cut-in fiel ao retrato atual e salva com definirCutIn (se forem muitas, priorize habilidades ativas/com custo de PM e as magias mais usadas, completando o restante nos turnos seguintes sem o jogador precisar cobrar). VITRUVIANO DO INVENTÁRIO: cada personagem tem a SUA arte personalizada imitando O Homem Vitruviano no boneco de equipamentos do inventário (vitruvianoUrl); vitruvianoPendente=true significa que ela ainda não existe ou ficou desatualizada (troca de foto, pedido de outra arte ou o NOVO padrão de estilo Record of Lodoss War de todas as artes) — o mestre gera a arte fiel ao retrato atual (personagem SEMINU, apenas com panos de tecido cobrindo as partes íntimas — faixa no quadril e, nas femininas, faixa cobrindo os seios — resto do corpo visível, no círculo e quadrado; padrão novo do jogador que substitui o antigo 100% nu e o mosaico de reserva: nada de nudez integral nem mosaico/tarja) e salva com definirVitruviano no mesmo turno, sem esperar o jogador pedir; para completar o grupo todo de uma vez, chame gerarVitruvianosPendentes. Se o resultado voltar 100% nu/partes expostas, com mosaico/tarja ou vestido demais (roupa/armadura/manequim liso), não salve como final: gere de novo seminua com os panos e salve sempre sem mosaico. vitruvianoMosaico=true é só legado de artes antigas (a tela ainda aplica o efeito sobre elas); arte nova nunca leva mosaico. GERAÇÃO AUTOMÁTICA: SEMPRE que o personagem é salvo/criado (na tela ou pelo mestre no chat), a ficha é salva, a foto é trocada, outra arte é pedida ou um poder é escolhido na árvore, o próprio painel dispara uma tarefa em segundo plano do mestre para gerar retrato/sprite/vitruviano/cut-ins pendentes E, no fim dela, chama gerarCabecinhasPendentes do Mapa Interativo de Arton (mapa-interativo-de-arton, forcar=true): MESMA COISA NO MAPA — salvou o personagem, a cabecinha chibi adesivo dele já é gerada na hora e a party montada/atualizada sozinha (principal no centro, aliados ao redor, fiéis ao retrato atual), sem esperar abrir o mapa nem a conferência periódica; foto trocada/removida, outra arte pedida, nome/papel mudados e personagem excluído também sincronizam a party na hora. O jogador não precisa avisar no chat nem pedir a imagem. Se você (mestre) encontrar pendência fora dessa tarefa, gere no mesmo turno ou chame gerarArtesPendentes para disparar a geração em segundo plano. EFEITOS, CONDIÇÕES E BUFFS: cada ficha traz `efeitos` ativos (condições, buffs, debuffs, doenças, venenos e ambiente dos PDFs do jogador, com modificadores, duração e PV temporários). Em combate e fora dele, o mestre registra tudo com aplicarEfeito (pelo catalogoId do catálogo — ex.: 'abalado', 'bencao', 'em-chamas', 'peconha-potente', 'fome-e-sede' — ou personalizado), avança o tempo com avancarEfeitos (rodada/cena/dia/descanso) e remove com removerEfeito quando a causa termina; os modificadores efetivos já aparecem somados no Status da ficha (chips, duração e detalhe somente leitura), sem alterar os valores-base. O jogador NÃO ativa, remove nem avança efeito nenhum pela tela: a antiga aba de efeitos virou Wiki de Efeitos somente leitura/consulta (catálogo completo com busca e descrições, sem aplicar), porque efeito deve ser espontâneo como num jogo — só entra/sai pelo que acontece na história, registrado por você (mestre) com estas ações; chamada vinda da página do painel é recusada pelo servidor. Os efeitos são linkados às fontes que os aplicam (habilidades, armas/itens, magias, armadilhas e situações/ambiente, com gatilho, resistência/CD e duração na Wiki de Efeitos e chips 'pode aplicar' em cada habilidade/arma/magia): quando o gatilho acontecer na cena, aplique com aplicarEfeito nomeando a fonte em `fonte`.",
+      "Lista o personagem principal e os aliados da campanha em mundo aberto com as fichas completas (status, atributos, perícias, história, inventário, habilidades, magias e conquistas). Confira artePendente/spritePendente/novaArtePedida de cada um no início do turno: spritePendente=true significa que a foto/retrato mudou e o sprite ficou desatualizado — o mestre regenera o sprite fiel à foto nova e salva com definirSprite no mesmo turno, sem esperar o jogador pedir; novaArtePedida=true significa que o jogador clicou em gerar outra arte — o mestre gera retrato novo no estilo Record of Lodoss War (OVA clássico de 1990, design de Yutaka Izubuchi — NOVO padrão de TODAS as artes do painel pedido pelo jogador com o pôster de referência, substituindo o design clássico de Tormenta simples e limpo; retrato, sprite chibi, arte vitruviana do inventário, cut-ins e imagens do Diário seguem esse estilo, e arte antiga em outro estilo não conta mais como arte final; correção de escopo do jogador: a volta ao estilo anterior vale SOMENTE para as cabecinhas chibi de adesivo do Mapa Interativo de Arton, outro programa — o painel NÃO volta e o vitruviano não é o único em Lodoss) seguindo a descrição, aparência, sexo, raça/classe e itens equipados (arma/armadura equipadas visíveis), salva com definirRetrato e depois gera sprite novo seguindo a foto nova e salva com definirSprite, tudo no mesmo turno; a arte atual fica visível até a nova ser definida. CUT-IN DE HABILIDADE: habilidade desbloqueada ou magia conhecida com cutinPendente=true está sem a arte de cut-in ou com o cut-in desatualizado pela troca de foto (a arte antiga continua visível até a nova entrar) em composição dinâmica tipo Grand Chase/Elsword desenhada no estilo Record of Lodoss War, que o jogador pediu em exibição na parte das Habilidades — o mestre gera o cut-in fiel ao retrato atual e salva com definirCutIn (se forem muitas, priorize habilidades ativas/com custo de PM e as magias mais usadas, completando o restante nos turnos seguintes sem o jogador precisar cobrar). VITRUVIANO DO INVENTÁRIO: cada personagem tem a SUA arte personalizada imitando O Homem Vitruviano no boneco de equipamentos do inventário (vitruvianoUrl); vitruvianoPendente=true significa que ela ainda não existe ou ficou desatualizada (troca de foto, pedido de outra arte ou o NOVO padrão de estilo Record of Lodoss War de todas as artes) — o mestre gera a arte fiel ao retrato atual (personagem SEMINU, apenas com panos de tecido cobrindo as partes íntimas — faixa no quadril e, nas femininas, faixa cobrindo os seios — resto do corpo visível, no círculo e quadrado; padrão novo do jogador que substitui o antigo 100% nu e o mosaico de reserva: nada de nudez integral nem mosaico/tarja) e salva com definirVitruviano no mesmo turno, sem esperar o jogador pedir; para completar o grupo todo de uma vez, chame gerarVitruvianosPendentes. Se o resultado voltar 100% nu/partes expostas, com mosaico/tarja ou vestido demais (roupa/armadura/manequim liso), não salve como final: gere de novo seminua com os panos e salve sempre sem mosaico. vitruvianoMosaico=true é só legado de artes antigas (a tela ainda aplica o efeito sobre elas); arte nova nunca leva mosaico. GERAÇÃO AUTOMÁTICA: SEMPRE que o personagem é salvo/criado (na tela ou pelo mestre no chat), a ficha é salva, a foto é trocada, outra arte é pedida ou um poder é escolhido na árvore, o próprio painel dispara uma tarefa em segundo plano do mestre para gerar retrato/sprite/vitruviano/cut-ins pendentes E, no fim dela, chama gerarCabecinhasPendentes do Mapa Interativo de Arton (mapa-interativo-de-arton, forcar=true): MESMA COISA NO MAPA — salvou o personagem, a cabecinha chibi adesivo dele já é gerada na hora e a party montada/atualizada sozinha (principal no centro, aliados ao redor, fiéis ao retrato atual), sem esperar abrir o mapa nem a conferência periódica; foto trocada/removida, outra arte pedida, nome/papel mudados e personagem excluído também sincronizam a party na hora. O jogador não precisa avisar no chat nem pedir a imagem. Se você (mestre) encontrar pendência fora dessa tarefa, gere no mesmo turno ou chame gerarArtesPendentes para disparar a geração em segundo plano. EFEITOS, CONDIÇÕES E BUFFS: cada ficha traz `efeitos` ativos (condições, buffs, debuffs, doenças, venenos e ambiente dos PDFs do jogador, com modificadores, duração e PV temporários). Em combate e fora dele, o mestre registra tudo com aplicarEfeito (pelo catalogoId do catálogo — ex.: 'abalado', 'bencao', 'em-chamas', 'peconha-potente', 'fome-e-sede' — ou personalizado), avança o tempo com avancarEfeitos (rodada/cena/dia/descanso) e remove com removerEfeito quando a causa termina; os modificadores efetivos já aparecem somados no Status da ficha (chips, duração e detalhe somente leitura), sem alterar os valores-base. O jogador NÃO ativa, remove nem avança efeito nenhum pela tela: a antiga aba de efeitos virou Wiki de Efeitos somente leitura/consulta (catálogo completo com busca e descrições, sem aplicar), porque efeito deve ser espontâneo como num jogo — só entra/sai pelo que acontece na história, registrado por você (mestre) com estas ações; chamada vinda da página do painel é recusada pelo servidor. Os efeitos são linkados às fontes que os aplicam (habilidades, armas/itens, magias, armadilhas e situações/ambiente, com gatilho, resistência/CD e duração na Wiki de Efeitos e chips 'pode aplicar' em cada habilidade/arma/magia): quando o gatilho acontecer na cena, aplique com aplicarEfeito nomeando a fonte em `fonte`. LOJA IMERSIVA (pedido do jogador): NADA de comprar itens pela Wiki — a Wiki de Itens é só consulta/planejamento, sem botão de compra e sem adicionar item por ela. Comprar e vender só acontece na aba Loja, que fica BLOQUEADA por padrão e só desbloqueia na presença de mercadores, lojas, feiras, ferreiros, alquimistas etc. na cena: quando o personagem estiver diante de um mercador/loja, VOCÊ (mestre) chama abrirLoja com nome do mercador/local, tipo e tamanho do lugar; quando o grupo sair, chama fecharLoja e ela volta a bloquear. O estoque NÃO é conhecido de antemão pelo jogador: cada mercador/loja tem itens próprios e imprevisíveis, sorteados na abertura conforme tipo de loja, local, tamanho do lugar e raridade, com preços em TO e quantidades limitadas — nem todo item da Wiki aparece, pode esgotar e muda entre visitas/mercadores; não revele o estoque antes de abrir nem prometa item específico da Wiki numa loja qualquer (se a história pedir um item certo, monte o estoque na mão em abrirLoja/atualizarEstoqueLoja). Sem mercador presente, nenhuma compra é possível: o servidor recusa comprarItemLoja/venderItem com a loja fechada, e item novo fora da loja só entra pelo mestre na história (saque, recompensa, fabricação) com adicionarItem. `loja` nesta listagem vem nula quando bloqueada e com o estoque quando aberta. ARTE DO VENDEDOR (pedido do jogador): enquanto a loja estiver disponível, a aba Loja fica piscando e brilhando em dourado chamando atenção (para ao fechar/bloquear); ao abrir uma loja, o painel gera AUTOMATICAMENTE em segundo plano uma arte do vendedor e da sua loja no estilo Record of Lodoss War, condizente com nome, tipo, local e tamanho, exibida no topo da aba com os itens do estoque abaixo — uma por sessão/mercador (`loja.arteUrl`), loja nova gera arte nova. Se `loja.artePendente=true` persistir (geração falhou), gere a arte no turno e salve com definirArteLoja ou redisparar com gerarArteLoja; a loja funciona normalmente sem a arte enquanto isso.",
     request: z.object({}),
     response: z.object({
       personagens: z.array(personagemSchema),
@@ -1111,6 +1307,7 @@ export const Actions = {
         criaturas: z.number(), missoes: z.number(),
         batalhas: z.number(), npcs: z.number(),
       }),
+      loja: lojaSchema.nullable(),
     }),
     async handler(ctx) {
       const db = ctx.db<typeof schema>();
@@ -1201,6 +1398,9 @@ export const Actions = {
           batalhas: novosBatalhas.filter((r) => r.novo === 1).length,
           npcs: novosNpcs.filter((r) => r.novo === 1).length,
         },
+        // Loja bloqueada = null (estoque nem aparece: o jogador não
+        // sabe de antemão o que o próximo mercador vai ter).
+        loja: await lojaParaTela(ctx),
         personagens: ordenados.map((c) => ({
           id: c.id,
           nome: c.nome,
@@ -1900,7 +2100,7 @@ export const Actions = {
 
   adicionarItem: defineAction({
     description:
-      "Adiciona um item ao inventário de um personagem (arma/armadura com dano, crítico e alcance; quantidade, peso em espaços de carga do Livro Básico, valor em TO — preço em T$ dividido por 10 — e se está equipado).",
+      "O MESTRE adiciona um item ao inventário de um personagem pelo que acontece na história (saque, recompensa, fabricação, presente; arma/armadura com dano, crítico e alcance; quantidade, peso em espaços de carga do Livro Básico, valor em TO — preço em T$ dividido por 10 — e se está equipado). NÃO é compra: comprar só na aba Loja, diante de um mercador presente (abrirLoja + comprarItemLoja) — a Wiki de Itens é só consulta e chamada vinda da página do painel é recusada.",
     request: z.object({
       personagemId: z.number().int().positive(),
       nome: texto(100).min(1),
@@ -1916,6 +2116,8 @@ export const Actions = {
     }),
     response: okId,
     async handler(ctx, args) {
+      exigirPeloMestre(ctx,
+        "Item não entra pela tela nem pela Wiki: a Wiki de Itens é só para consultar e planejar. Comprar só na aba Loja, diante de um mercador presente na cena; saque, recompensa e fabricação quem registra é o mestre, pelo que acontece na história.");
       await buscarPersonagem(ctx, args.personagemId);
       const db = ctx.db<typeof schema>();
       const [row] = await db.insert(schema.items).values({
@@ -1939,7 +2141,7 @@ export const Actions = {
   }),
 
   atualizarItem: defineAction({
-    description: "Atualiza um item do inventário (quantidade, equipado, peso em espaços de carga, valor em TO, dano, crítico, alcance, descrição etc.).",
+    description: "Atualiza um item do inventário (quantidade, equipado, peso em espaços de carga, valor em TO, dano, crítico, alcance, descrição etc.). Pela página do painel o jogador só equipa/desequipa; nome, quantidade, preço e demais campos quem corrige é o mestre — item não se cria nem se multiplica pela tela ou pela Wiki.",
     request: z.object({
       id: z.number().int().positive(),
       nome: texto(100).min(1).optional(),
@@ -1955,8 +2157,13 @@ export const Actions = {
     }),
     response: ok,
     async handler(ctx, args): Promise<z.infer<typeof ok>> {
-      const db = ctx.db<typeof schema>();
       const { id, equipado, ...resto } = args;
+      if (chamadaDaPagina(ctx) && Object.values(resto).some((v) => v !== undefined)) {
+        throw new Error(
+          "Pela tela só dá para equipar e desequipar: nome, quantidade e preço do item quem corrige é o mestre, pelo que acontece na história. Comprar só na Loja, diante de um mercador presente.",
+        );
+      }
+      const db = ctx.db<typeof schema>();
       const [atual] = args.quantidade !== undefined
         ? await db.select().from(schema.items).where(eq(schema.items.id, id))
         : [undefined];
@@ -2593,9 +2800,330 @@ export const Actions = {
     },
   }),
 
+  abrirLoja: defineAction({
+    description:
+      "O MESTRE desbloqueia a aba Loja quando o personagem estiver diante de um mercador, loja, feira, ferreiro, alquimista etc. na cena: informe nome do mercador/local, tipo (geral, ferreiro, alquimista, feira, mercado, magica, templo, contrabandista ou viajante), local e tamanho do lugar (aldeia, vila, cidade ou metropole). O estoque é próprio deste mercador e imprevisível — sorteado na abertura conforme tipo, tamanho e raridade, com preços em TO e quantidades limitadas; nem todo item da Wiki aparece e o jogador só descobre o que tem ao entrar (não revele nem prometa item específico antes). Se a história pedir mercadoria certa, monte `estoque` na mão (nome do catálogo completa os dados; precoTO é o preço deste mercador) ou ajuste depois com atualizarEstoqueLoja. ARTE DO VENDEDOR (pedido do jogador): ao abrir, o painel gera AUTOMATICAMENTE, em segundo plano, uma arte do vendedor e da sua loja no estilo Record of Lodoss War (condizente com nome, tipo, local e tamanho), exibida no topo da aba Loja com os itens do estoque abaixo — uma por sessão/mercador, loja nova gera arte nova; enquanto a loja estiver disponível, a aba Loja fica piscando e brilhando em dourado chamando atenção, e para ao fechar/bloquear. Se você já tiver a arte pronta, envie em `imagem` e ela entra na hora sem gerar outra; se a geração automática falhar, a loja funciona normalmente sem arte (artePendente=true na listagem; gere e salve com definirArteLoja ou redisparar com gerarArteLoja). Abrir uma loja fecha a anterior. Ao sair do mercador/loja, chame fecharLoja: a aba volta a bloquear e nenhuma compra é possível sem mercador presente. Chamada vinda da página do painel é recusada — quem desbloqueia é a cena, pelo mestre.",
+    request: z.object({
+      nome: texto(120).min(1),
+      tipo: tipoLojaEnum.optional(),
+      local: texto(120).optional(),
+      tamanho: tamanhoLugarEnum.optional(),
+      descricao: texto(1000).optional(),
+      aceitaVenda: z.boolean().optional(),
+      recompraPercentual: inteiro(0, 90).optional(),
+      gerarEstoque: z.boolean().optional(),
+      // Arte do vendedor/loja já pronta (opcional): sem ela, o painel
+      // dispara a geração automática ao abrir.
+      imagem: imagemRetratoSchema.optional(),
+      estoque: z.array(z.object({
+        nome: texto(100).min(1),
+        categoria: categoriaItemEnum.optional(),
+        grupo: texto(80).optional(),
+        raridade: raridadeEstoqueEnum.optional(),
+        quantidade: inteiro(1, 999).optional(),
+        precoTO: z.number().min(0).max(100000000),
+        valorTO: z.number().min(0).max(100000000).optional(),
+        peso: z.number().min(0).max(10000).optional(),
+        dano: texto(40).optional(),
+        critico: texto(40).optional(),
+        alcance: texto(40).optional(),
+        descricao: texto(2000).optional(),
+      })).max(60).optional(),
+    }),
+    response: z.object({ loja: lojaSchema }),
+    async handler(ctx, args) {
+      exigirPeloMestre(ctx,
+        "A Loja não se desbloqueia pela tela: ela abre quando o personagem estiver diante de um mercador, loja ou feira na cena, e quem registra é o mestre, pelo que acontece na história.");
+      const db = ctx.db<typeof schema>();
+      const tipo = args.tipo ?? "geral";
+      const tamanho = args.tamanho ?? "vila";
+      // Uma presença por vez: abrir esta loja fecha qualquer outra.
+      await db.update(schema.shopSessions)
+        .set({ aberta: 0, updatedAt: new Date() })
+        .where(eq(schema.shopSessions.aberta, 1));
+      const [loja] = await db.insert(schema.shopSessions).values({
+        nome: args.nome,
+        tipo,
+        local: args.local ?? "",
+        tamanho,
+        descricao: args.descricao ?? "",
+        aceitaVenda: args.aceitaVenda === false ? 0 : 1,
+        recompraPercentual: args.recompraPercentual ?? 50,
+        aberta: 1,
+      }).returning({ id: schema.shopSessions.id });
+      if (!loja) throw new Error("Não foi possível abrir a loja.");
+      const estoque = args.estoque
+        ? args.estoque.map((i) => {
+            const catalogo = ITENS_CRIACAO.find(
+              (c) => normalizarTexto(c.nome) === normalizarTexto(i.nome));
+            return {
+              nome: i.nome,
+              categoria: i.categoria ?? catalogo?.categoria ?? "item" as const,
+              grupo: i.grupo ?? catalogo?.grupo ?? "",
+              raridade: i.raridade ?? "comum" as const,
+              quantidade: i.quantidade ?? 1,
+              precoTO: i.precoTO,
+              valorTO: i.valorTO ?? (catalogo?.precoT != null ? catalogo.precoT / 10 : i.precoTO),
+              peso: i.peso ?? catalogo?.espacos ?? 0,
+              dano: i.dano ?? catalogo?.dano ?? "",
+              critico: i.critico ?? catalogo?.critico ?? "",
+              alcance: i.alcance ?? catalogo?.alcance ?? "",
+              descricao: i.descricao ?? catalogo?.descricao ?? "",
+            };
+          })
+        : args.gerarEstoque === false
+          ? []
+          : gerarEstoqueLoja(ITENS_CRIACAO, tipo, tamanho);
+      if (estoque.length > 0) {
+        await db.insert(schema.shopStock).values(estoque.map((i, indice) => ({
+          sessionId: loja.id, ...i, sortOrder: indice, novo: 1,
+        })));
+      }
+      // Arte já pronta enviada pelo mestre entra na hora; sem ela, a
+      // sessão nasce com arte pendente e lojaParaTela dispara a
+      // geração automática em segundo plano.
+      if (args.imagem) await salvarArteLoja(ctx, loja.id, args.imagem);
+      ctx.invalidateQueries();
+      const tela = await lojaParaTela(ctx);
+      if (!tela) throw new Error("Não foi possível abrir a loja.");
+      return { loja: tela };
+    },
+  }),
+
+  fecharLoja: defineAction({
+    description:
+      "O MESTRE bloqueia a aba Loja de novo quando o grupo sair do mercador, loja, feira etc. (ou a cena mudar): sem mercador presente, nenhuma compra ou venda é possível e o estoque some da tela — o jogador não sabe o que o próximo mercador vai ter. Chame sempre que a presença acabar; abrir outra loja também fecha a anterior.",
+    request: z.object({}),
+    response: z.object({ ok: z.literal(true), fechou: z.string().nullable() }),
+    async handler(ctx): Promise<{ ok: true; fechou: string | null }> {
+      exigirPeloMestre(ctx,
+        "A Loja não se fecha pela tela: ela bloqueia quando o grupo sai do mercador na história, e quem registra é o mestre.");
+      const loja = await lojaAbertaAtual(ctx);
+      if (loja) {
+        const db = ctx.db<typeof schema>();
+        await db.update(schema.shopSessions)
+          .set({ aberta: 0, updatedAt: new Date() })
+          .where(eq(schema.shopSessions.id, loja.id));
+      }
+      ctx.invalidateQueries();
+      return { ok: true, fechou: loja?.nome ?? null };
+    },
+  }),
+
+  definirArteLoja: defineAction({
+    description:
+      "Define ou troca a ARTE DO VENDEDOR E DA SUA LOJA da sessão aberta, a partir de uma imagem enviada ({dataBase64, mimeType}) — pedido do jogador: ao abrir uma loja, uma arte do vendedor no seu estabelecimento é gerada automaticamente no estilo Record of Lodoss War (condizente com nome, tipo de loja, local e tamanho do lugar, mercadorias do estoque nas prateleiras, sem texto) e exibida no topo da aba Loja, com os itens abaixo; uma arte por sessão/mercador, loja nova gera arte nova. A geração automática em segundo plano salva por aqui; o mestre também pode gerar no turno e definir, principalmente se artePendente=true continuar na listagem (geração falhou — a loja funciona sem arte, mas não deixe a pendência esquecida). Só vale para a loja aberta: arte de sessão fechada/trocada é recusada. Com imagem null, remove a arte e a pendência volta (a geração automática redispara).",
+    request: z.object({
+      sessaoId: z.number().int().positive(),
+      imagem: imagemRetratoSchema.nullable(),
+    }),
+    response: z.object({ arteUrl: z.string().nullable(), artePendente: z.boolean() }),
+    async handler(ctx, args) {
+      exigirPeloMestre(ctx,
+        "A arte do vendedor é gerada pelo mestre, pelo que acontece na cena — ela aparece sozinha no topo da Loja quando fica pronta.");
+      const arteUrl = await salvarArteLoja(ctx, args.sessaoId, args.imagem);
+      ctx.invalidateQueries();
+      return { arteUrl, artePendente: arteUrl === null };
+    },
+  }),
+
+  gerarArteLoja: defineAction({
+    description:
+      "Dispara AGORA, em segundo plano, a geração da arte do vendedor e da sua loja da sessão aberta (estilo Record of Lodoss War, condizente com nome, tipo, local e tamanho; salva com definirArteLoja e aparece no topo da aba Loja, itens abaixo). A abertura da loja já dispara sozinha — use esta ação se a arte continuar pendente (geração falhou) ou, com forcar=true, para gerar uma arte nova substituindo a atual (a atual fica visível até a nova entrar). É também o botão 'Gerar arte agora' da aba Loja enquanto a arte não chegou. Sem loja aberta, é recusado; comprar e vender nunca esperam a arte.",
+    request: z.object({ forcar: z.boolean().optional() }),
+    response: z.object({
+      disparado: z.boolean(), arteUrl: z.string().nullable(), artePendente: z.boolean(),
+    }),
+    async handler(ctx, args) {
+      const loja = await exigirLojaAberta(ctx);
+      const db = ctx.db<typeof schema>();
+      if (args.forcar && loja.arteBlobKey) {
+        await db.update(schema.shopSessions)
+          .set({ artePendente: 1, updatedAt: new Date() })
+          .where(eq(schema.shopSessions.id, loja.id));
+      }
+      const disparado = await dispararGeracaoArteLoja(ctx, loja, { forcar: args.forcar === true });
+      const tela = await lojaParaTela(ctx);
+      ctx.invalidateQueries();
+      return {
+        disparado,
+        arteUrl: tela?.arteUrl ?? null,
+        artePendente: tela?.artePendente ?? true,
+      };
+    },
+  }),
+
+  atualizarEstoqueLoja: defineAction({
+    description:
+      "O MESTRE ajusta o estoque da loja aberta durante a cena: `adicionar` põe um item na prateleira (mercadoria especial, encomenda que chegou, item da história — nome do catálogo completa os dados), `ajustar` muda quantidade/preço de um item do estoque (pechincha, escassez) e `removerId` tira um item da prateleira. O estoque continua sendo só deste mercador: muda entre visitas e pode esgotar. Sem loja aberta, é recusado.",
+    request: z.object({
+      adicionar: z.object({
+        nome: texto(100).min(1),
+        categoria: categoriaItemEnum.optional(),
+        grupo: texto(80).optional(),
+        raridade: raridadeEstoqueEnum.optional(),
+        quantidade: inteiro(1, 999).optional(),
+        precoTO: z.number().min(0).max(100000000),
+        valorTO: z.number().min(0).max(100000000).optional(),
+        peso: z.number().min(0).max(10000).optional(),
+        dano: texto(40).optional(),
+        critico: texto(40).optional(),
+        alcance: texto(40).optional(),
+        descricao: texto(2000).optional(),
+      }).optional(),
+      ajustar: z.object({
+        id: z.number().int().positive(),
+        quantidade: inteiro(0, 999).optional(),
+        precoTO: z.number().min(0).max(100000000).optional(),
+      }).optional(),
+      removerId: z.number().int().positive().optional(),
+    }),
+    response: z.object({ loja: lojaSchema }),
+    async handler(ctx, args) {
+      exigirPeloMestre(ctx,
+        "O estoque é do mercador: quem põe, tira ou muda preço é o mestre, pelo que acontece na cena — o jogador só compra o que estiver na prateleira.");
+      const loja = await exigirLojaAberta(ctx);
+      const db = ctx.db<typeof schema>();
+      if (args.adicionar) {
+        const i = args.adicionar;
+        const catalogo = ITENS_CRIACAO.find(
+          (c) => normalizarTexto(c.nome) === normalizarTexto(i.nome));
+        const atuais = await db.select().from(schema.shopStock)
+          .where(eq(schema.shopStock.sessionId, loja.id));
+        await db.insert(schema.shopStock).values({
+          sessionId: loja.id,
+          nome: i.nome,
+          categoria: i.categoria ?? catalogo?.categoria ?? "item",
+          grupo: i.grupo ?? catalogo?.grupo ?? "",
+          raridade: i.raridade ?? "comum",
+          quantidade: i.quantidade ?? 1,
+          precoTO: i.precoTO,
+          valorTO: i.valorTO ?? (catalogo?.precoT != null ? catalogo.precoT / 10 : i.precoTO),
+          peso: i.peso ?? catalogo?.espacos ?? 0,
+          dano: i.dano ?? catalogo?.dano ?? "",
+          critico: i.critico ?? catalogo?.critico ?? "",
+          alcance: i.alcance ?? catalogo?.alcance ?? "",
+          descricao: i.descricao ?? catalogo?.descricao ?? "",
+          sortOrder: atuais.length, novo: 1,
+        });
+      }
+      if (args.ajustar) {
+        await db.update(schema.shopStock).set({
+          ...(args.ajustar.quantidade !== undefined
+            ? { quantidade: args.ajustar.quantidade } : {}),
+          ...(args.ajustar.precoTO !== undefined
+            ? { precoTO: args.ajustar.precoTO } : {}),
+          updatedAt: new Date(),
+        }).where(and(
+          eq(schema.shopStock.id, args.ajustar.id),
+          eq(schema.shopStock.sessionId, loja.id),
+        ));
+      }
+      if (args.removerId !== undefined) {
+        await db.delete(schema.shopStock).where(and(
+          eq(schema.shopStock.id, args.removerId),
+          eq(schema.shopStock.sessionId, loja.id),
+        ));
+      }
+      ctx.invalidateQueries();
+      const tela = await lojaParaTela(ctx);
+      if (!tela) throw new Error("A loja fechou durante o ajuste do estoque.");
+      return { loja: tela };
+    },
+  }),
+
+  comprarItemLoja: defineAction({
+    description:
+      "Compra um item do estoque da loja aberta (mercador presente na cena) para um personagem: debita o preço em TO do dinheiro dele, entrega o item no inventário (quadro amarelo de novidade) e reduz o estoque do mercador, que pode esgotar. Sem loja aberta é recusado — nada de comprar pela Wiki, que é só consulta; o jogador só compra o que este mercador tiver na prateleira, pelo preço dele.",
+    request: z.object({
+      personagemId: z.number().int().positive(),
+      estoqueId: z.number().int().positive(),
+      quantidade: inteiro(1, 999).optional(),
+    }),
+    response: z.object({
+      ok: z.literal(true), itemNome: z.string(), quantidade: z.number(),
+      pagoTO: z.number(), dinheiroTO: z.number(), estoqueRestante: z.number(),
+    }),
+    async handler(ctx, args): Promise<{
+      ok: true; itemNome: string; quantidade: number;
+      pagoTO: number; dinheiroTO: number; estoqueRestante: number;
+    }> {
+      const loja = await exigirLojaAberta(ctx);
+      const db = ctx.db<typeof schema>();
+      const [estoque] = await db.select().from(schema.shopStock).where(and(
+        eq(schema.shopStock.id, args.estoqueId),
+        eq(schema.shopStock.sessionId, loja.id),
+      ));
+      if (!estoque) throw new Error("Este item não está na prateleira deste mercador.");
+      const quantidade = args.quantidade ?? 1;
+      if (estoque.quantidade <= 0) {
+        throw new Error(`${estoque.nome} esgotou neste mercador.`);
+      }
+      if (quantidade > estoque.quantidade) {
+        throw new Error(
+          `Só restam ${estoque.quantidade} de ${estoque.nome} neste mercador.`);
+      }
+      const personagem = await buscarPersonagem(ctx, args.personagemId);
+      const pagoTO = Math.round(estoque.precoTO * quantidade * 100) / 100;
+      if (personagem.dinheiroTO < pagoTO) {
+        throw new Error(
+          `${personagem.nome} tem ${personagem.dinheiroTO} TO e ${estoque.nome} custa ${pagoTO} TO neste mercador — dinheiro insuficiente.`);
+      }
+      const dinheiroTO = Math.round((personagem.dinheiroTO - pagoTO) * 100) / 100;
+      const estoqueRestante = estoque.quantidade - quantidade;
+      const itens = await db.select().from(schema.items)
+        .where(eq(schema.items.characterId, args.personagemId));
+      const pilha = itens.find((i) =>
+        i.equipado === 0 && i.categoria === estoque.categoria
+        && normalizarTexto(i.nome) === normalizarTexto(estoque.nome));
+      const statements: BatchItem<"sqlite">[] = [
+        db.update(schema.shopStock)
+          .set({ quantidade: estoqueRestante, novo: 0, updatedAt: new Date() })
+          .where(eq(schema.shopStock.id, estoque.id)),
+        db.update(schema.characters)
+          .set({ dinheiroTO, updatedAt: new Date() })
+          .where(eq(schema.characters.id, args.personagemId)),
+        db.insert(schema.itemMovements).values({
+          characterId: args.personagemId, tipo: "compra", itemNome: estoque.nome,
+          quantidade, valorTO: pagoTO,
+        }),
+        pilha
+          ? db.update(schema.items)
+              .set({ quantidade: pilha.quantidade + quantidade, novo: 1 })
+              .where(eq(schema.items.id, pilha.id))
+          : db.insert(schema.items).values({
+              characterId: args.personagemId,
+              nome: estoque.nome,
+              categoria: estoque.categoria,
+              quantidade,
+              peso: estoque.peso,
+              valorTO: estoque.valorTO,
+              equipado: 0,
+              dano: estoque.dano,
+              critico: estoque.critico,
+              alcance: estoque.alcance,
+              descricao: estoque.descricao,
+              novo: 1,
+            }),
+      ];
+      const [primeiro, ...resto] = statements;
+      if (primeiro) await db.batch([primeiro, ...resto]);
+      // Comprou o item planejado: sai da lista de desejos.
+      await db.delete(schema.wishlistItems).where(and(
+        eq(schema.wishlistItems.characterId, args.personagemId),
+        eq(schema.wishlistItems.nome, estoque.nome),
+      ));
+      ctx.invalidateQueries();
+      return {
+        ok: true, itemNome: estoque.nome, quantidade,
+        pagoTO, dinheiroTO, estoqueRestante,
+      };
+    },
+  }),
+
   venderItem: defineAction({
     description:
-      "Vende uma quantidade de um item que já está no inventário pela metade do valor registrado, credita o dinheiro e registra a venda; não cria itens novos.",
+      "Vende uma quantidade de um item do inventário PARA O MERCADOR PRESENTE (loja aberta com abrirLoja e aceitando venda), pelo percentual de recompra dele sobre o valor registrado (padrão metade), credita o dinheiro e registra a venda. Sem mercador presente é recusado: vender também só acontece na Loja, diante do mercador — nunca a qualquer hora pela tela ou pela Wiki.",
     request: z.object({
       id: z.number().int().positive(),
       quantidade: inteiro(1, 9999).optional(),
@@ -2604,13 +3132,18 @@ export const Actions = {
       ok: z.literal(true), restante: z.number(), recebidoTO: z.number(), dinheiroTO: z.number(),
     }),
     async handler(ctx, args): Promise<{ ok: true; restante: number; recebidoTO: number; dinheiroTO: number }> {
+      const loja = await exigirLojaAberta(ctx);
+      if (loja.aceitaVenda !== 1) {
+        throw new Error(`${loja.nome} não compra itens do grupo — só vende.`);
+      }
       const db = ctx.db<typeof schema>();
       const [item] = await db.select().from(schema.items).where(eq(schema.items.id, args.id));
       if (!item) throw new Error("Item não encontrado no inventário.");
       const quantidade = args.quantidade ?? 1;
       if (quantidade > item.quantidade) throw new Error("Quantidade maior do que a que está no inventário.");
       const personagem = await buscarPersonagem(ctx, item.characterId);
-      const recebidoTO = Math.round((item.valorTO * quantidade / 2) * 100) / 100;
+      const recebidoTO = Math.round(
+        (item.valorTO * quantidade * loja.recompraPercentual / 100) * 100) / 100;
       const dinheiroTO = Math.round((personagem.dinheiroTO + recebidoTO) * 100) / 100;
       const restante = item.quantidade - quantidade;
       const itemStmt = restante <= 0

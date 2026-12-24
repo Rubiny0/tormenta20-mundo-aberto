@@ -63,13 +63,25 @@ um rascunho nem uma versão antiga com instruções para aplicar depois.
 - **Quadros amarelos só de novidade**: aparecem quando o personagem ganha
   algo novo (item, habilidade, conquista, NPC etc.), uma vez, e somem assim
   que o jogador vê o que tem de novo (contador no menu de seções e nas abas
-  do Diário).
+  do Diário). A aba com novidade pisca/brilha em dourado até abrir e ver —
+  todas, menos Status e História, que nunca brilham por novidade.
+- **Loja imersiva**: nada se compra pela Wiki de Itens (só consulta) nem se
+  vende pelo inventário. A aba Loja nasce bloqueada com cadeado e só
+  desbloqueia na presença de mercador/loja/feira/ferreiro/alquimista na
+  cena (o mestre abre com nome/tipo/local/tamanho e fecha ao sair), com
+  estoque próprio e desconhecido de antemão — sorteado por tipo, tamanho e
+  raridade, preços em TO, quantidades limitadas que esgotam e mudam entre
+  visitas. Comprar debita TO, entrega no inventário e baixa o estoque;
+  vender, só para o mercador presente. Enquanto aberta, a aba brilha em
+  dourado com selo "Aberta"; a arte do vendedor e da loja é gerada
+  automaticamente em Record of Lodoss War em banner no topo (toque expande
+  em tela cheia), com os itens abaixo e detalhes completos ao clicar.
 - **Diário da Campanha**: bestiário de criaturas, missões, batalhas e NPCs,
   com artes de conquistas e missões geradas no estilo Record of Lodoss War.
 - **Wiki de Itens**, **Wiki de Efeitos** e catálogos de regras/itens embutidos
   (`client/src/dados/catalogo-regras.json`, `catalogo-itens.json`), com
-  comparação de itens, **lista de desejos** para a build e venda/descarte de
-  itens do inventário com registro da movimentação.
+  comparação de itens e **lista de desejos** para a build (consulta e
+  planejamento apenas — compra e venda só na Loja, com mercador presente).
 - **Sprite no perfil** em quadro grande sem distorção; tocar abre a folha
   completa em tela cheia com zoom e legenda das 5 linhas.
 
@@ -78,11 +90,12 @@ um rascunho nem uma versão antiga com instruções para aplicar depois.
 ```
 client/src/   App.tsx (tela), diario.tsx, efeitos.tsx, retrato.tsx,
               sprite.tsx, randomizar.ts, novidades.tsx, catálogos e ícones
-server/src/   actions.ts (52 ações do painel), schema.ts (tabelas),
+server/src/   actions.ts (58 ações do painel), schema.ts (tabelas), loja.ts
+              (estoque surpresa do mercador presente),
               criacao-regras.ts (regras de criação compartilhadas),
               efeitos-catalogo.ts (catálogo de efeitos/condições/buffs),
               efeitos-vinculos.ts (efeito ↔ habilidade/arma/magia/armadilha/situação)
-drizzle/      migrações 0001–0015 (banco novo nasce vazio, sem personagem)
+drizzle/      migrações 0001–0018 (banco novo nasce vazio, sem personagem)
 space.json    metadados do programa no Muse
 ```
 

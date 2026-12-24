@@ -20,10 +20,15 @@ O KIT (montado sozinho, desktop e celular)
   combate (113 itens no painel; no campo, 34 condições, 31 buffs,
   6 debuffs, 9 venenos, 8 doenças e 11 perigos), árvore completa e TRAVADA (só escolhe poder com
   escolha pendente de nível), cut-ins em exibição nas habilidades/magias,
-  Wiki de Itens só consulta e Diário (conquistas e missões com arte em
-  Record of Lodoss War, bestiário, batalhas, NPCs). Item/PV/PM/XP só mudam
-  pela história, pelas mãos do mestre. Quadro amarelo = novidade (item,
-  habilidade, conquista, NPC...), aparece uma vez e some ao ver.
+  Wiki de Itens só consulta (nada se compra por ela), aba Loja bloqueada
+  que só desbloqueia diante de mercador/loja/feira na cena — estoque
+  surpresa de cada mercador, arte do vendedor gerada automaticamente,
+  itens abaixo com detalhes ao clicar, aba brilhando enquanto aberta — e
+  Diário (conquistas e missões com arte em Record of Lodoss War,
+  bestiário, batalhas, NPCs). Item/PV/PM/XP só mudam pela história, pelas
+  mãos do mestre. Quadro amarelo = novidade (item, habilidade, conquista,
+  NPC...), aparece uma vez e some ao ver; a aba com novidade pisca/brilha
+  até abrir (menos Status e História).
 - Campo de Batalha: grade variada até 100x100 (1 quadro = 1,5 m),
   cenário do lugar da luta, sprite chibi animado dentro do quadrado
   preenchendo a casa, idle centralizado sem flick, retrato e cut-in para

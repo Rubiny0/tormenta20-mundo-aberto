@@ -116,6 +116,21 @@ strong, b { font-weight: 600; }
   box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.25);
 }
 
+/* Caixa do mapa: o dedo manda nela — nada de rolar a página, zoom da
+   página inteira, seleção de texto ou menu de toque longo ao arrastar
+   ou pinçar; imagens nunca viram arrasto fantasma do navegador. */
+.map-viewport {
+  touch-action: none;
+  overscroll-behavior: contain;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.map-viewport img,
+.map-viewport image {
+  -webkit-user-drag: none;
+}
+
 /* Pulso da posição em px de tela (as marcações não escalam com o mapa) */
 @keyframes pulse-ring {
   0% { r: 9; opacity: 0.9; }

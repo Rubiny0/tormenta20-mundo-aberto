@@ -113,6 +113,20 @@
       "when": 1798084490610,
       "tag": "0016_vitruviano_lodoss_refazer_arte_em_branco",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1798101369422,
+      "tag": "0017_loja_do_mercador_presente",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1798101808550,
+      "tag": "0018_arte_do_vendedor_da_loja",
+      "breakpoints": true
     }
   ]
 }

@@ -28,7 +28,11 @@ updatePin, deletePin, addCustomPlace, deleteCustomPlace) e acrescente as
 de party (addPartyMember, updatePartyMember, deletePartyMember,
 setPartyHead, montarPartyDoPainel) se faltarem. Cumpra TODAS as
 definições do 1-PROMPT-COMPLETO.txt, em especial:
-- Arrastar 1:1, pinça/botões centrados, sem fundo fantasma; marcações
+- Arrastar 1:1 desde o primeiro movimento do dedo, pinça com zoom
+  centrado nos dedos/botões centrados, sem fundo fantasma, sem a página
+  rolar nem dar zoom junto, sem flicker no touch (transforms diretos,
+  sem redesenhar o mapa a cada movimento); toque em marcador abre a
+  ficha e arrastar não abre sem querer; marcações
   GPS que agrupam de longe, separam com zoom, leque com linha-guia,
   rótulos sem colisão; 64 lugares clicáveis com ficha; posição, névoa de
   guerra opcional, alfinetes missão/aliado/inimigo/objetivo/perigo, rotas

@@ -1015,7 +1015,11 @@ export const DiarioTab = memo(function DiarioTab({ nomePersonagem, conquistas }:
         {SECOES.map((s) => (
           <button key={s.id} type="button" role="tab" aria-selected={secao === s.id}
             onClick={() => trocarSecao(s.id)}
-            className="faixa-menu relative flex min-h-[64px] flex-col items-center justify-center gap-0.5 px-1 py-2 text-center"
+            className={`faixa-menu relative flex min-h-[64px] flex-col items-center justify-center gap-0.5 px-1 py-2 text-center${
+              // Seção com novidade não vista pisca e brilha em dourado
+              // (mesmo efeito da aba Loja); abrir a seção marca como
+              // vista e o brilho para.
+              novidadesSecao[s.id] > 0 ? " aba-novidade" : ""}`}
             aria-label={`${s.rotulo}, ${contagens[s.id]} registros${novidadesSecao[s.id] > 0 ? `, ${novidadesSecao[s.id]} ${novidadesSecao[s.id] === 1 ? "novidade" : "novidades"}` : ""}`}>
             {novidadesSecao[s.id] > 0 && (
               <span aria-hidden className="absolute -right-1 -top-1 inline-flex items-center rounded-full border-2 border-[#07131c] bg-[#fea61e] px-1.5 py-px text-[11px] font-black leading-tight text-[#24313a] shadow-[0_2px_0_rgba(0,0,0,0.55)]">

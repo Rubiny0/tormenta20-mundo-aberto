@@ -39,8 +39,9 @@ A) PAINEL DE PERSONAGENS — MUNDO ABERTO
   por linhas verticais finas, sem cartão/moldura; base com losango de
   nível, classe, nome grande e barras finas de PV verde/PM ciano.
 - Ficha completa: Status, Atributos, Perícias, História, Inventário,
-  Habilidades (árvore), Magias, Wiki de Efeitos (só leitura), Wiki de Itens e Diário da
-  Campanha (conquistas, bestiário, missões, histórico de batalhas, NPCs).
+  Habilidades (árvore), Magias, Wiki de Efeitos (só leitura), Wiki de Itens
+  (só consulta), Loja e Diário da Campanha (conquistas, bestiário,
+  missões, histórico de batalhas, NPCs).
 - Catálogos completos: 52 raças, 19 classes, 100 origens, 20 divindades,
   416 poderes + poderes de classe, 248 magias, 290 itens.
 - Criação ESTRITAMENTE pelo Livro Básico (seção 3), com sexo obrigatório
@@ -61,9 +62,28 @@ A) PAINEL DE PERSONAGENS — MUNDO ABERTO
   NUNCA é aviso de arte pendente; pendência de arte não polui retrato,
   ficha nem inventário (no máximo botão discreto de gerar de novo).
 - Travas anti-quebra de imersão: Wiki de Itens só consulta/planejamento
-  (favoritar não dá posse); item, dinheiro, XP, PV, PM, condições e
-  conquistas só entram pelo mestre dentro da história; equipamento
-  inicial só na criação conforme o livro. Nada grátis pela tela.
+  (favoritar não dá posse; NADA se compra nem se adiciona pela Wiki, e
+  vender pelo inventário também não); item, dinheiro, XP, PV, PM,
+  condições e conquistas só entram pelo mestre dentro da história;
+  equipamento inicial só na criação conforme o livro. Nada grátis pela tela.
+- LOJA IMERSIVA: a aba Loja nasce bloqueada com cadeado e só desbloqueia
+  na presença de mercador/loja/feira/ferreiro/alquimista na cena — o
+  mestre abre com nome, tipo, local e tamanho do lugar e fecha ao sair
+  (sem mercador, nenhuma compra ou venda). O estoque é próprio de cada
+  mercador e DESCONHECIDO de antemão: sorteado por tipo/tamanho/raridade,
+  preços em TO, quantidades limitadas que esgotam e mudam entre visitas;
+  nem todo item da Wiki aparece. Comprar debita TO, entrega no inventário
+  e baixa o estoque; vender só para o mercador presente, pela recompra
+  dele. Enquanto aberta, a aba Loja pisca/brilha em dourado com selo
+  "Aberta". Ao abrir, arte do vendedor e da loja gerada automaticamente
+  em Record of Lodoss War em banner no topo, itens abaixo; toque na arte
+  expande em tela cheia e clicar no item abre detalhes completos
+  (categoria, raridade, preço, estoque, peso, dano/crítico/alcance,
+  descrição, página) com botão de comprar ali dentro.
+- BRILHO DE NOVIDADE: o mesmo brilho pulsante dourado vale para TODAS as
+  abas com novidade (Atributos, Inventário, Habilidades, Diário e
+  sub-seções, Wiki de Efeitos) MENOS Status e História, que nunca piscam
+  por novidade; abrir a aba e ver a novidade para o brilho.
 
 B) CAMPO DE BATALHA — MUNDO ABERTO
 - Exclusivo desta campanha, só participantes da cena atual; limpar ao
@@ -113,8 +133,11 @@ B) CAMPO DE BATALHA — MUNDO ABERTO
   H HUD; zoom por rolagem onde couber.
 
 C) MAPA INTERATIVO DE ARTON
-- Mapa com arrastar 1:1, pinça/botões de zoom centrados (desktop também
-  rolagem, duplo clique e teclado +/−/0/setas), sem fundo fantasma.
+- Mapa com arrastar 1:1 desde o primeiro movimento do dedo, pinça com
+  zoom centrado nos dedos (desktop também rolagem, duplo clique e
+  teclado +/−/0/setas), sem fundo fantasma, sem a página rolar nem dar
+  zoom junto e sem flicker no touch; toque em marcador abre a ficha e
+  arrastar não abre ficha sem querer.
 - Marcações estilo GPS: agrupam de longe, separam com zoom, leque com
   linha-guia para coincidentes, rótulos sem colisão, tamanho tocável
   constante.

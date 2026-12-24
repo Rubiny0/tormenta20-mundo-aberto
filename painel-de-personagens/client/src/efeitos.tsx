@@ -597,6 +597,12 @@ export function WikiEfeitosTab({ p, efeitoFoco, onAbrirFonte }: {
     return () => window.clearTimeout(timer);
   }, [efeitoFoco]);
 
+  // Efeito novo pisca na aba Wiki de Efeitos (Status nunca pisca por
+  // novidade); abrir esta aba conta como ver a novidade e para o
+  // brilho, igual ao quadro amarelo. Ver o efeito no Status também
+  // marca como visto (EfeitosAtivosStatus).
+  useNovidadesVistas("efeito", p?.efeitos ?? []);
+
   const idsAtivos = new Set((p?.efeitos ?? []).map((e) => e.catalogoId).filter(Boolean));
   const buscaNorm = normalizar(busca.trim());
   const catalogoFiltrado = CATALOGO_EFEITOS.filter((entrada) => {

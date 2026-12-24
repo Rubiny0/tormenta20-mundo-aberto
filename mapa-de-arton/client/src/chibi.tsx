@@ -6,7 +6,6 @@
 // um nesse design (cabecinha automática ao salvar); os demais usam os estilos prontos
 // em SVG no mesmo espírito, ou a arte enviada pelo jogador (headUrl),
 // recortada em círculo.
-
 // Artes adesivo chibi prontas por personagem (pacote nasce vazio: a
 // cabecinha de cada personagem é gerada automaticamente ao salvar no painel).
 const PANEL_HEADS: Record<string, string> = {};

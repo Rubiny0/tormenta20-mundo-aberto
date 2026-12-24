@@ -123,6 +123,88 @@
   text-shadow: 0 1px 4px rgba(3, 34, 44, 0.55);
 }
 
+/* Aba chamando atenção: pisca e brilha em dourado. Vale para a Loja
+   disponível (mercador presente, enquanto estiver aberta; ao fechar/
+   bloquear, a classe sai e o brilho para junto) e para qualquer aba/
+   seção com novidade ainda não vista (item, habilidade, magia,
+   perícia, efeito, conquista, missão, NPC, criatura, batalha) —
+   menos Status e História, que nunca piscam por novidade. Ao abrir a
+   aba e ver a novidade, ela é marcada como vista e o brilho para
+   (mesma regra do quadro amarelo). Pulso suave de luz e borda, sem
+   deslocar o layout nem travar a tela. */
+@keyframes loja-brilho {
+  0%, 100% {
+    background: linear-gradient(180deg, rgba(254, 166, 30, 0.32), rgba(146, 90, 10, 0.42));
+    border-color: rgba(254, 166, 30, 0.85);
+    box-shadow: 0 0 6px rgba(254, 166, 30, 0.45), inset 0 0 10px rgba(254, 199, 92, 0.35);
+    color: #fff3d6;
+  }
+  50% {
+    background: linear-gradient(180deg, rgba(255, 205, 92, 0.75), rgba(254, 166, 30, 0.62));
+    border-color: #ffd98a;
+    box-shadow: 0 0 22px rgba(254, 186, 46, 0.95), 0 0 44px rgba(254, 166, 30, 0.45), inset 0 0 16px rgba(255, 243, 214, 0.75);
+    color: #ffffff;
+  }
+}
+.faixa-menu.loja-disponivel, .faixa-menu.aba-novidade {
+  animation: loja-brilho 1.15s ease-in-out infinite;
+  font-weight: 700;
+  text-shadow: 0 1px 6px rgba(90, 52, 0, 0.75);
+}
+.faixa-menu.loja-disponivel .icone-pixel, .faixa-menu.aba-novidade .icone-pixel {
+  filter: drop-shadow(0 0 7px rgba(255, 205, 92, 0.95)) drop-shadow(0 2px 2px rgba(0, 0, 0, 0.45));
+}
+.faixa-menu.loja-disponivel:hover, .faixa-menu.loja-disponivel:focus-visible,
+.faixa-menu.aba-novidade:hover, .faixa-menu.aba-novidade:focus-visible {
+  color: #ffffff;
+}
+.loja-aberta-selo {
+  border: 1.5px solid #07131c;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffd98a, #fea61e);
+  box-shadow: 0 0 12px rgba(254, 186, 46, 0.85), 0 2px 0 rgba(0, 0, 0, 0.5);
+  color: #24313a;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  line-height: 1.25;
+  padding: 1px 8px;
+  text-shadow: none;
+  text-transform: uppercase;
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Sem piscar: fica o destaque dourado parado. */
+  .faixa-menu.loja-disponivel, .faixa-menu.aba-novidade {
+    animation: none;
+    background: linear-gradient(180deg, rgba(255, 205, 92, 0.62), rgba(254, 166, 30, 0.5));
+    border-color: #ffd98a;
+    box-shadow: 0 0 16px rgba(254, 186, 46, 0.8), inset 0 0 12px rgba(255, 243, 214, 0.55);
+    color: #ffffff;
+  }
+}
+
+/* Arte do vendedor e da sua loja no topo da aba Loja: moldura dourada
+   com brilho discreto; enquanto a arte é gerada, o espaço pulsa em
+   dourado sem bloquear a prateleira abaixo. */
+.arte-loja {
+  border: 2px solid rgba(254, 166, 30, 0.75);
+  box-shadow: 0 0 18px rgba(254, 166, 30, 0.35), inset 0 0 24px rgba(0, 0, 0, 0.35), 0 4px 0 rgba(0, 0, 0, 0.45);
+  background: rgba(5, 16, 24, 0.82);
+}
+@keyframes arte-loja-pulso {
+  0%, 100% { box-shadow: 0 0 8px rgba(254, 166, 30, 0.3), inset 0 0 24px rgba(0, 0, 0, 0.35); }
+  50% { box-shadow: 0 0 26px rgba(254, 186, 46, 0.75), inset 0 0 34px rgba(254, 166, 30, 0.22); }
+}
+.arte-loja-gerando {
+  animation: arte-loja-pulso 1.6s ease-in-out infinite;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(254, 166, 30, 0.2), transparent 60%),
+    linear-gradient(165deg, rgba(20, 48, 63, 0.88), rgba(8, 20, 29, 0.94));
+}
+@media (prefers-reduced-motion: reduce) {
+  .arte-loja-gerando { animation: none; }
+}
+
 /* Losango: selo de nível, marcadores e ícones */
 .losango {
   display: inline-flex;

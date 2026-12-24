@@ -81,7 +81,16 @@ joga igual, só sem música. Nunca envie senha/código no chat.
   armadilha/situação/ambiente aplicam sozinhos (vínculos efeito↔fonte,
   gatilho/resistência CD/duração), em combate e fora dele. Quadro amarelo é
   só novidade (item, habilidade, conquista, NPC…), aparece uma vez e some
-  ao ver.
+  ao ver — e a aba com novidade pisca/brilha em dourado até você abrir e
+  ver (menos Status e História, que nunca brilham).
+- **Loja imersiva:** nada de comprar pela Wiki de Itens (só consulta). A
+  aba Loja fica bloqueada e só desbloqueia diante de mercador, loja,
+  feira, ferreiro ou alquimista na cena, com estoque surpresa de cada
+  mercador (tipo/local/raridade, quantidade limitada que esgota), arte do
+  vendedor e da loja gerada automaticamente em Record of Lodoss War,
+  itens abaixo com detalhes ao clicar e aba brilhando enquanto aberta.
+  Vender, só para o mercador presente. O touch do mapa foi consertado:
+  arrastar 1:1 e pinça centrada nos dedos, sem travar nem piscar.
 
 ## Avisos
 - Projeto de fã, sem afiliação com a Jambô Editora. Tormenta 20 e Arton

@@ -238,7 +238,7 @@ export const wishlistItems = sqliteTable("wishlist_items", {
 export const itemMovements = sqliteTable("item_movements", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   characterId: integer("character_id").notNull(),
-  tipo: text("tipo", { enum: ["venda", "descarte"] }).notNull(),
+  tipo: text("tipo", { enum: ["compra", "venda", "descarte"] }).notNull(),
   itemNome: text("item_nome").notNull(),
   quantidade: integer("quantidade").notNull().default(1),
   valorTO: real("valor_to").notNull().default(0),
@@ -324,6 +324,75 @@ export const diaryNpcs = sqliteTable("diary_npcs", {
   sortOrder: integer("sort_order").notNull().default(0),
   // Quadro amarelo de novidade (pedido do jogador): nasce 1 quando o
   // personagem ganha algo novo e volta a 0 assim que ele vê na tela.
+  novo: integer("novo").notNull().default(1),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+});
+
+// Loja imersiva (pedido do jogador): nada de comprar pela Wiki — a Wiki
+// de Itens é só consulta. Comprar/vender só acontece na aba Loja, que
+// fica bloqueada por padrão e só desbloqueia na presença de mercador,
+// loja, feira, ferreiro, alquimista etc. na cena: o mestre abre a loja
+// (abrirLoja) com nome do mercador/local, tipo e tamanho do lugar, e
+// fecha (fecharLoja) quando o grupo sai — sem mercador presente,
+// nenhuma compra é possível e o estoque nem aparece na tela. Só existe
+// uma loja aberta por vez (a presença atual da cena).
+export const shopSessions = sqliteTable("shop_sessions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  // Nome do mercador ou da loja ("Ferreiro Bram", "Feira de Valkaria").
+  nome: text("nome").notNull(),
+  tipo: text("tipo", {
+    enum: ["geral", "ferreiro", "alquimista", "feira", "mercado", "magica", "templo", "contrabandista", "viajante"],
+  }).notNull().default("geral"),
+  local: text("local").notNull().default(""),
+  // Tamanho do lugar: manda na quantidade/variedade/raridade do estoque.
+  tamanho: text("tamanho", { enum: ["aldeia", "vila", "cidade", "metropole"] })
+    .notNull().default("vila"),
+  descricao: text("descricao").notNull().default(""),
+  // O mercador compra itens do grupo? E por quanto do valor registrado.
+  aceitaVenda: integer("aceita_venda").notNull().default(1),
+  recompraPercentual: integer("recompra_percentual").notNull().default(50),
+  aberta: integer("aberta").notNull().default(1),
+  // Arte do vendedor e da sua loja (pedido do jogador): gerada
+  // automaticamente ao abrir a loja, no estilo Record of Lodoss War,
+  // condizente com nome, tipo, local e tamanho — exibida no topo da
+  // aba Loja, com os itens do estoque abaixo. Uma por sessão/mercador:
+  // loja nova gera arte nova. Nasce pendente (1) até ser definida; se a
+  // geração falhar, a loja funciona normalmente sem a arte.
+  arteBlobKey: text("arte_blob_key"),
+  artePendente: integer("arte_pendente").notNull().default(1),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+});
+
+// Estoque PRÓPRIO de cada mercador/loja: o jogador não sabe de antemão
+// o que vai ter — gerado na abertura conforme tipo de loja, local,
+// tamanho do lugar e raridade (nem todo item da Wiki aparece), com
+// preço em TO próprio (pode variar do preço de tabela) e quantidade
+// limitada: esgota ao comprar e muda entre visitas/mercadores. O
+// mestre pode montar/ajustar o estoque na mão (estoque próprio,
+// item raro da história, pechincha que muda o preço).
+export const shopStock = sqliteTable("shop_stock", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  sessionId: integer("session_id").notNull(),
+  nome: text("nome").notNull(),
+  categoria: text("categoria", {
+    enum: ["arma", "armadura", "escudo", "consumivel", "equipamento", "item", "tesouro"],
+  }).notNull().default("item"),
+  grupo: text("grupo").notNull().default(""),
+  raridade: text("raridade", { enum: ["comum", "incomum", "raro", "muito_raro"] })
+    .notNull().default("comum"),
+  quantidade: integer("quantidade").notNull().default(1),
+  // Preço que ESTE mercador cobra (TO); valorTo é o valor de tabela que
+  // o item leva para o inventário (base da recompra futura).
+  precoTO: real("preco_to").notNull().default(0),
+  valorTO: real("valor_to").notNull().default(0),
+  peso: real("peso").notNull().default(0),
+  dano: text("dano").notNull().default(""),
+  critico: text("critico").notNull().default(""),
+  alcance: text("alcance").notNull().default(""),
+  descricao: text("descricao").notNull().default(""),
+  sortOrder: integer("sort_order").notNull().default(0),
   novo: integer("novo").notNull().default(1),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),

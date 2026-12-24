@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { flushSync } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SafeAreaTopScrim, fileToBase64 } from "@hatch/space-sdk/client";
 import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
@@ -601,15 +602,26 @@ function MapView({ data, party, marks, fog, selectedId, onSelect, onTap, mode }:
   onSelect: (id: string) => void; onTap: (x: number, y: number) => void; mode: Mode;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
+  const mapImgRef = useRef<HTMLImageElement>(null);
+  const markersRef = useRef<SVGGElement>(null);
   const [size, setSize] = useState({ w: MAP_W, h: MAP_H });
   const sizeRef = useRef(size);
   const [view, setView] = useState<Cam>({ x: 0, y: 0, k: 1 });
+  // viewRef é a câmera viva (muda a cada movimento do dedo, direto no DOM);
+  // committedRef/view é a câmera já desenhada pelo React (agrupamentos,
+  // rótulos e tamanhos das marcações calculados para ela).
   const viewRef = useRef(view);
+  const committedRef = useRef(view);
   const atFit = useRef(true);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
-  const gesture = useRef<{ startX: number; startY: number; moved: boolean } | null>(null);
+  const gesture = useRef<{ startX: number; startY: number; moved: boolean; startCam: Cam } | null>(null);
   const suppressClickUntil = useRef(0);
   const animationRef = useRef<number | null>(null);
+  const wheelCommitRef = useRef<number | null>(null);
+  const lastPointerTypeRef = useRef("");
+  const modeRef = useRef(mode);
+  const onTapRef = useRef(onTap);
+  useEffect(() => { modeRef.current = mode; onTapRef.current = onTap; });
   const [selectedMarkerKey, setSelectedMarkerKey] = useState<string | null>(null);
 
   const fitCam = (s: { w: number; h: number }): Cam => {
@@ -631,28 +643,75 @@ function MapView({ data, party, marks, fog, selectedId, onSelect, onTap, mode }:
     return { k, x: clampAxis(cam.x, MAP_W * k, w), y: clampAxis(cam.y, MAP_H * k, h) };
   }
 
-  function applyCam(cam: Cam) {
-    const next = clampCam(cam);
-    viewRef.current = next;
-    setView(next);
+  // ── Câmera viva sem redesenhar a tela a cada movimento ──────────────────
+  // Antes, cada pointermove chamava setView e o React redesenhava tudo:
+  // agrupamento O(n²), disputa de rótulos, 64 lugares com imagens e a
+  // imagem gigante do mapa dentro do SVG. No celular isso travava,
+  // tremia e piscava (agrupamentos abrindo/fechando a cada frame).
+  // Agora o gesto mexe só em dois transforms no DOM: a imagem do mapa
+  // (camada HTML própria, composta pela GPU) e a camada das marcações,
+  // deslocada/escalada em relação à câmera desenhada. O React só
+  // redesenha ao soltar o dedo — ou no meio da pinça, se o zoom já
+  // mudou o bastante para os agrupamentos precisarem se refazer.
+  function paintLive(cam: Cam) {
+    const img = mapImgRef.current;
+    if (img) {
+      img.style.willChange = "transform";
+      img.style.transform = `translate3d(${cam.x}px, ${cam.y}px, 0) scale(${cam.k})`;
+    }
+    const layer = markersRef.current;
+    if (layer) {
+      const base = committedRef.current;
+      const s = cam.k / base.k;
+      const ax = cam.x - s * base.x;
+      const ay = cam.y - s * base.y;
+      if (s === 1 && ax === 0 && ay === 0) layer.removeAttribute("transform");
+      else layer.setAttribute("transform", `translate(${ax} ${ay}) scale(${s})`);
+    }
   }
 
-  function cancelAnimation() {
+  function commitCam(sync = true) {
+    const cam = viewRef.current;
+    committedRef.current = cam;
+    // flushSync: as marcações já nascem nas posições novas antes de
+    // limpar o transform da camada — sem um frame fantasma no meio.
+    if (sync) flushSync(() => setView(cam));
+    else setView(cam);
+    markersRef.current?.removeAttribute("transform");
+    if (mapImgRef.current) mapImgRef.current.style.willChange = "auto";
+  }
+
+  function applyLive(cam: Cam, maybeCommit = true) {
+    const next = clampCam(cam);
+    viewRef.current = next;
+    paintLive(next);
+    if (maybeCommit && Math.abs(Math.log(next.k / committedRef.current.k)) > 0.32) {
+      commitCam();
+    }
+  }
+
+  function applyCam(cam: Cam) {
+    applyLive(cam, false);
+    commitCam();
+  }
+
+  function cancelAnimation(commit = true) {
     if (animationRef.current != null) {
       cancelAnimationFrame(animationRef.current);
       animationRef.current = null;
+      if (commit) commitCam();
     }
   }
 
   // Zoom/recentrar/agrupamento deslizam até o destino; arrastar e pinçar
   // continuam diretos, 1:1 com o dedo, e cancelam qualquer deslize.
   function animateTo(target: Cam, fit = false) {
-    cancelAnimation();
+    cancelAnimation(false);
     const dest = clampCam(target);
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       atFit.current = fit;
       viewRef.current = dest;
-      setView(dest);
+      commitCam();
       return;
     }
     const start = viewRef.current;
@@ -662,7 +721,7 @@ function MapView({ data, party, marks, fog, selectedId, onSelect, onTap, mode }:
       if (started == null) started = now;
       const t = clampNum((now - started) / duration, 0, 1);
       const e = 1 - Math.pow(1 - t, 3);
-      applyCam({
+      applyLive({
         x: start.x + (dest.x - start.x) * e,
         y: start.y + (dest.y - start.y) * e,
         k: start.k + (dest.k - start.k) * e,
@@ -672,12 +731,16 @@ function MapView({ data, party, marks, fog, selectedId, onSelect, onTap, mode }:
       } else {
         animationRef.current = null;
         atFit.current = fit;
+        commitCam();
       }
     };
     animationRef.current = requestAnimationFrame(step);
   }
 
-  useEffect(() => cancelAnimation, []);
+  useEffect(() => () => {
+    if (animationRef.current != null) cancelAnimationFrame(animationRef.current);
+    if (wheelCommitRef.current != null) window.clearTimeout(wheelCommitRef.current);
+  }, []);
   useEffect(() => { if (mode !== "explorar") setSelectedMarkerKey(null); }, [mode]);
 
   // Mede a caixa do mapa; enquanto o jogador não mexeu (ou após recentrar),
@@ -690,16 +753,67 @@ function MapView({ data, party, marks, fog, selectedId, onSelect, onTap, mode }:
       if (!s.w || !s.h) return;
       sizeRef.current = s;
       setSize(s);
+      // No meio de um gesto, não mexe na câmera: o dedo manda.
+      if (pointers.current.size > 0) return;
       if (atFit.current) {
         const fit = fitCam(s);
         viewRef.current = fit;
+        committedRef.current = fit;
+        markersRef.current?.removeAttribute("transform");
         setView(fit);
       } else {
-        applyCam(viewRef.current);
+        viewRef.current = clampCam(viewRef.current);
+        committedRef.current = viewRef.current;
+        markersRef.current?.removeAttribute("transform");
+        setView(viewRef.current);
       }
     });
     ro.observe(el);
     return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Gesto na janela, não no elemento tocado: sem setPointerCapture num
+  // marcador (que pode se desmontar quando o agrupamento muda e matar o
+  // arrasto no meio), o dedo pode sair da caixa do mapa e voltar sem o
+  // mapa travar nem pular. E a caixa do mapa nunca rola a página nem dá
+  // zoom nela: touchmove/gesturestart são barrados sem passive, a
+  // rolagem do mouse vira zoom do mapa (não da página).
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const blockTouch = (e: TouchEvent) => { if (e.cancelable) e.preventDefault(); };
+    const blockGesture = (e: Event) => e.preventDefault();
+    const onWheel = (e: WheelEvent) => {
+      if ((e.target as Element).closest?.("[data-map-ui]")) return;
+      e.preventDefault();
+      cancelAnimation();
+      atFit.current = false;
+      const rect = el.getBoundingClientRect();
+      const factor = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015));
+      applyLive(zoomCamAt(e.clientX - rect.left, e.clientY - rect.top, factor));
+      if (wheelCommitRef.current != null) window.clearTimeout(wheelCommitRef.current);
+      wheelCommitRef.current = window.setTimeout(() => commitCam(), 140);
+    };
+    const onMove = (e: PointerEvent) => handlePointerMove(e);
+    const onUp = (e: PointerEvent) => endPointer(e, false);
+    const onCancel = (e: PointerEvent) => endPointer(e, true);
+    el.addEventListener("touchmove", blockTouch, { passive: false });
+    el.addEventListener("gesturestart", blockGesture);
+    el.addEventListener("wheel", onWheel, { passive: false });
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    return () => {
+      el.removeEventListener("touchmove", blockTouch);
+      el.removeEventListener("gesturestart", blockGesture);
+      el.removeEventListener("wheel", onWheel);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+    };
+    // Os handlers só leem refs (câmera, ponteiros, mode/onTap via ref):
+    // a primeira versão deles vale para a vida inteira do mapa.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -722,27 +836,30 @@ function MapView({ data, party, marks, fog, selectedId, onSelect, onTap, mode }:
   }
 
   function onPointerDown(e: RPointerEvent) {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    lastPointerTypeRef.current = e.pointerType;
     cancelAnimation();
-    try { (e.target as Element).setPointerCapture?.(e.pointerId); } catch { /* captura é só um reforço */ }
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.current.size === 1) {
-      gesture.current = { startX: e.clientX, startY: e.clientY, moved: false };
+      gesture.current = { startX: e.clientX, startY: e.clientY, moved: false, startCam: viewRef.current };
     } else if (gesture.current) {
       gesture.current.moved = true; // pinça nunca é toque
     }
   }
 
-  function onPointerMove(e: RPointerEvent) {
+  function handlePointerMove(e: PointerEvent) {
     const prev = pointers.current.get(e.pointerId);
     if (!prev || !gesture.current) return;
+    if (e.cancelable) e.preventDefault();
     const before = [...pointers.current.values()];
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const after = [...pointers.current.values()];
     const rect = wrapRef.current?.getBoundingClientRect();
     if (!rect) return;
 
-    if (after.length === 2 && before.length === 2) {
-      // Pinça: zoom + arrasto pelo ponto médio, sem o mapa fugir do dedo.
+    if (after.length >= 2 && before.length >= 2) {
+      // Pinça (dois primeiros dedos): zoom + arrasto pelo ponto médio,
+      // com o ponto do mapa sob o meio dos dedos parado sob eles.
       const mid = (pts: { x: number; y: number }[]) => ({
         x: (pts[0]!.x + pts[1]!.x) / 2 - rect.left,
         y: (pts[0]!.y + pts[1]!.y) / 2 - rect.top,
@@ -758,43 +875,60 @@ function MapView({ data, party, marks, fog, selectedId, onSelect, onTap, mode }:
         const mapY = (mBefore.y - v.y) / v.k;
         const { w, h } = sizeRef.current;
         const kFit = Math.min(w / MAP_W, h / MAP_H);
-        const k = Math.min(kFit * 10, Math.max(kFit * 0.9, v.k * (dist(after) / dBefore)));
+        // Fator por evento limitado: com os dedos juntinhos, um tremor
+        // de 1px viraria um salto de zoom.
+        const factor = clampNum(dist(after) / dBefore, 0.75, 1.33);
+        const k = Math.min(kFit * 10, Math.max(kFit * 0.9, v.k * factor));
         gesture.current.moved = true;
         atFit.current = false;
-        applyCam({ k, x: mAfter.x - mapX * k, y: mAfter.y - mapY * k });
+        applyLive({ k, x: mAfter.x - mapX * k, y: mAfter.y - mapY * k });
       }
     } else if (after.length === 1) {
+      // Arrastar acompanha o dedo 1:1 desde o primeiro movimento — sem
+      // o salto que havia ao cruzar o limiar de "começou a arrastar".
+      // Se no fim foi só um toque (<10px), a câmera volta ao início.
       const g = gesture.current;
-      if (!g.moved) {
-        if (Math.hypot(e.clientX - g.startX, e.clientY - g.startY) <= 8) return;
+      if (Math.hypot(e.clientX - g.startX, e.clientY - g.startY) > 10) {
         g.moved = true;
         atFit.current = false;
-        const v = viewRef.current;
-        applyCam({ ...v, x: v.x + (e.clientX - g.startX), y: v.y + (e.clientY - g.startY) });
-      } else {
-        const v = viewRef.current;
-        applyCam({ ...v, x: v.x + (e.clientX - prev.x), y: v.y + (e.clientY - prev.y) });
       }
+      const v = viewRef.current;
+      applyLive({ ...v, x: v.x + (e.clientX - prev.x), y: v.y + (e.clientY - prev.y) }, false);
     }
   }
 
-  function endPointer(e: RPointerEvent, cancelled: boolean) {
+  function endPointer(e: PointerEvent, cancelled: boolean) {
+    if (!pointers.current.has(e.pointerId)) return;
     const wasMoved = gesture.current?.moved ?? false;
+    const startCam = gesture.current?.startCam;
     pointers.current.delete(e.pointerId);
     if (pointers.current.size === 1) {
-      // Sobrou um dedo da pinça: ele continua arrastando, sem salto nem toque.
+      // Sobrou um dedo da pinça: ele continua arrastando a partir de
+      // onde está, sem salto nem virar toque ao soltar.
       const [rest] = [...pointers.current.values()];
-      if (rest) gesture.current = { startX: rest.x, startY: rest.y, moved: true };
+      if (rest) gesture.current = { startX: rest.x, startY: rest.y, moved: true, startCam: viewRef.current };
       return;
     }
     if (pointers.current.size > 0) return;
     gesture.current = null;
     if (wasMoved) {
-      // Arrastar não pode abrir a ficha do lugar onde o dedo soltou.
-      suppressClickUntil.current = Date.now() + 400;
-    } else if (!cancelled && mode !== "explorar") {
-      const p = toMap(e.clientX, e.clientY);
-      if (p.x >= 0 && p.x <= MAP_W && p.y >= 0 && p.y <= MAP_H) onTap(Math.round(p.x), Math.round(p.y));
+      // Arrastar/pinçar não pode abrir a ficha do lugar onde o dedo soltou.
+      suppressClickUntil.current = Date.now() + 500;
+      commitCam();
+    } else {
+      // Toque: desfaz o micro-arrasto para a marcação não sair do lugar
+      // e deixa o clique abrir a ficha normalmente.
+      if (startCam && viewRef.current !== startCam) {
+        viewRef.current = startCam;
+        paintLive(startCam);
+      }
+      commitCam();
+      if (!cancelled && modeRef.current !== "explorar") {
+        const p = toMap(e.clientX, e.clientY);
+        if (p.x >= 0 && p.x <= MAP_W && p.y >= 0 && p.y <= MAP_H) {
+          onTapRef.current(Math.round(p.x), Math.round(p.y));
+        }
+      }
     }
   }
 
@@ -1280,13 +1414,24 @@ function MapView({ data, party, marks, fog, selectedId, onSelect, onTap, mode }:
     .sort((a, b) => a.priority - b.priority);
 
   return (
-    <div ref={wrapRef} className="relative mx-auto aspect-[1000/853] w-full overflow-hidden lg:aspect-auto lg:h-[calc(100dvh-235px)] lg:min-h-[480px] lg:w-[min(100%,calc((100dvh-235px)*1000/853))] shadow-[0_14px_34px_rgba(0,0,0,0.5)] ring-2 ring-[rgba(45,212,238,0.55)]" style={{ background: "#e9dfc8", clipPath: "polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px)" }}>
-      <svg viewBox={`0 0 ${size.w} ${size.h}`} className="block h-full w-full cursor-grab touch-none select-none [-webkit-touch-callout:none] active:cursor-grabbing"
+    <div ref={wrapRef} className="map-viewport relative mx-auto aspect-[1000/853] w-full overflow-hidden lg:aspect-auto lg:h-[calc(100dvh-235px)] lg:min-h-[480px] lg:w-[min(100%,calc((100dvh-235px)*1000/853))] shadow-[0_14px_34px_rgba(0,0,0,0.5)] ring-2 ring-[rgba(45,212,238,0.55)]" style={{ background: "#e9dfc8", clipPath: "polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px)" }}>
+      {/* O mapa da página 119 de O Mundo de Arton, o livro da mesa — camada
+          HTML própria: arrastar/pinçar só muda o transform dela (GPU),
+          sem repintar a imagem gigante dentro do SVG a cada movimento. */}
+      <img ref={mapImgRef} src={mapaArton} alt="" aria-hidden draggable={false}
+        className="pointer-events-none absolute left-0 top-0 max-w-none select-none"
+        style={{
+          width: MAP_W, height: MAP_H, transformOrigin: "0 0",
+          transform: `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.k})`,
+        }} />
+      <svg viewBox={`0 0 ${size.w} ${size.h}`} className="absolute inset-0 block h-full w-full cursor-grab touch-none select-none [-webkit-touch-callout:none] active:cursor-grabbing"
         role="img" aria-label="Mapa de Arton da página 119 de O Mundo de Arton, com reinos e cidades selecionáveis"
-        onPointerDown={onPointerDown} onPointerMove={onPointerMove}
-        onPointerUp={(e) => endPointer(e, false)} onPointerCancel={(e) => endPointer(e, true)}
+        onPointerDown={onPointerDown}
+        onDragStart={(e) => e.preventDefault()}
         tabIndex={0}
         onDoubleClick={(e) => {
+          // Toque duplo no celular é toque em marcação, não zoom.
+          if (lastPointerTypeRef.current === "touch") return;
           cancelAnimation();
           const rect = wrapRef.current?.getBoundingClientRect();
           if (rect) { atFit.current = false; animateTo(zoomCamAt(e.clientX - rect.left, e.clientY - rect.top, 1.6)); }
@@ -1304,36 +1449,26 @@ function MapView({ data, party, marks, fog, selectedId, onSelect, onTap, mode }:
               y: v.y + (e.key === "ArrowUp" ? step : e.key === "ArrowDown" ? -step : 0) });
           }
         }}
-        onContextMenu={(e) => e.preventDefault()}
-        onWheel={(e) => {
-          cancelAnimation();
-          const rect = wrapRef.current?.getBoundingClientRect();
-          if (rect) {
-            atFit.current = false;
-            applyCam(zoomCamAt(e.clientX - rect.left, e.clientY - rect.top, Math.exp(-e.deltaY * 0.0015)));
-          }
-        }}>
-        <rect x="0" y="0" width={size.w} height={size.h} fill="#e9dfc8" />
-        <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
-          {/* O mapa da página 119 de O Mundo de Arton, o livro da mesa */}
-          <image href={mapaArton} x="0" y="0" width={MAP_W} height={MAP_H} preserveAspectRatio="none" />
-        </g>
+        onContextMenu={(e) => e.preventDefault()}>
         {/* Marcações em px de tela: tamanho constante, agrupadas de longe e
-            separadas de perto, como num GPS */}
-        {visibleGroups.map(renderGroup)}
-        {placedLabels.map((l) => (
-          <text key={l.key} x={l.x} y={l.y} textAnchor={l.anchor} className="font-display map-label"
-            fontSize={l.fontSize} fontWeight={l.weight} fill="#3b2a1a" pointerEvents="none"
-            style={{ paintOrder: "stroke", stroke: "#fdf6e3", strokeWidth: 4.5 }}>{l.text}</text>
-        ))}
+            separadas de perto, como num GPS. Durante o gesto, a camada
+            inteira acompanha o dedo via transform direto no DOM. */}
+        <g ref={markersRef}>
+          {visibleGroups.map(renderGroup)}
+          {placedLabels.map((l) => (
+            <text key={l.key} x={l.x} y={l.y} textAnchor={l.anchor} className="font-display map-label"
+              fontSize={l.fontSize} fontWeight={l.weight} fill="#3b2a1a" pointerEvents="none"
+              style={{ paintOrder: "stroke", stroke: "#fdf6e3", strokeWidth: 4.5 }}>{l.text}</text>
+          ))}
+        </g>
       </svg>
-      <div className="absolute right-2 top-2 flex flex-col gap-1">
+      <div data-map-ui className="absolute right-2 top-2 flex flex-col gap-1">
         <button aria-label="Aproximar mapa" onClick={() => zoom(1.35)} className="hud-btn h-11 w-11 rounded-md bg-[var(--surface)] text-xl font-bold text-[var(--accent)] lg:h-12 lg:w-12">+</button>
         <button aria-label="Afastar mapa" onClick={() => zoom(0.74)} className="hud-btn h-11 w-11 rounded-md bg-[var(--surface)] text-xl font-bold text-[var(--accent)] lg:h-12 lg:w-12">−</button>
         <button aria-label="Recentrar mapa" onClick={recenter} className="hud-btn flex h-11 w-11 items-center justify-center rounded-md bg-[var(--surface)] lg:h-12 lg:w-12"><Icon name="compassRose" size={24} /></button>
       </div>
       {callout && (
-        <div className="hud-panel absolute bottom-12 left-2 z-10 max-w-[80%] p-3 pr-11" role="status" aria-label={callout.title}>
+        <div data-map-ui className="hud-panel absolute bottom-12 left-2 z-10 max-w-[80%] p-3 pr-11" role="status" aria-label={callout.title}>
           <p className="font-display flex items-center gap-2 font-bold uppercase leading-tight">
             {selectedItem?.type === "position" ? <PartyHeads party={party} size={30} /> : <Icon name={callout.icon} size={22} />}{callout.title}
           </p>
@@ -1345,7 +1480,7 @@ function MapView({ data, party, marks, fog, selectedId, onSelect, onTap, mode }:
           </button>
         </div>
       )}
-      <p className="absolute bottom-2 left-2 flex max-w-[76%] items-center gap-1.5 bg-[rgba(4,26,36,0.78)] px-2.5 py-1 text-[11px] italic leading-snug text-white [clip-path:polygon(6px_0,100%_0,calc(100%-6px)_100%,0_100%)]">
+      <p className="pointer-events-none absolute bottom-2 left-2 flex max-w-[76%] items-center gap-1.5 bg-[rgba(4,26,36,0.78)] px-2.5 py-1 text-[11px] italic leading-snug text-white [clip-path:polygon(6px_0,100%_0,calc(100%-6px)_100%,0_100%)]">
         <Icon name="magnifier" size={16} />
         Arraste para mover · pinça, rolagem ou +/− para zoom · toque num agrupamento para aproximar e numa marcação para abrir
       </p>

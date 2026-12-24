@@ -45,7 +45,7 @@ Nunca envie senha nem código de login no chat.
 
 Bom jogo — Arton é seu.
 
-Novidades desta versão: Mapa com 62 cartazes no Mural (34 Adaptadas +
+Novidades desta versão: Loja imersiva no Painel (Wiki de Itens só consulta, aba Loja bloqueada desbloqueada só diante de mercador/loja/feira na cena, estoque surpresa por mercador que esgota e muda entre visitas, arte do vendedor e da loja automática em Record of Lodoss War com itens abaixo, detalhes do item ao clicar, arte expansível em tela cheia, aba brilhando enquanto aberta e brilho de novidade em todas as abas menos Status/História) e touch do Mapa consertado (arrastar 1:1, pinça centrada nos dedos, sem flicker). Anteriores: Mapa com 62 cartazes no Mural (34 Adaptadas +
 6 Aventuras Breves oficiais gratuitas + A Voz das Marés do Kit
 Introdutório + Barganhas Profanas homebrew + 20 Duelo de Dragões da
 Revista Tormenta20), filtro de origem, 64 lugares e a campanha

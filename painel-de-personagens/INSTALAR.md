@@ -75,8 +75,22 @@ do 1-PROMPT-COMPLETO.txt, em especial:
   conquista, NPC, criatura, missão, batalha, personagem novo): selo NOVO
   + contador, aparece uma vez e some ao ver a seção. Nunca quadro amarelo
   de arte pendente sobre retrato/ficha/inventário.
-- Wiki de Itens só consulta; item/dinheiro/XP/PV/PM/condições/conquistas
-  só pelo mestre na história. Diário: conquistas (arte Lodoss própria),
+- Wiki de Itens só consulta (nada se compra nem se adiciona por ela, e
+  vender pelo inventário também não); item/dinheiro/XP/PV/PM/condições/
+  conquistas só pelo mestre na história. LOJA IMERSIVA: aba Loja
+  bloqueada com cadeado, desbloqueada só na presença de mercador/loja/
+  feira/ferreiro/alquimista na cena (mestre abre com nome/tipo/local/
+  tamanho e fecha ao sair); estoque próprio e desconhecido de antemão,
+  sorteado por tipo/tamanho/raridade, preços em TO, quantidades limitadas
+  que esgotam e mudam entre visitas; comprar debita TO/entrega no
+  inventário/baixa estoque, vender só pro mercador presente; aba Loja
+  pisca/brilha em dourado com selo "Aberta" enquanto disponível; arte do
+  vendedor e da loja gerada automaticamente em Record of Lodoss War em
+  banner no topo, itens abaixo, toque na arte expande em tela cheia,
+  clicar no item abre detalhes completos com botão de comprar. BRILHO DE
+  NOVIDADE em todas as abas com novidade (Atributos, Inventário,
+  Habilidades, Diário e sub-seções, Wiki de Efeitos) MENOS Status e
+  História; para ao abrir e ver. Diário: conquistas (arte Lodoss própria),
   bestiário, missões (imagem de momento Lodoss), batalhas, NPCs.
 Compile, audite desktop e celular e entregue aberto e vazio.
 ```
@@ -84,7 +98,7 @@ Compile, audite desktop e celular e entregue aberto e vazio.
 ## Conferência
 Abre sem personagem; criação com sexo, pontos, perícias por fonte e
 randomizar; árvore travada; Wiki de Efeitos (só leitura, efeitos espontâneos); inventário vitruviano; artes
-gerando sozinhas ao salvar; quadro amarelo só em novidade.
+gerando sozinhas ao salvar; quadro amarelo só em novidade; loja bloqueada sem mercador e brilhando com arte do vendedor quando aberta; abas com novidade brilhando (menos Status/História).
 
 ## Atualizar instalação existente
 Atualize só código/migrações novas, **sem apagar o banco** da campanha.
