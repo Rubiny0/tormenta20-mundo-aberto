@@ -1,7 +1,10 @@
 // Sprite animado chibi do token (mesmo sprite usado no Campo de Batalha),
-// no design da referência enviada pelo jogador: cabeçudo fofo pixel-art,
-// olhos grandes e expressivos, cores vibrantes saturadas, contorno
-// escuro, corpo pequeno e arma/ferramenta da classe bem visível.
+// no estilo Record of Lodoss War adaptado para chibi (padrão de todas as
+// artes do painel): cabeçudo fofo, olhos grandes e expressivos, traço
+// fino, armadura/roupa medieval detalhada em miniatura, cel-shading de
+// OVA antigo com cores profundas, contorno escuro, corpo pequeno e
+// arma/ferramenta da classe bem visível. O desenho montado abaixo é só o
+// provisório enquanto a folha gerada não entra.
 //
 // Folha de sprite: grade uniforme de 4 colunas x 5 linhas com fundo
 // transparente — linha 1 parado (idle), 2 andando, 3 ataque, 4 golpeado,
@@ -13,7 +16,7 @@
 // genérico sem relação com a ficha. O retrato grande e a foto do jogador
 // continuam intactos e com prioridade na apresentação da ficha.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export type AnimacaoSprite = "parado" | "andando" | "ataque" | "golpeado" | "caido";
 
@@ -33,6 +36,7 @@ export interface DadosSprite {
   raca: string;
   classe: string;
   caminho: string;
+  sexo?: string;
   aparencia: string;
   spriteUrl: string | null;
 }
@@ -57,20 +61,263 @@ function folhaGerada(_p: DadosSprite): string | null {
   return null;
 }
 
-// Anima a folha 4x5 quadro a quadro. Ataque e golpeado tocam uma vez e
-// avisam ao terminar (o visualizador volta ao parado); caído para no
-// último quadro; parado e andando repetem. Respeita
-// prefers-reduced-motion mostrando o primeiro quadro parado.
-function FolhaAnimada({ src, nome, animacao, aoTerminar }: {
-  src: string; nome: string; animacao: AnimacaoSprite; aoTerminar?: () => void;
+// Folha 4x5 no perfil: por padrão UM quadro estático e estável (o
+// primeiro do idle) — nada se mexe sozinho. A animação só toca quando o
+// jogador toca no botão dela (tocando=true); ataque/golpeado tocam uma
+// vez e avisam ao terminar (volta ao quadro estático), caído para no
+// último quadro, parado/andando repetem até tocar de novo para parar.
+//
+// Os quadros das folhas geradas vêm desalinhados (centro e tamanho
+// variam de quadro para quadro), então ciclar o recorte cru fazia o
+// personagem pular/tremmer — não era animação. Correção: a folha é
+// analisada uma vez (cache por URL), cada quadro é medido (centro de
+// massa do desenho e base/pés) e desenhado num palco de tamanho fixo
+// ancorado pelo centro e pela base, com UMA escala para todos os
+// quadros (correção de tamanho por quadro limitada a ±4% quando a
+// altura é mensurável) e destino em pixels inteiros — sem deslocamento
+// lateral, sem mudança de escala e sem amostragem fracionária entre
+// quadros. Fundo sólido (ex.: branco) é removido por inundação a partir
+// das bordas, preservando branco interno do desenho (olhos, cabelo)
+// cercado pelo contorno; a folha salva não é alterada.
+interface QuadroMedido {
+  centroX: number; // centro de massa do desenho, em px da célula
+  baseY: number; // pés/base do desenho, em px da célula
+  ancoraX: number; // âncora da linha (mediana dos centros)
+  ancoraBaseY: number; // âncora da linha (mediana das bases)
+  deslocX: number; // correção rumo à âncora da linha (limitada)
+  deslocY: number;
+  escala: number; // correção suave de tamanho (0,96–1,04)
+}
+
+interface FolhaProcessada {
+  canvas: HTMLCanvasElement;
+  celulaLarg: number;
+  celulaAlt: number;
+  quadros: QuadroMedido[][]; // [linha][coluna]
+  // Tamanho mediano do desenho no idle: manda no enquadramento para o
+  // personagem ocupar bem o palco mesmo quando a célula da folha tem
+  // muita margem vazia (uma escala só para todos os quadros).
+  referencia: { altura: number; largura: number };
+}
+
+const PALCO = 720; // palco interno fixo do canvas (px)
+const cacheFolhas = new Map<string, Promise<FolhaProcessada | null>>();
+
+function mediana(valores: number[]): number {
+  const ordenados = [...valores].sort((a, b) => a - b);
+  const meio = Math.floor(ordenados.length / 2);
+  return ordenados.length % 2
+    ? (ordenados[meio] ?? 0)
+    : ((ordenados[meio - 1] ?? 0) + (ordenados[meio] ?? 0)) / 2;
+}
+
+function limitar(v: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, v));
+}
+
+function processarFolha(img: HTMLImageElement): FolhaProcessada | null {
+  const escalaAnalise = Math.min(1, 1280 / img.naturalWidth);
+  const larg = Math.max(4, Math.round(img.naturalWidth * escalaAnalise));
+  const alt = Math.max(5, Math.round(img.naturalHeight * escalaAnalise));
+  const canvas = document.createElement("canvas");
+  canvas.width = larg;
+  canvas.height = alt;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(img, 0, 0, larg, alt);
+  const celulaLarg = larg / 4;
+  const celulaAlt = alt / 5;
+  const quadroPadrao = (): QuadroMedido => ({
+    centroX: celulaLarg / 2, baseY: celulaAlt * 0.98,
+    ancoraX: celulaLarg / 2, ancoraBaseY: celulaAlt * 0.98,
+    deslocX: 0, deslocY: 0, escala: 1,
+  });
+  const padrao = (): FolhaProcessada => ({
+    canvas, celulaLarg, celulaAlt,
+    quadros: ANIMACOES_SPRITE.map(() => [0, 1, 2, 3].map(quadroPadrao)),
+    referencia: { altura: celulaAlt, largura: celulaLarg },
+  });
+
+  let dados: ImageData;
+  try {
+    dados = ctx.getImageData(0, 0, larg, alt);
+  } catch {
+    return padrao(); // sem leitura de pixels: recorte simples, sem normalizar
+  }
+  const px = dados.data;
+  const total = larg * alt;
+
+  // Fundo: média dos cantos. Transparente usa só o alfa; sólido é
+  // removido por inundação; cena opaca não é mexida.
+  const cantos: [number, number][] = [[0, 0], [larg - 8, 0], [0, alt - 8], [larg - 8, alt - 8]];
+  const medias = cantos.map(([cx, cy]) => {
+    let r = 0, g = 0, b = 0, a = 0, n = 0;
+    for (let y = Math.max(0, cy); y < Math.min(alt, cy + 8); y++) {
+      for (let x = Math.max(0, cx); x < Math.min(larg, cx + 8); x++) {
+        const i = (y * larg + x) * 4;
+        r += px[i] ?? 0; g += px[i + 1] ?? 0; b += px[i + 2] ?? 0; a += px[i + 3] ?? 0; n++;
+      }
+    }
+    return { r: r / n, g: g / n, b: b / n, a: a / n };
+  });
+  const alfaMedio = medias.reduce((s, m) => s + m.a, 0) / medias.length;
+  const fundoTransparente = alfaMedio < 128;
+  const fundo = {
+    r: medias.reduce((s, m) => s + m.r, 0) / medias.length,
+    g: medias.reduce((s, m) => s + m.g, 0) / medias.length,
+    b: medias.reduce((s, m) => s + m.b, 0) / medias.length,
+  };
+  const distanciaFundo = (i: number) =>
+    Math.abs((px[i] ?? 0) - fundo.r) + Math.abs((px[i + 1] ?? 0) - fundo.g)
+    + Math.abs((px[i + 2] ?? 0) - fundo.b);
+  const fundoSolido = !fundoTransparente && medias.every((m) =>
+    Math.abs(m.r - fundo.r) + Math.abs(m.g - fundo.g) + Math.abs(m.b - fundo.b) <= 60);
+
+  if (fundoSolido) {
+    // Inundação a partir das bordas pelos pixels próximos do fundo:
+    // apaga o fundo e a franja anti-alias sem comer branco interno.
+    const visitado = new Uint8Array(total);
+    const pilha: number[] = [];
+    const empurrar = (p: number) => {
+      if (!visitado[p] && distanciaFundo(p * 4) <= 84) {
+        visitado[p] = 1;
+        pilha.push(p);
+      }
+    };
+    for (let x = 0; x < larg; x++) { empurrar(x); empurrar((alt - 1) * larg + x); }
+    for (let y = 0; y < alt; y++) { empurrar(y * larg); empurrar(y * larg + larg - 1); }
+    while (pilha.length) {
+      const p = pilha.pop()!;
+      const i = p * 4;
+      const d = distanciaFundo(i);
+      px[i + 3] = d <= 36 ? 0 : Math.round((px[i + 3] ?? 255) * limitar((d - 36) / 48, 0, 1));
+      const x = p % larg;
+      if (x > 0) empurrar(p - 1);
+      if (x < larg - 1) empurrar(p + 1);
+      if (p >= larg) empurrar(p - larg);
+      if (p < total - larg) empurrar(p + larg);
+    }
+    ctx.putImageData(dados, 0, 0);
+  }
+
+  // Medição de cada quadro (ignora 2px de borda: vazamento do vizinho).
+  // Depois da remoção do fundo sólido, desenho é o que tem alfa;
+  // folha transparente já vem assim e cena opaca mede a célula inteira
+  // (centro/base padrão, sem deslocamento).
+  const ehDesenho = (i: number) => (px[i + 3] ?? 0) > 40;
+  const brutos = ANIMACOES_SPRITE.map((def) => [0, 1, 2, 3].map((coluna) => {
+    const x0 = Math.round(coluna * celulaLarg) + 2;
+    const x1 = Math.round((coluna + 1) * celulaLarg) - 2;
+    const y0 = Math.round(def.linha * celulaAlt) + 2;
+    const y1 = Math.round((def.linha + 1) * celulaAlt) - 2;
+    let somaX = 0, conta = 0, topo = Infinity, base = -Infinity;
+    let esquerda = Infinity, direita = -Infinity;
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        if (ehDesenho((y * larg + x) * 4)) {
+          somaX += x - coluna * celulaLarg;
+          conta++;
+          if (y < topo) topo = y;
+          if (y > base) base = y;
+          if (x < esquerda) esquerda = x;
+          if (x > direita) direita = x;
+        }
+      }
+    }
+    if (!conta) return null;
+    const baseCelula = base - def.linha * celulaAlt;
+    // Altura só é confiável se o desenho não encosta no topo da célula
+    // (arma/pés da linha de cima vazando invalidam a medida).
+    const altura = topo - def.linha * celulaAlt > 3
+      ? baseCelula - (topo - def.linha * celulaAlt) + 1
+      : null;
+    return {
+      centroX: somaX / conta, baseY: baseCelula, altura,
+      largura: direita - esquerda + 1,
+    };
+  }));
+
+  const quadros = brutos.map((linha) => {
+    const validos = linha.filter((q) => q !== null);
+    if (!validos.length) return linha.map(quadroPadrao);
+    const ancoraX = mediana(validos.map((q) => q.centroX));
+    const ancoraBase = mediana(validos.map((q) => q.baseY));
+    const alturas = validos.map((q) => q.altura).filter((a) => a !== null);
+    const alturaMediana = alturas.length ? mediana(alturas) : null;
+    return linha.map((q) => {
+      if (!q) return quadroPadrao();
+      return {
+        centroX: q.centroX,
+        baseY: q.baseY,
+        ancoraX,
+        ancoraBaseY: ancoraBase,
+        deslocX: limitar(ancoraX - q.centroX, -celulaLarg * 0.08, celulaLarg * 0.08),
+        deslocY: limitar(ancoraBase - q.baseY, -celulaAlt * 0.08, celulaAlt * 0.08),
+        escala: q.altura && alturaMediana
+          ? limitar(alturaMediana / q.altura, 0.96, 1.04)
+          : 1,
+      };
+    });
+  });
+
+  const idle = (brutos[0] ?? []).filter((q) => q !== null);
+  const alturasIdle = idle.map((q) => q.altura).filter((a) => a !== null);
+  const referencia = {
+    altura: alturasIdle.length ? mediana(alturasIdle) : celulaAlt,
+    largura: idle.length ? mediana(idle.map((q) => q.largura)) : celulaLarg,
+  };
+  return { canvas, celulaLarg, celulaAlt, quadros, referencia };
+}
+
+function carregarFolha(src: string): Promise<FolhaProcessada | null> {
+  let promessa = cacheFolhas.get(src);
+  if (!promessa) {
+    promessa = new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try { resolve(processarFolha(img)); } catch { resolve(null); }
+      };
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+    cacheFolhas.set(src, promessa);
+  }
+  return promessa;
+}
+
+function FolhaAnimada({ src, nome, animacao, tocando, reinicio, aoTerminar }: {
+  src: string; nome: string; animacao: AnimacaoSprite;
+  tocando: boolean; reinicio: number; aoTerminar?: () => void;
 }) {
   const def = ANIMACOES_SPRITE.find((a) => a.id === animacao) ?? ANIMACOES_SPRITE[0]!;
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [folha, setFolha] = useState<FolhaProcessada | null>(null);
   const [quadro, setQuadro] = useState(0);
+  const aoTerminarRef = useRef(aoTerminar);
+  aoTerminarRef.current = aoTerminar;
 
   useEffect(() => {
+    let vivo = true;
+    void carregarFolha(src).then((f) => { if (vivo) setFolha(f); });
+    return () => { vivo = false; };
+  }, [src]);
+
+  // Quadro exibido: estático sem tocar (idle quadro 1; caído, o último);
+  // animando, avança no ritmo da animação e avisa ao terminar.
+  useEffect(() => {
+    const ultimo = def.quadros - 1;
+    if (!tocando) {
+      setQuadro(animacao === "caido" ? ultimo : 0);
+      return;
+    }
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setQuadro(animacao === "caido" ? ultimo : 0);
+      if (!def.repete) aoTerminarRef.current?.();
+      return;
+    }
     setQuadro(0);
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     let atual = 0;
+    let espera: number | undefined;
     const timer = window.setInterval(() => {
       atual += 1;
       if (atual >= def.quadros) {
@@ -79,29 +326,67 @@ function FolhaAnimada({ src, nome, animacao, aoTerminar }: {
           setQuadro(0);
         } else {
           window.clearInterval(timer);
-          setQuadro(def.quadros - 1);
-          if (def.id !== "caido") {
-            window.setTimeout(() => aoTerminar?.(), 420);
-          }
+          setQuadro(ultimo);
+          espera = window.setTimeout(
+            () => aoTerminarRef.current?.(),
+            def.id === "caido" ? 60 : 420,
+          );
         }
         return;
       }
       setQuadro(atual);
     }, def.msPorQuadro);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+      if (espera !== undefined) window.clearTimeout(espera);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [animacao, src]);
+  }, [animacao, tocando, reinicio]);
+
+  // Desenho no palco fixo: mesma escala para todos os quadros, âncora
+  // no centro de massa e na base, destino em pixels inteiros. Parado,
+  // desenha uma vez e não mexe mais — zero tremida.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !folha) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const medido = folha.quadros[def.linha]?.[quadro];
+    if (!medido) return;
+    // Uma escala só para a folha inteira: enquadra pelo tamanho real do
+    // desenho no idle (margem vazia da célula não encolhe o personagem),
+    // limitada para poses largas (ataque) não estourarem o palco.
+    const kCelula = Math.min(PALCO / folha.celulaLarg, PALCO / folha.celulaAlt);
+    const kEnquadre = Math.min(
+      (PALCO * 0.84) / folha.referencia.altura,
+      (PALCO * 0.92) / folha.referencia.largura,
+    );
+    const k = limitar(kEnquadre, kCelula * 0.9, kCelula * 1.35) * medido.escala;
+    const destLarg = Math.round(folha.celulaLarg * k);
+    const destAlt = Math.round(folha.celulaAlt * k);
+    // Âncora: o centro de massa medido de CADA quadro vai para o centro
+    // do palco e a base medida para a linha fixa da base — é isso que
+    // cancela o desalinhamento da folha. O deslocamento limitado só
+    // suaviza correções extremas (pose muito fora da âncora da linha):
+    // ponto ancorado = ancora - deslocamento (= centro/base medidos
+    // quando a correção não bate no limite).
+    const destX = Math.round(PALCO / 2 - (medido.ancoraX - medido.deslocX) * k);
+    const destY = Math.round(PALCO * 0.97 - (medido.ancoraBaseY - medido.deslocY) * k);
+    ctx.clearRect(0, 0, PALCO, PALCO);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(
+      folha.canvas,
+      Math.round(quadro * folha.celulaLarg), Math.round(def.linha * folha.celulaAlt),
+      Math.round(folha.celulaLarg), Math.round(folha.celulaAlt),
+      destX, destY, destLarg, destAlt,
+    );
+  }, [folha, quadro, def.linha]);
 
   return (
-    <div role="img" aria-label={`Sprite animado de ${nome} — ${def.rotulo.toLowerCase()}`}
-      className="h-full w-full"
-      style={{
-        backgroundImage: `url(${src})`,
-        backgroundRepeat: "no-repeat",
-        backgroundSize: "400% 500%",
-        backgroundPosition: `${(quadro / 3) * 100}% ${(def.linha / 4) * 100}%`,
-        imageRendering: "pixelated",
-      }} />
+    <canvas ref={canvasRef} width={PALCO} height={PALCO} role="img"
+      aria-label={`Sprite de ${nome} — ${def.rotulo.toLowerCase()}${tocando ? " (animando)" : ""}`}
+      className="block aspect-square w-full"
+      style={{ imageRendering: "pixelated" }} />
   );
 }
 
@@ -140,15 +425,18 @@ const ESTILO: Record<GrupoClasse, { roupa: string; detalhe: string; olho: string
 // não tem folha enviada; as animações são os movimentos do corpo inteiro
 // (respirar, passos, avanço do ataque, recuo do golpe, queda), na mesma
 // leitura das folhas geradas.
-function SpriteMontado({ p, animacao, aoTerminar }: {
-  p: DadosSprite; animacao: AnimacaoSprite; aoTerminar?: () => void;
+function SpriteMontado({ p, animacao, tocando, reinicio, aoTerminar }: {
+  p: DadosSprite; animacao: AnimacaoSprite;
+  tocando: boolean; reinicio: number; aoTerminar?: () => void;
 }) {
+  const aoTerminarRef = useRef(aoTerminar);
+  aoTerminarRef.current = aoTerminar;
   useEffect(() => {
-    if (animacao !== "ataque" && animacao !== "golpeado") return;
-    const t = window.setTimeout(() => aoTerminar?.(), 980);
+    if (!tocando) return;
+    if (animacao !== "ataque" && animacao !== "golpeado" && animacao !== "caido") return;
+    const t = window.setTimeout(() => aoTerminarRef.current?.(), 980);
     return () => window.clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [animacao]);
+  }, [animacao, tocando, reinicio]);
 
   const raca = norm(p.raca);
   const aparencia = norm(p.aparencia);
@@ -163,8 +451,13 @@ function SpriteMontado({ p, animacao, aoTerminar }: {
   const dahllan = /dahllan/.test(raca);
   const golem = /(golem|anao de pedra|construto)/.test(raca);
   const qareen = /qareen/.test(raca);
-  const feminino = /(elfa|maga|guerreira|cacadora|ladina|cleriga|druida|barda|barbara|feiticeira|bruxa|paladina|bucaneira|inventora|mulher|garota|menina)/.test(aparencia)
-    || /^[a-z]+a$/i.test(norm(p.nome).split(/[\s,]/)[0] ?? "");
+  // O sexo escolhido na ficha manda na arte montada; sem sexo definido
+  // (ficha antiga), vale a leitura antiga da aparência/nome.
+  const sexo = norm(p.sexo ?? "");
+  const feminino = sexo === "feminino" ? true
+    : sexo === "masculino" ? false
+    : /(elfa|maga|guerreira|cacadora|ladina|cleriga|druida|barda|barbara|feiticeira|bruxa|paladina|bucaneira|inventora|mulher|garota|menina)/.test(aparencia)
+      || /^[a-z]+a$/i.test(norm(p.nome).split(/[\s,]/)[0] ?? "");
 
   let pele = PELES[semente % PELES.length] ?? PELES[0]!;
   if (orc) pele = "#7d9b5a";
@@ -213,8 +506,10 @@ function SpriteMontado({ p, animacao, aoTerminar }: {
   );
 
   return (
-    <div className={`sprite-montado sprite-${animacao}`} role="img"
-      aria-label={`Sprite chibi de ${p.nome} — ${animacao}`}>
+    <div key={reinicio}
+      className={`sprite-montado ${tocando ? `sprite-${animacao}` : animacao === "caido" ? "sprite-caido-parado" : "sprite-estatico"}`}
+      role="img"
+      aria-label={`Sprite chibi de ${p.nome} — ${animacao}${tocando ? " (animando)" : ""}`}>
       <svg viewBox="0 0 160 160" className="h-full w-full" aria-hidden>
         {/* arma / ferramenta grande da classe, atrás e ao lado do corpo */}
         {grupo === "arcano" && (
@@ -400,8 +695,8 @@ function SpriteMontado({ p, animacao, aoTerminar }: {
           </g>
         )}
       </svg>
-      {golpeado && <span className="sprite-impacto" aria-hidden>💥</span>}
-      {animacao === "ataque" && <span className="sprite-corte" aria-hidden />}
+      {tocando && golpeado && <span className="sprite-impacto" aria-hidden>💥</span>}
+      {tocando && animacao === "ataque" && <span className="sprite-corte" aria-hidden />}
     </div>
   );
 }
@@ -413,12 +708,18 @@ export function temFolhaSprite(p: DadosSprite): boolean {
   return Boolean(p.spriteUrl ?? folhaGerada(p));
 }
 
-export function SpritePersonagem({ p, animacao, aoTerminar }: {
-  p: DadosSprite; animacao: AnimacaoSprite; aoTerminar?: () => void;
+// tocando=false (padrão ao abrir a ficha): quadro estático e estável,
+// sem nenhuma animação. tocando=true só depois que o jogador toca no
+// botão da animação; reinicio muda a cada toque para tocar de novo.
+export function SpritePersonagem({ p, animacao, tocando, reinicio, aoTerminar }: {
+  p: DadosSprite; animacao: AnimacaoSprite;
+  tocando: boolean; reinicio: number; aoTerminar?: () => void;
 }) {
   const folha = p.spriteUrl ?? folhaGerada(p);
   if (folha) {
-    return <FolhaAnimada src={folha} nome={p.nome} animacao={animacao} aoTerminar={aoTerminar} />;
+    return <FolhaAnimada src={folha} nome={p.nome} animacao={animacao}
+      tocando={tocando} reinicio={reinicio} aoTerminar={aoTerminar} />;
   }
-  return <SpriteMontado p={p} animacao={animacao} aoTerminar={aoTerminar} />;
+  return <SpriteMontado p={p} animacao={animacao}
+    tocando={tocando} reinicio={reinicio} aoTerminar={aoTerminar} />;
 }

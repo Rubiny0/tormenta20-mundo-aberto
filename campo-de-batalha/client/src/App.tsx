@@ -70,6 +70,19 @@ import {
   type ResultadoSangramento,
 } from "./batalha";
 import { categoriaTerreno, pisoDoCenario, TileArte, TokenArte } from "./tiles";
+import {
+  aplicarEfeito,
+  CATEGORIA_NOMES,
+  custoPmComEfeitos,
+  definicaoEfeito,
+  EFEITOS_POR_CATEGORIA,
+  efeitosAtivos,
+  modificadoresEfeitos,
+  removerEfeito,
+  resumoModificadores,
+  temEfeito,
+  type CategoriaEfeito,
+} from "./efeitos";
 import { RetratoSprite, SpriteToken, type EstadoSprite } from "./sprites";
 import {
   Icone,
@@ -115,6 +128,11 @@ import qareenRetrato from "./assets/saqueadora-qareen-retrato.webp";
 import arqueiroDesertoRetrato from "./assets/arqueiro-deserto-retrato.webp";
 import escorpiaoCutin from "./assets/escorpiao-gigante-cutin.webp";
 import qareenCutin from "./assets/saqueadora-qareen-cutin.webp";
+// Biblioteca genérica de criaturas no estilo Record of Lodoss War
+// (cel clássico de fantasia anos 90): retratos, sprites chibi e
+// cut-ins redesenhados nesse traço; cavaleiro de armadura prateada e
+// capa azul entra como guarda/capitão genérico.
+import cavaleiroRetrato from "./assets/cavaleiro-retrato.webp";
 
 type Modo = "mover" | "atacar" | "marca" | "plantas" | "cura" | "habilidade" | "item" | "arrastar";
 type Tema = "auto" | "claro" | "escuro";
@@ -210,6 +228,9 @@ function arteDoPainel(c: Combatente): { src: string; posicao: string } | null {
     return /arqueiro|arco|capuz|aljava/.test(texto)
       ? { src: goblin2Retrato, posicao: "50% 16%" }
       : { src: goblin1Retrato, posicao: "50% 18%" };
+  }
+  if (/cavaleiro|capit|guarda|soldado|paladino/.test(texto)) {
+    return { src: cavaleiroRetrato, posicao: "50% 14%" };
   }
   return null;
 }
@@ -368,9 +389,13 @@ function lerVistaSalva(): VistaSalva | null {
 function gravarVistaSalva(v: VistaSalva) {
   try { window.localStorage.setItem(CHAVE_VISTA, JSON.stringify(v)); } catch { /* sem storage */ }
 }
-/** Zoom de abertura: casa de ~54–60 px na tela (perto, tocável). */
+/** Zoom de abertura: casa de ~54–60 px no celular (perto, tocável) e
+ *  maior no desktop (62–72 px), onde a tela larga comporta sprite e
+ *  HUD lateral sem apertar o campo. */
 function zoomPadrao(larguraTela: number): number {
-  const celulaPx = Math.min(60, Math.max(54, larguraTela / 7));
+  const celulaPx = larguraTela >= 1024
+    ? Math.min(72, Math.max(62, larguraTela / 20))
+    : Math.min(60, Math.max(54, larguraTela / 7));
   return celulaPx / CELULA;
 }
 
@@ -410,8 +435,9 @@ function estadoAparente(c: Combatente): string {
 }
 
 // ---------------------------------------------------------------------------
-// Apresentação cinematográfica das ações com rolagem: zoom centralizando
-// atacante e alvo com o resto da tela escurecido (vinheta), dado rolando
+// Apresentação cinematográfica das ações com rolagem: no ataque do
+// herói, o zoom fecha NELE, no centro exato da tela; nas demais ações,
+// enquadra atacante e alvo. Vinheta escurece o resto, dado rolando
 // sobre quem rola com o número REAL da rolagem e a conta, animação de
 // dano/miss/cura sobre o alvo e, em habilidade especial, cut-in do
 // personagem no canto da tela com flash (estilo Grand Chase/Elsword).
@@ -585,6 +611,14 @@ export function App() {
   const [confirmarReiniciar, setConfirmarReiniciar] = useState(false);
   const [faixaTurno, setFaixaTurno] = useState<number | null>(null);
   const [mapaAberto, setMapaAberto] = useState(false);
+  // Painel de Efeitos: condições, buffs, debuffs, venenos, doenças e
+  // perigos do Livro Básico — aplicar/remover em qualquer combatente,
+  // em combate ou fora dele (a mecânica entra sozinha nas contas).
+  const [efeitosAberto, setEfeitosAberto] = useState(false);
+  const [efeitosAlvoId, setEfeitosAlvoId] = useState("");
+  const [efeitosCategoria, setEfeitosCategoria] = useState<CategoriaEfeito>("condicao");
+  const [efeitosBusca, setEfeitosBusca] = useState("");
+  const [efeitosDuracao, setEfeitosDuracao] = useState(0);
   const [confirmarEncerrar, setConfirmarEncerrar] = useState(false);
   // Folha de descanso (só fora de combate): condição da noite, interrupção
   // e Cuidados Prolongados opcionais com cuidador e pacientes escolhidos.
@@ -729,6 +763,12 @@ export function App() {
     zoom: number; zoomTudo: boolean;
     cam: { x: number; y: number }; escala: number;
   } | null>(null);
+  // Vista da cinematográfica segurada entre quadros: enquanto a cena
+  // dura, um re-render (troca de fase dado→resultado) NÃO pode devolver
+  // câmera/escala ao zoom escolhido — era isso que tirava o herói do
+  // centro no meio do próprio ataque. Só o retorno ao enquadramento do
+  // jogador (ou um gesto dele) solta a vista.
+  const cineVistaRef = useRef(false);
 
   estadoRef.current = estado;
   ocupadoRef.current = ocupado;
@@ -761,10 +801,15 @@ export function App() {
     const bw = d.gradeW * escala;
     const bh = d.gradeH * escala;
     return {
-      // Menor que a tela: centraliza (sem faixa vazia de um lado só).
+      // Menor que a tela: centraliza na área LIVRE (sem faixa vazia de um
+      // lado só e sem a fileira de baixo atrás dos comandos/cartão).
       // Maior: nunca passa da borda do mapa (sem revelar fundo além dele).
-      x: d.vw === 0 ? x : bw <= d.vw ? (d.vw - bw) / 2 : Math.min(0, Math.max(d.vw - bw, x)),
-      y: d.vh === 0 ? y : bh <= d.vh ? (d.vh - bh) / 2 : Math.min(0, Math.max(d.vh - bh, y)),
+      x: d.vw === 0 ? x : bw <= d.vw
+        ? Math.min(d.vw - bw, Math.max(0, (d.vw - bw) / 2 + (d.vw >= 1024 ? 0 : 14)))
+        : Math.min(0, Math.max(d.vw - bw, x)),
+      y: d.vh === 0 ? y : bh <= d.vh
+        ? Math.min(d.vh - bh, Math.max(0, (d.vh - bh) / 2 - (d.vw >= 1024 ? 56 : 36)))
+        : Math.min(0, Math.max(d.vh - bh, y)),
     };
   }, [garantirDimensoes]);
   const aplicarTransform = useCallback(() => {
@@ -798,6 +843,7 @@ export function App() {
   // dele e persiste. A confirmação interna da janela virtual (grade
   // enorme, no meio do gesto) não registra nem persiste nada.
   const confirmarVista = useCallback((opcoes?: { registrarZoom?: boolean }) => {
+    cineVistaRef.current = false;
     cameraEstadoRef.current = { ...cameraRef.current };
     escalaEstadoRef.current = escalaRef.current;
     setCamera({ ...cameraRef.current });
@@ -863,7 +909,12 @@ export function App() {
   const escalaTudoAtual = useCallback(() => {
     const d = garantirDimensoes();
     if (!d.vw || !d.vh || !d.gradeW || !d.gradeH) return 0.1;
-    return Math.min(1, d.vw / d.gradeW, d.vh / d.gradeH);
+    // Sem teto de 1: em tela grande, mapa pequeno encaixa CRESCENDO até
+    // preencher a área livre acima da HUD da base (teto 1.6 para a casa
+    // não ficar gigante) — o mapa todo visível, nada atrás do cartão.
+    // No celular o encaixe continua menor que 1, como sempre foi.
+    const alturaLivre = Math.max(160, d.vh - (d.vw >= 1024 ? 230 : 200));
+    return Math.min(1.6, d.vw / d.gradeW, alturaLivre / d.gradeH);
   }, [garantirDimensoes]);
   const limitarEscala = useCallback(
     (escala: number) => Math.min(2.5, Math.max(escalaTudoAtual(), escala)),
@@ -890,13 +941,21 @@ export function App() {
       registrarZoom?: boolean;
       persistir?: boolean;
       aoTerminar?: () => void;
+      /** Cinematográfica: segura câmera/escala da cena entre re-renders. */
+      cena?: boolean;
+      /** Não trava na borda do mapa: o herói fica no centro da tela
+       *  mesmo atacando colado na borda (o fundo além do mapa aparece). */
+      semLimite?: boolean;
     },
   ) => {
     if (gestoRef.current) { opcoes?.aoTerminar?.(); return; }
     pararTween();
+    cineVistaRef.current = opcoes?.cena === true;
     const ini = { ...cameraRef.current, escala: escalaRef.current };
     const escalaFim = limitarEscala(alvo.escala);
-    const fim = { ...limitarCamera(alvo.x, alvo.y, escalaFim), escala: escalaFim };
+    const fim = opcoes?.semLimite
+      ? { x: alvo.x, y: alvo.y, escala: escalaFim }
+      : { ...limitarCamera(alvo.x, alvo.y, escalaFim), escala: escalaFim };
     cameraEstadoRef.current = { x: fim.x, y: fim.y };
     escalaEstadoRef.current = fim.escala;
     setCamera({ x: fim.x, y: fim.y });
@@ -930,22 +989,40 @@ export function App() {
       const f = Math.min(1, Math.max(0, (agora - t0) / duracao));
       const e = 1 - Math.pow(1 - f, 3);
       escalaRef.current = ini.escala + (fim.escala - ini.escala) * e;
-      cameraRef.current = limitarCamera(
-        ini.x + (fim.x - ini.x) * e,
-        ini.y + (fim.y - ini.y) * e,
-        escalaRef.current,
-      );
+      const camX = ini.x + (fim.x - ini.x) * e;
+      const camY = ini.y + (fim.y - ini.y) * e;
+      cameraRef.current = opcoes?.semLimite
+        ? { x: camX, y: camY }
+        : limitarCamera(camX, camY, escalaRef.current);
       aplicarTransform();
       if (f < 1) tweenRef.current = requestAnimationFrame(passo);
       else { tweenRef.current = 0; marcarMovendo(false); opcoes?.aoTerminar?.(); }
     };
     tweenRef.current = requestAnimationFrame(passo);
   }, [aplicarTransform, limitarCamera, limitarEscala, marcarMovendo, movimentoReduzido, pararTween, persistirVista]);
-  // Câmera que centraliza um ponto do tabuleiro (coordenadas em px da grade).
-  const cameraParaCentro = useCallback((cx: number, cy: number, escala: number) => {
+  // Ponto de foco na tela: NÃO é o centro geométrico — a HUD cobre o
+  // topo (instrução/placa de turno), a esquerda (ordem de turnos) e
+  // principalmente a base (comandos + cartão + rodapé). Focar no centro
+  // geométrico deixava o personagem atrás dos botões de comando; o foco
+  // fica no meio da área livre do mapa.
+  const pontoFocoTela = useCallback(() => {
     const d = garantirDimensoes();
-    return limitarCamera(d.vw / 2 - cx * escala, d.vh / 2 - cy * escala, escala);
-  }, [garantirDimensoes, limitarCamera]);
+    // Desktop: trilhos laterais (turnos à esquerda, comandos à direita)
+    // se equilibram e a base é mais baixa — foco no centro livre real.
+    // Celular: desloca um pouco à direita, fugindo da ordem de turnos.
+    if (d.vw >= 1024) {
+      return { x: d.vw / 2, y: Math.max(d.vh * 0.4, d.vh / 2 - 56) };
+    }
+    return {
+      x: d.vw / 2 + Math.min(24, d.vw * 0.04),
+      y: Math.min(d.vh / 2, Math.max(d.vh * 0.38, d.vh / 2 - 72)),
+    };
+  }, [garantirDimensoes]);
+  // Câmera que põe um ponto do tabuleiro (px da grade) no ponto de foco.
+  const cameraParaCentro = useCallback((cx: number, cy: number, escala: number) => {
+    const foco = pontoFocoTela();
+    return limitarCamera(foco.x - cx * escala, foco.y - cy * escala, escala);
+  }, [limitarCamera, pontoFocoTela]);
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
@@ -1090,7 +1167,7 @@ export function App() {
       const cutin = referenciaArte(c.cutin, forcarLeve);
       return {
         ...c,
-        condicoes: c.condicoes.slice(0, 12),
+        condicoes: c.condicoes.slice(0, 16),
         armas: c.armas.slice(0, 4),
         retrato: retrato.arte,
         retratoRef: retrato.ref,
@@ -1226,6 +1303,26 @@ export function App() {
   }, [adotar, limparBackup]);
   const salvar = useCallback(
     (novo: Estado) => {
+      // Condições que limitam ações valem na hora: atordoado/pasmo/
+      // paralisado/fascinado… não age nem move; enjoado faz UMA ação
+      // (padrão OU movimento) — gastou uma, a outra fecha.
+      if (!novo.encerrado) {
+        const daVezAgora = atual(novo);
+        if (daVezAgora && daVezAgora.pv > 0) {
+          const mods = modificadoresEfeitos(daVezAgora);
+          if (mods.semAcoes && (!daVezAgora.agiu || !daVezAgora.moveu)) {
+            daVezAgora.agiu = true;
+            daVezAgora.moveu = true;
+          } else if (
+            mods.umaAcao && !mods.acaoExtra &&
+            daVezAgora.agiu !== daVezAgora.moveu
+          ) {
+            daVezAgora.agiu = true;
+            daVezAgora.moveu = true;
+            novo.log.push(`🤢 ${daVezAgora.nome} está enjoado: gastou a única ação do turno.`);
+          }
+        }
+      }
       // A direção travada mostrada na tela é a que persiste, venha ela de
       // movimento, ataque/ajuda/interação, ser atacado ou Esperar.
       for (const c of novo.combatentes) {
@@ -1409,8 +1506,37 @@ export function App() {
             resolve();
           };
         });
+      // Ataque do herói contra inimigo (arma, magia ou item de dano):
+      // o zoom fecha NELE, no centro exato da tela, do cut-in ao
+      // resultado — nunca no meio do caminho entre ele e o alvo, nunca
+      // deslizando para o alvo no impacto e sem a trava da borda do
+      // mapa empurrando ele para fora do centro.
+      const ataqueDoHeroi =
+        novaCena.atacante.lado === "heroi" &&
+        novaCena.golpe !== "nenhum" &&
+        novaCena.alvo?.lado === "inimigo";
+      const ax = novaCena.atacante.x * CELULA + CELULA / 2;
+      const ay = novaCena.atacante.y * CELULA + CELULA / 2;
+      const tx = novaCena.alvo ? novaCena.alvo.x * CELULA + CELULA / 2 : ax;
+      const ty = novaCena.alvo ? novaCena.alvo.y * CELULA + CELULA / 2 : ay;
+      let zoomCena = 1.4;
+      let focoSequencial = false;
       try {
         setCena(novaCena);
+        if (ataqueDoHeroi && el) {
+          // Aproxima de verdade (nunca afasta do zoom que ele já tem):
+          // centro geométrico da tela, não o ponto de foco deslocado
+          // da HUD usado no Focar/troca de vez.
+          zoomCena = Math.min(2.5, Math.max(1.6, escalaEscolhida()));
+          animarVista(
+            {
+              x: el.clientWidth / 2 - ax * zoomCena,
+              y: el.clientHeight / 2 - ay * zoomCena,
+              escala: zoomCena,
+            },
+            650, { cena: true, semLimite: true },
+          );
+        }
         if (novaCena.especial) {
           setFaseCena("cutin");
           await esperar(1050);
@@ -1419,17 +1545,11 @@ export function App() {
             await esperar(180);
           }
         }
-        // Zoom suave centralizando os personagens da ação. Perto, os dois
-        // no mesmo enquadramento; longe, foco sequencial: dado sobre o
-        // atacante e câmera deslizando para o alvo no impacto (sem afastar
-        // a ponto de o tabuleiro virar miniatura).
-        const ax = novaCena.atacante.x * CELULA + CELULA / 2;
-        const ay = novaCena.atacante.y * CELULA + CELULA / 2;
-        const tx = novaCena.alvo ? novaCena.alvo.x * CELULA + CELULA / 2 : ax;
-        const ty = novaCena.alvo ? novaCena.alvo.y * CELULA + CELULA / 2 : ay;
-        let zoomCena = 1.4;
-        let focoSequencial = false;
-        if (el && !pulou) {
+        // Demais ações: zoom suave centralizando os personagens. Perto,
+        // os dois no mesmo enquadramento; longe, foco sequencial: dado
+        // sobre o atacante e câmera deslizando para o alvo no impacto
+        // (sem afastar a ponto de o tabuleiro virar miniatura).
+        if (el && !pulou && !ataqueDoHeroi) {
           const larguraNecessaria = Math.abs(tx - ax) + 300;
           const alturaNecessaria = Math.abs(ty - ay) + 340;
           const zoomEnquadra = Math.min(
@@ -1443,7 +1563,10 @@ export function App() {
           zoomCena = focoSequencial ? 1.35 : Math.min(1.6, Math.max(1.05, zoomEnquadra));
           const centroX = focoSequencial ? ax : (ax + tx) / 2;
           const centroY = focoSequencial ? ay : (ay + ty) / 2;
-          animarVista({ ...cameraParaCentro(centroX, centroY, zoomCena), escala: zoomCena }, 650);
+          animarVista(
+            { ...cameraParaCentro(centroX, centroY, zoomCena), escala: zoomCena },
+            650, { cena: true },
+          );
         }
         if (novaCena.dado) {
           setFaseCena("dado");
@@ -1451,7 +1574,10 @@ export function App() {
         }
         if (novaCena.resultado && !pulou) {
           if (el && focoSequencial && novaCena.alvo) {
-            animarVista({ ...cameraParaCentro(tx, ty, zoomCena), escala: zoomCena }, 550);
+            animarVista(
+              { ...cameraParaCentro(tx, ty, zoomCena), escala: zoomCena },
+              550, { cena: true },
+            );
           }
           setFaseCena("resultado");
           await esperar(1000);
@@ -1558,6 +1684,27 @@ export function App() {
                 : ev.combatente.pv <= 0
                   ? { tipo: "dano", texto: `🔥 −${ev.dano} PV — caiu sangrando 🩸` }
                   : { tipo: "dano", texto: `🔥 Queimando: −${ev.dano} PV (${ev.combatente.pv}/${ev.combatente.pvMax})` },
+          });
+          continue;
+        }
+        if (evento.tipo === "efeito") {
+          const ev = evento.resultado;
+          await apresentar({
+            atacante: ev.combatente,
+            alvo: ev.combatente,
+            titulo: `${ev.nome} — ${ev.combatente.nome}`,
+            golpe: "magia",
+            dado: ev.dado !== null && ev.dano === 0
+              ? { valor: ev.dado, bonus: 0, total: ev.dado, contra: "", critico: false, falha: false, rotulo: ev.nome }
+              : undefined,
+            dadosDano: ev.dano > 0
+              ? [{ rotulo: `${ev.nome}`, dados: [ev.dado ?? ev.dano], faces: ev.faces, total: ev.dano }]
+              : undefined,
+            resultado: {
+              tipo: ev.dano > 0 ? "dano" : "condicao",
+              texto: ev.texto.replace(/^\S+\s/, ""),
+              reacaoAlvo: "idle",
+            },
           });
           continue;
         }
@@ -1873,16 +2020,32 @@ export function App() {
 
   // Centraliza a câmera num combatente SEM tocar no zoom escolhido:
   // desliza na escala do jogador (nunca na do meio de uma animação).
-  const centralizar = useCallback((c: Combatente | undefined) => {
-    if (!mapaRef.current || !c || zoomTudoRef.current) return;
+  // Com `aproximar` (botão Focar, tocar no retrato da ordem de turnos,
+  // "Voltar para…") o foco é explícito: sai da Visão e aproxima até o
+  // zoom confortável se estiver longe demais — nunca afasta quem já
+  // deu zoom maior por conta própria.
+  const centralizar = useCallback((
+    c: Combatente | undefined,
+    opcoes?: { aproximar?: boolean },
+  ) => {
+    if (!mapaRef.current || !c) return;
+    if (zoomTudoRef.current && !opcoes?.aproximar) return;
     vistaAntesCenaRef.current = null;
-    const escala = escalaEscolhida();
+    const confortavel = zoomPadrao(garantirDimensoes().vw);
+    const escala = opcoes?.aproximar
+      ? limitarEscala(Math.max(
+          confortavel,
+          zoomTudoRef.current
+            ? Math.min(zoomRef.current, 1.5)
+            : escalaEscolhida(),
+        ))
+      : escalaEscolhida();
     animarVista(
       { ...cameraParaCentro(c.x * CELULA + CELULA / 2, c.y * CELULA + CELULA / 2, escala), escala },
       340,
-      { persistir: true },
+      { persistir: true, registrarZoom: opcoes?.aproximar === true },
     );
-  }, [animarVista, cameraParaCentro, escalaEscolhida]);
+  }, [animarVista, cameraParaCentro, escalaEscolhida, garantirDimensoes, limitarEscala]);
 
   // Abertura/restauração da vista, uma vez por cena/grade: vista guardada
   // do jogador volta como estava; sem ela, abre perto do personagem da
@@ -1900,19 +2063,37 @@ export function App() {
       salva.largura === estado.mapa.largura && salva.altura === estado.mapa.altura
         ? salva
         : null;
-    const zoomInicial = restaurar ? restaurar.zoom : zoomPadrao(tamanhoMapa.w);
+    let zoomInicial = restaurar ? restaurar.zoom : zoomPadrao(tamanhoMapa.w);
     const tudo = restaurar ? restaurar.zoomTudo : false;
-    const escalaInicial = tudo ? escalaTudoAtual() : limitarEscala(zoomInicial);
+    let escalaInicial = tudo ? escalaTudoAtual() : limitarEscala(zoomInicial);
     const daVezVista = atual(estado) ?? estado.combatentes[0];
-    const camBruta = restaurar
+    // Vista guardada longe demais (personagem miúdo) não volta: abre no
+    // zoom confortável focado em quem age. Ver o mapa todo continua
+    // sendo escolha explícita pelo botão Visão.
+    if (restaurar && !tudo && escalaInicial < zoomPadrao(tamanhoMapa.w) * 0.8) {
+      zoomInicial = zoomPadrao(tamanhoMapa.w);
+      escalaInicial = limitarEscala(zoomInicial);
+    }
+    const focarDaVez = () => daVezVista
+      ? cameraParaCentro(
+          daVezVista.x * CELULA + CELULA / 2,
+          daVezVista.y * CELULA + CELULA / 2,
+          escalaInicial,
+        )
+      : { x: 0, y: 0 };
+    let camBruta = restaurar && escalaInicial === limitarEscala(restaurar.zoom)
       ? { x: restaurar.camX, y: restaurar.camY }
-      : daVezVista
-        ? cameraParaCentro(
-            daVezVista.x * CELULA + CELULA / 2,
-            daVezVista.y * CELULA + CELULA / 2,
-            escalaInicial,
-          )
-        : { x: 0, y: 0 };
+      : focarDaVez();
+    // Câmera guardada com quem age fora da área livre (atrás da HUD ou
+    // fora da tela, ex.: personagem andou desde a última abertura):
+    // mantém o zoom do jogador, mas refoca no personagem da vez.
+    if (restaurar && !tudo && daVezVista) {
+      const d = garantirDimensoes();
+      const px = camBruta.x + (daVezVista.x * CELULA + CELULA / 2) * escalaInicial;
+      const py = camBruta.y + (daVezVista.y * CELULA + CELULA / 2) * escalaInicial;
+      const yMax = Math.max(190, d.vh - 260);
+      if (px < 76 || px > d.vw - 40 || py < 120 || py > yMax) camBruta = focarDaVez();
+    }
     const cam = limitarCamera(camBruta.x, camBruta.y, escalaInicial);
     setZoom(zoomInicial);
     zoomRef.current = zoomInicial;
@@ -1922,7 +2103,7 @@ export function App() {
     persistirVista(zoomInicial, tudo, cam);
   }, [
     estado, tamanhoMapa.w, chaveTurno, animarVista, cameraParaCentro,
-    escalaTudoAtual, limitarCamera, limitarEscala, persistirVista,
+    escalaTudoAtual, garantirDimensoes, limitarCamera, limitarEscala, persistirVista,
   ]);
 
   // Troca de vez: câmera desliza para quem age, no zoom do jogador.
@@ -1940,11 +2121,13 @@ export function App() {
 
   // Cursor livre pelo teclado: setas/WASD movem o cursor (a informação da
   // casa/unidade acompanha), Enter confirma na casa, Esc cancela um passo.
+  // Desktop: +/− zoom no personagem, F focar, V visão do mapa todo,
+  // L registro, H alterna a HUD — os mesmos botões do rodapé, sem mouse.
   useEffect(() => {
     const aoTeclar = (e: KeyboardEvent) => {
       const alvo = e.target as HTMLElement | null;
       if (alvo && (alvo.tagName === "INPUT" || alvo.tagName === "SELECT" || alvo.tagName === "TEXTAREA")) return;
-      if (!estado) return;
+      if (!estado || e.ctrlKey || e.metaKey || e.altKey) return;
       const tecla = e.key.toLowerCase();
       const delta: Record<string, [number, number]> = {
         arrowup: [0, -1], w: [0, -1], arrowdown: [0, 1], s: [0, 1],
@@ -1974,7 +2157,50 @@ export function App() {
       if (tecla === "enter" && casaFoco && !(alvo instanceof HTMLButtonElement)) {
         e.preventDefault();
         clicarCelula(casaFoco.x, casaFoco.y);
+        return;
       }
+      // Atalhos de câmera/HUD (desktop): mesmo comportamento dos botões
+      // do rodapé — zoom ancorado no personagem, nunca no meio da tela.
+      const zoomTecla = (fator: number) => {
+        vistaAntesCenaRef.current = null;
+        const nova = limitarEscala(escalaEscolhida() * fator);
+        const alvoZoom = selecionado ?? daVez;
+        const destino = alvoZoom
+          ? cameraParaCentro(alvoZoom.x * CELULA + CELULA / 2, alvoZoom.y * CELULA + CELULA / 2, nova)
+          : { x: cameraRef.current.x, y: cameraRef.current.y };
+        animarVista({ ...destino, escala: nova }, 200, { registrarZoom: true, persistir: true });
+      };
+      if (tecla === "+" || tecla === "=" || tecla === "pageup") { e.preventDefault(); zoomTecla(1.3); return; }
+      if (tecla === "-" || tecla === "_" || tecla === "pagedown") { e.preventDefault(); zoomTecla(1 / 1.3); return; }
+      if (tecla === "f") {
+        e.preventDefault();
+        centralizar(selecionado ?? daVez, { aproximar: true });
+        return;
+      }
+      if (tecla === "v") {
+        e.preventDefault();
+        vistaAntesCenaRef.current = null;
+        if (zoomTudoRef.current) {
+          const alvoVisao = selecionado ?? daVez;
+          if (alvoVisao) {
+            animarVista(
+              { ...cameraParaCentro(alvoVisao.x * CELULA + CELULA / 2, alvoVisao.y * CELULA + CELULA / 2, zoomRef.current), escala: zoomRef.current },
+              340, { registrarZoom: true, persistir: true },
+            );
+          }
+        } else {
+          setZoomTudo(true);
+          zoomTudoRef.current = true;
+          const et = escalaTudoAtual();
+          animarVista(
+            { ...cameraParaCentro((estado.mapa.largura * CELULA) / 2, (estado.mapa.altura * CELULA) / 2, et), escala: et },
+            340, { manterZoomTudo: true, persistir: true },
+          );
+        }
+        return;
+      }
+      if (tecla === "l") { e.preventDefault(); setLogAberto((v) => !v); return; }
+      if (tecla === "h") { e.preventDefault(); setHudVisivel((v) => !v); }
     };
     window.addEventListener("keydown", aoTeclar);
     return () => window.removeEventListener("keydown", aoTeclar);
@@ -1983,8 +2209,17 @@ export function App() {
   useEffect(() => {
     const el = mapaRef.current;
     if (!el) return;
+    // Último tamanho medido: girar o celular ou redimensionar a janela do
+    // desktop muda a área livre — a câmera refoca em quem age no novo
+    // enquadramento em vez de deixar o personagem atrás da HUD ou fora
+    // da tela. Mudança pequena (barra do navegador) só limita a câmera.
+    let ultimoTamanho: { w: number; h: number } | null = null;
     const medir = () => {
       const alturaUtil = alturaUtilDoMapa(el);
+      const mudouMuito = ultimoTamanho !== null &&
+        (Math.abs(el.clientWidth - ultimoTamanho.w) > 40 ||
+          Math.abs(alturaUtil - ultimoTamanho.h) > 40);
+      ultimoTamanho = { w: el.clientWidth, h: alturaUtil };
       dimensoesRef.current.vw = el.clientWidth;
       dimensoesRef.current.vh = alturaUtil;
       setTamanhoMapa((prev) =>
@@ -1992,10 +2227,24 @@ export function App() {
           ? prev
           : { w: el.clientWidth, h: alturaUtil },
       );
-      if (!gestoRef.current && !tweenRef.current) {
+      if (!gestoRef.current && !tweenRef.current && !cineVistaRef.current) {
         if (zoomTudoRef.current && dimensoesRef.current.gradeW)
           escalaRef.current = escalaTudoAtual();
-        cameraRef.current = limitarCamera(cameraRef.current.x, cameraRef.current.y, escalaRef.current);
+        const est = estadoRef.current;
+        const daVezResize = est ? atual(est) ?? est.combatentes[0] : undefined;
+        if (mudouMuito && !zoomTudoRef.current && daVezResize) {
+          escalaRef.current = limitarEscala(escalaRef.current);
+          cameraRef.current = cameraParaCentro(
+            daVezResize.x * CELULA + CELULA / 2,
+            daVezResize.y * CELULA + CELULA / 2,
+            escalaRef.current,
+          );
+        } else {
+          cameraRef.current = limitarCamera(cameraRef.current.x, cameraRef.current.y, escalaRef.current);
+        }
+        cameraEstadoRef.current = { ...cameraRef.current };
+        escalaEstadoRef.current = escalaRef.current;
+        setCamera({ ...cameraRef.current });
         aplicarTransform();
       }
     };
@@ -2004,7 +2253,7 @@ export function App() {
     if (el.parentElement) observador.observe(el.parentElement);
     medir();
     return () => observador.disconnect();
-  }, [estado !== null, aplicarTransform, limitarCamera, escalaTudoAtual]);
+  }, [estado !== null, aplicarTransform, limitarCamera, escalaTudoAtual, cameraParaCentro, limitarEscala]);
 
   // Quem já entra caído na própria vez (encontro montado assim ou estado
   // antigo): rola Constituição CD 15 se estiver sangrando e passa a vez,
@@ -2122,8 +2371,24 @@ export function App() {
           return;
         }
       }
+      const modsInimigo = modificadoresEfeitos(inimigo);
+      if (modsInimigo.semAcoes) {
+        trabalho.log.push(
+          `⏸️ ${inimigo.nome} está ${modsInimigo.semAcoesPor.join(", ").toLowerCase()} e não pode fazer ações neste turno.`,
+        );
+        inimigo.moveu = true;
+        inimigo.agiu = true;
+        verificarFim(trabalho);
+        await avancarApresentando(trabalho);
+        trabalho.log = trabalho.log.slice(-160);
+        setOcupado(false);
+        salvar(trabalho);
+        return;
+      }
       const plano = planejarMestre(trabalho, inimigo, {
-        semMovimento: gastouMovimentoApagando,
+        // Enjoado: uma ação só — a IA guarda o turno para agir (atacar),
+        // sem gastar o movimento; quem apagou chamas já gastou a dele.
+        semMovimento: gastouMovimentoApagando || (modsInimigo.umaAcao && !modsInimigo.acaoExtra),
       });
       inimigo.armaAtual = plano.armaIndice;
       await moverComAnimacao(trabalho, inimigo, plano.passos, 230, {
@@ -2136,7 +2401,9 @@ export function App() {
       } else if (alvo && alvo.pv > 0) {
         const t = terreno(trabalho);
         const arma = armaDe(inimigo);
-        if (alcanca(trabalho, t, inimigo, alvo, arma)) {
+        if (gastouMovimentoApagando && modsInimigo.umaAcao && !modsInimigo.acaoExtra) {
+          trabalho.log.push(`🤢 ${inimigo.nome} está enjoado e já gastou a única ação apagando as chamas.`);
+        } else if (alcanca(trabalho, t, inimigo, alvo, arma)) {
           setSelecionadoId(inimigo.id);
           await dormir(450);
           const resultado = resolverAtaque(trabalho, inimigo, alvo, arma);
@@ -2545,9 +2812,10 @@ export function App() {
       const alvo = trabalho.combatentes.find((c) => c.id === p.alvoId) as Combatente;
       const hab = heroi.habilidades.find((h) => h.id === p.habilidadeId);
       if (!hab) return;
-      heroi.pm = Math.max(0, heroi.pm - hab.custoPm);
+      const custoHab = custoPmComEfeitos(heroi, hab.custoPm);
+      heroi.pm = Math.max(0, heroi.pm - custoHab);
       heroi.agiu = true;
-      trabalho.log.push(`✨ ${heroi.nome} usa ${hab.nome}${hab.custoPm ? ` (−${hab.custoPm} PM)` : ""} em ${alvo.nome}.`);
+      trabalho.log.push(`✨ ${heroi.nome} usa ${hab.nome}${custoHab ? ` (−${custoHab} PM${custoHab !== hab.custoPm ? ", com efeito que encarece" : ""})` : ""} em ${alvo.nome}.`);
       // Habilidade especial: cut-in + flash. Vale para especial marcada
       // pelo mestre e para habilidade com custo em PM do principal/aliado.
       let habilidadeErrouCorpoACorpo = false;
@@ -2569,7 +2837,7 @@ export function App() {
       } else if (hab.efeito === "buff") {
         if (hab.bonusDefesa) alvo.defesa += hab.bonusDefesa;
         const condicao = hab.condicao || hab.nome;
-        if (!alvo.condicoes.includes(condicao)) alvo.condicoes.push(condicao);
+        aplicarEfeito(trabalho, alvo, condicao, { silencioso: true });
         trabalho.log.push(`🛡️ ${alvo.nome}: ${condicao}${hab.bonusDefesa ? ` (Defesa ${alvo.defesa})` : ""}.`);
         cenaHab.resultado = { tipo: "condicao", texto: `🛡️ ${condicao}`, reacaoAlvo: "idle" };
       } else {
@@ -2601,8 +2869,8 @@ export function App() {
             cenaHab.dadosDano = [{ rotulo: `${qtd}d${faces}`, dados: rolagem.dados, faces, total: dano }];
             cenaHab.resultado = { tipo: "dano", texto: `−${dano} PV`, critico: dado.soma === 20 };
           }
-          if (hab.condicao && alvo.vital !== "morto" && alvo.vital !== "fora" && !alvo.condicoes.includes(hab.condicao)) {
-            alvo.condicoes.push(hab.condicao);
+          if (hab.condicao && alvo.vital !== "morto" && alvo.vital !== "fora") {
+            aplicarEfeito(trabalho, alvo, hab.condicao, { silencioso: true });
             // Veneno/doença contínuo: guarda nome e CD para o Tratamento.
             if (/envenenad|doente|doença|veneno/i.test(hab.condicao)) {
               alvo.efeitoContinuoNome = hab.condicao;
@@ -3180,6 +3448,46 @@ export function App() {
     salvar(trabalho);
   }
 
+  // Painel de Efeitos: aplicar/remover condição, buff, debuff, veneno,
+  // doença ou perigo em qualquer combatente — em combate ou fora dele.
+  // A mecânica (Defesa, ataque, dano, movimento, ações, PM, dano por
+  // rodada, escalonamento) entra sozinha nas contas do campo.
+  function abrirEfeitos(alvoId?: string) {
+    setEfeitosAlvoId(alvoId ?? selecionadoId ?? daVez?.id ?? estado?.combatentes[0]?.id ?? "");
+    setEfeitosAberto(true);
+  }
+  function aplicarEfeitoPainel(nome: string) {
+    if (!estado || ocupado) return;
+    const trabalho = clonar(estado);
+    const alvo = trabalho.combatentes.find((c) => c.id === efeitosAlvoId)
+      ?? trabalho.combatentes[0];
+    if (!alvo) return;
+    const resultado = aplicarEfeito(trabalho, alvo, nome, {
+      rodadas: efeitosDuracao > 0 ? efeitosDuracao : null,
+    });
+    if (!resultado) {
+      setMensagem(`${alvo.nome} já tem efeitos demais (máximo 16). Remova um antes.`);
+      return;
+    }
+    salvar(trabalho);
+    setMensagem(
+      resultado.escalonouDe
+        ? `${alvo.nome} piorou de ${resultado.escalonouDe} para ${resultado.gravado}!`
+        : `${resultado.gravado} aplicado em ${alvo.nome}.`,
+    );
+  }
+  function removerEfeitoPainel(gravado: string) {
+    if (!estado || ocupado) return;
+    const trabalho = clonar(estado);
+    const alvo = trabalho.combatentes.find((c) => c.id === efeitosAlvoId)
+      ?? trabalho.combatentes[0];
+    if (!alvo) return;
+    if (removerEfeito(trabalho, alvo, gravado)) {
+      salvar(trabalho);
+      setMensagem(`${gravado} removido de ${alvo.nome}.`);
+    }
+  }
+
   function alternarNaoLetal() {
     if (!estado || ocupado) return;
     const trabalho = clonar(estado);
@@ -3242,15 +3550,20 @@ export function App() {
   dimensoesRef.current.gradeW = larguraGrade;
   dimensoesRef.current.gradeH = alturaGrade;
   const cameraMovendo = gestoRef.current || tweenRef.current !== 0;
-  if (!cameraMovendo) {
+  // Durante a cinematográfica a vista da cena fica segurada mesmo com
+  // o tween já parado (fase do resultado): sem isto o re-render
+  // devolvia o zoom escolhido e o herói saía do centro no meio do
+  // ataque. O retorno ao enquadramento do jogador solta a vista.
+  const vistaSegurada = cameraMovendo || cineVistaRef.current;
+  if (!vistaSegurada) {
     escalaRef.current = escala;
     cameraRef.current = limitarCamera(camera.x, camera.y, escala);
   }
-  const escalaVistaBruta = cameraMovendo ? escalaRef.current : escala;
+  const escalaVistaBruta = vistaSegurada ? escalaRef.current : escala;
   const escalaVista = Number.isFinite(escalaVistaBruta)
     ? Math.min(3, Math.max(0.02, escalaVistaBruta))
     : 1;
-  const cameraVista = cameraMovendo ? cameraRef.current : limitarCamera(camera.x, camera.y, escala);
+  const cameraVista = vistaSegurada ? cameraRef.current : limitarCamera(camera.x, camera.y, escala);
   const tilesCustom = new Map((estado.mapa.tiles ?? []).map((tl) => [chave(tl.x, tl.y), tl.tile]));
   const armaSelecionado = armaDe(selecionado);
   const alvosDoSelecionado = oponentes(estado, selecionado);
@@ -3982,21 +4295,37 @@ export function App() {
 
 
   // Posição na tela de uma casa (para dado/impacto sobre o personagem),
-  // presa dentro da tela para nunca cortar nas bordas.
-  const posTela = (c: Combatente) => ({
-    left: Math.min(Math.max(c.x * celPx + celPx / 2 + camera.x, 84), Math.max(84, janelaW - 84)),
-    top: Math.min(Math.max(c.y * celPx + celPx / 2 + camera.y, 170), Math.max(170, janelaH - 150)),
-  });
-  // Zoom pelos botões centrado no meio da tela (o ponto central da grade
-  // não sai do lugar) e "ver mapa todo" centralizando o tabuleiro inteiro.
-  const zoomCentrado = (fator: number) => {
+  // presa dentro da tela para nunca cortar nas bordas. Usa o destino da
+  // vista da cena (câmera/escala já confirmadas pelo animarVista), não
+  // o zoom escolhido: com o zoom do ataque, o dado cai sobre o herói
+  // no centro da tela, e não deslocado para o lado.
+  const posTela = (c: Combatente) => {
+    const celCena = CELULA * (escalaEstadoRef.current || escala);
+    const cam = cameraEstadoRef.current;
+    return {
+      left: Math.min(Math.max(c.x * celCena + celCena / 2 + cam.x, 84), Math.max(84, janelaW - 84)),
+      top: Math.min(Math.max(c.y * celCena + celCena / 2 + cam.y, 170), Math.max(170, janelaH - 150)),
+    };
+  };
+  // Zoom pelos botões ancorado no PERSONAGEM em foco (selecionado ou
+  // quem age): aproximar/afastar mantém ele no ponto de foco da tela,
+  // nunca some do enquadramento — antes ancorava no meio da tela e o
+  // personagem saía de vista a cada toque no +/−. Pinça e roda do
+  // mouse continuam ancoradas nos dedos/cursor, para inspecionar o mapa.
+  const zoomNoPersonagem = (fator: number) => {
     vistaAntesCenaRef.current = null;
     const nova = limitarEscala(escalaEscolhida() * fator);
-    const d = garantirDimensoes();
-    const gx = (d.vw / 2 - cameraRef.current.x) / escalaRef.current;
-    const gy = (d.vh / 2 - cameraRef.current.y) / escalaRef.current;
+    const alvo = selecionado ?? daVez;
+    const destino = alvo
+      ? cameraParaCentro(alvo.x * CELULA + CELULA / 2, alvo.y * CELULA + CELULA / 2, nova)
+      : (() => {
+          const d = garantirDimensoes();
+          const gx = (d.vw / 2 - cameraRef.current.x) / escalaRef.current;
+          const gy = (d.vh / 2 - cameraRef.current.y) / escalaRef.current;
+          return { x: d.vw / 2 - gx * nova, y: d.vh / 2 - gy * nova };
+        })();
     animarVista(
-      { x: d.vw / 2 - gx * nova, y: d.vh / 2 - gy * nova, escala: nova },
+      { ...destino, escala: nova },
       200, { registrarZoom: true, persistir: true },
     );
   };
@@ -4174,7 +4503,7 @@ export function App() {
               <span className="hud-estado"><Icone nome="check" tamanho={14} /> Sem condições</span>
             )}
             {c.condicoes.map((cond) => (
-              <span key={cond} className="hud-condicao">
+              <span key={cond} className="hud-condicao" title={definicaoEfeito(cond)?.descricao ?? cond}>
                 <Icone nome={iconeCondicao(cond)} tamanho={15} /> {cond}
               </span>
             ))}
@@ -4324,10 +4653,13 @@ export function App() {
                         .join(" ")}
                       style={
                         {
-                          left: c.x * CELULA - 13,
-                          top: c.y * CELULA - 32,
-                          // Desvio para longe de quem atacou.
-                          "--esquiva-x": `${-(direcao === "oeste" ? -1 : 1) * 16}px`,
+                          // Token exatamente sobre a casa (44×44): o sprite
+                          // nunca vaza para as casas vizinhas.
+                          left: c.x * CELULA,
+                          top: c.y * CELULA,
+                          // Desvio curto para longe de quem atacou, sem
+                          // sair do quadrado da casa.
+                          "--esquiva-x": `${-(direcao === "oeste" ? -1 : 1) * 5}px`,
                         } as CSSProperties
                       }
                     >
@@ -4543,7 +4875,7 @@ export function App() {
                     setSelecionadoId(c.id);
                     setCasaFoco({ x: c.x, y: c.y });
                     setPendente(null);
-                    if (!zoomTudo) centralizar(c);
+                    centralizar(c, { aproximar: true });
                   }}
                   className={`hud-tempo-item ${ehVez ? "vez" : ""} ${ehProximo ? "proximo" : ""} ${selecionado.id === c.id ? "sel" : ""} ${c.lado === "inimigo" ? "inimigo" : c.lado === "neutro" ? "neutro" : "aliado"}`}
                   style={{ opacity: c.pv > 0 ? 1 : 0.45 }}
@@ -4567,6 +4899,11 @@ export function App() {
                         style={{ width: `${Math.max(0, Math.min(100, (c.pv / c.pvMax) * 100))}%` }}
                       />
                     </span>
+                  </span>
+                  {/* Nome ao lado do retrato só em tela larga (tablet/
+                      desktop): no celular a fila continua só tokens. */}
+                  <span className="hud-tempo-nome-largo" aria-hidden="true">
+                    {c.nome.replace(/^TESTE — /, "")}
                   </span>
                 </button>
               );
@@ -4680,7 +5017,7 @@ export function App() {
                   onClick={() => {
                     setSelecionadoId(daVez.id);
                     setPendente(null);
-                    if (!zoomTudo) centralizar(daVez);
+                    centralizar(daVez, { aproximar: true });
                   }}
                 >
                   <Icone nome="seta" tamanho={18} /> Voltar para {daVez.nome}
@@ -4806,6 +5143,12 @@ export function App() {
                 <span className="hud-item-texto"><strong>{estado.naoLetal ? "Não-letal" : "Letal"}</strong><small>{estado.naoLetal ? "−5 nos ataques, alvo cai sem morrer" : "Dano normal"}</small></span>
               </button>
               <button type="button" className="hud-botao largo" disabled={ocupado}
+                aria-haspopup="true"
+                onClick={() => { setSubmenu(null); abrirEfeitos(daVez.id); }}>
+                <span className="hud-item-icone"><Icone nome="estrela" tamanho={28} /></span>
+                <span className="hud-item-texto"><strong>Efeitos</strong><small>Condições, buffs, debuffs, venenos, doenças e perigos do livro — aplicar/remover em qualquer um</small></span>
+              </button>
+              <button type="button" className="hud-botao largo" disabled={ocupado}
                 onClick={() => { setSubmenu(null); void rolarLivre(); }}>
                 <span className="hud-item-icone"><Icone nome="dado" tamanho={28} /></span>
                 <span className="hud-item-texto"><strong>Rolar</strong><small>1d20 livre, registrado no log</small></span>
@@ -4829,30 +5172,30 @@ export function App() {
                 if (h.id === "marca-da-presa") {
                   return (
                     <button key={h.id} type="button" className={`hud-botao largo ${modo === "marca" ? "ativo" : ""}`}
-                      aria-pressed={modo === "marca"} disabled={ocupado || daVez.moveu || daVez.pm < h.custoPm}
+                      aria-pressed={modo === "marca"} disabled={ocupado || daVez.moveu || daVez.pm < custoPmComEfeitos(daVez, h.custoPm)}
                       onClick={() => { setSubmenu(null); setModo("marca"); setPendente(null); setSelecionadoId(daVez.id); setMensagem("Toque num inimigo a até 8 quadros para marcar como presa."); }}>
                       <span className="hud-item-icone"><Icone nome={iconeHabilidade(h)} tamanho={30} /></span>
-                      <span className="hud-item-texto"><strong>{h.nome}</strong>{h.custoPm ? <span className={`hud-custo-pm${daVez.pm < h.custoPm ? " sem-pm" : ""}`}>{h.custoPm} PM{daVez.pm < h.custoPm ? " · sem PM" : ""}</span> : null}<small>{h.descricao}</small></span>
+                      <span className="hud-item-texto"><strong>{h.nome}</strong>{h.custoPm ? <span className={`hud-custo-pm${daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " sem-pm" : ""}`}>{custoPmComEfeitos(daVez, h.custoPm)} PM{daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " · sem PM" : ""}</span> : null}<small>{h.descricao}</small></span>
                     </button>
                   );
                 }
                 if (h.id === "golpe-relampago") {
                   return (
                     <button key={h.id} type="button" className={`hud-botao largo ${golpeArmado ? "ativo" : ""}`}
-                      aria-pressed={golpeArmado} disabled={ocupado || daVez.agiu || daVez.pm < h.custoPm}
+                      aria-pressed={golpeArmado} disabled={ocupado || daVez.agiu || daVez.pm < custoPmComEfeitos(daVez, h.custoPm)}
                       onClick={() => { setSubmenu(null); setGolpeArmado((v) => !v); setModo("atacar"); setSelecionadoId(daVez.id); setMensagem(golpeArmado ? "Golpe Relâmpago desarmado." : "Golpe Relâmpago armado: o próximo ataque será duplo (−1 PM). Toque no alvo."); }}>
                       <span className="hud-item-icone"><Icone nome={iconeHabilidade(h)} tamanho={30} /></span>
-                      <span className="hud-item-texto"><strong>{h.nome}</strong>{h.custoPm ? <span className={`hud-custo-pm${daVez.pm < h.custoPm ? " sem-pm" : ""}`}>{h.custoPm} PM{daVez.pm < h.custoPm ? " · sem PM" : ""}</span> : null}<small>{h.descricao}</small></span>
+                      <span className="hud-item-texto"><strong>{h.nome}</strong>{h.custoPm ? <span className={`hud-custo-pm${daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " sem-pm" : ""}`}>{custoPmComEfeitos(daVez, h.custoPm)} PM{daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " · sem PM" : ""}</span> : null}<small>{h.descricao}</small></span>
                     </button>
                   );
                 }
                 if (h.id === "controlar-plantas") {
                   return (
                     <button key={h.id} type="button" className={`hud-botao largo ${modo === "plantas" ? "ativo" : ""}`}
-                      aria-pressed={modo === "plantas"} disabled={ocupado || daVez.agiu || daVez.pm < h.custoPm}
+                      aria-pressed={modo === "plantas"} disabled={ocupado || daVez.agiu || daVez.pm < custoPmComEfeitos(daVez, h.custoPm)}
                       onClick={() => { setSubmenu(null); setModo("plantas"); setPendente(null); setSelecionadoId(daVez.id); setMensagem("Toque numa casa a até 6 quadros: as raízes prendem quem estiver no raio de 2."); }}>
                       <span className="hud-item-icone"><Icone nome={iconeHabilidade(h)} tamanho={30} /></span>
-                      <span className="hud-item-texto"><strong>{h.nome}</strong>{h.custoPm ? <span className={`hud-custo-pm${daVez.pm < h.custoPm ? " sem-pm" : ""}`}>{h.custoPm} PM{daVez.pm < h.custoPm ? " · sem PM" : ""}</span> : null}<small>{h.descricao}</small></span>
+                      <span className="hud-item-texto"><strong>{h.nome}</strong>{h.custoPm ? <span className={`hud-custo-pm${daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " sem-pm" : ""}`}>{custoPmComEfeitos(daVez, h.custoPm)} PM{daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " · sem PM" : ""}</span> : null}<small>{h.descricao}</small></span>
                     </button>
                   );
                 }
@@ -4860,9 +5203,9 @@ export function App() {
                   const ativa = daVez.condicoes.some((c) => c.startsWith("Armadura de Allihanna"));
                   return (
                     <button key={h.id} type="button" className="hud-botao largo"
-                      disabled={ocupado || ativa || daVez.moveu || daVez.pm < h.custoPm} onClick={ativarArmadura}>
+                      disabled={ocupado || ativa || daVez.moveu || daVez.pm < custoPmComEfeitos(daVez, h.custoPm)} onClick={ativarArmadura}>
                       <span className="hud-item-icone"><Icone nome={iconeHabilidade(h)} tamanho={30} /></span>
-                      <span className="hud-item-texto"><strong>{h.nome}{ativa ? " (ativa)" : ""}</strong>{h.custoPm ? <span className={`hud-custo-pm${daVez.pm < h.custoPm ? " sem-pm" : ""}`}>{h.custoPm} PM{daVez.pm < h.custoPm ? " · sem PM" : ""}</span> : null}<small>{h.descricao}</small></span>
+                      <span className="hud-item-texto"><strong>{h.nome}{ativa ? " (ativa)" : ""}</strong>{h.custoPm ? <span className={`hud-custo-pm${daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " sem-pm" : ""}`}>{custoPmComEfeitos(daVez, h.custoPm)} PM{daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " · sem PM" : ""}</span> : null}<small>{h.descricao}</small></span>
                     </button>
                   );
                 }
@@ -4871,7 +5214,7 @@ export function App() {
                     <button key={h.id} type="button"
                       className={`hud-botao largo ${modo === "habilidade" && habilidadeAtiva === h.id ? "ativo" : ""}`}
                       aria-pressed={modo === "habilidade" && habilidadeAtiva === h.id}
-                      disabled={ocupado || daVez.agiu || daVez.pm < h.custoPm}
+                      disabled={ocupado || daVez.agiu || daVez.pm < custoPmComEfeitos(daVez, h.custoPm)}
                       onClick={() => {
                         if (h.efeito === "buff" && h.alcance === 0) {
                           setPendente({ tipo: "habilidade", habilidadeId: h.id, alvoId: daVez.id });
@@ -4885,7 +5228,7 @@ export function App() {
                         setMensagem(h.efeito === "cura" ? `${h.nome}: toque num aliado a até ${h.alcance} quadros.` : `${h.nome}: toque num inimigo a até ${h.alcance} quadros.`);
                       }}>
                       <span className="hud-item-icone"><Icone nome={iconeHabilidade(h)} tamanho={30} /></span>
-                      <span className="hud-item-texto"><strong>{h.nome}</strong>{h.custoPm ? <span className={`hud-custo-pm${daVez.pm < h.custoPm ? " sem-pm" : ""}`}>{h.custoPm} PM{daVez.pm < h.custoPm ? " · sem PM" : ""}</span> : null}<small>{h.descricao}</small></span>
+                      <span className="hud-item-texto"><strong>{h.nome}</strong>{h.custoPm ? <span className={`hud-custo-pm${daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " sem-pm" : ""}`}>{custoPmComEfeitos(daVez, h.custoPm)} PM{daVez.pm < custoPmComEfeitos(daVez, h.custoPm) ? " · sem PM" : ""}</span> : null}<small>{h.descricao}</small></span>
                     </button>
                   );
                 }
@@ -5133,24 +5476,29 @@ export function App() {
           {/* Rodapé discreto */}
           {!submenu && !pendente && !ofertaContra && (
           <div className="hud-rodape">
-            <button type="button" className="hud-rodape-botao" aria-pressed={zoomTudo}
+            <button type="button" className="hud-rodape-botao" aria-pressed={zoomTudo} title="Visão do mapa todo / voltar ao zoom (tecla V)"
               onClick={alternarVisao}>
               <Icone nome={zoomTudo ? "lupa" : "pergaminho"} tamanho={17} /> {zoomTudo ? "Zoom" : "Visão"}
             </button>
-            <button type="button" className="hud-rodape-botao" aria-label="Diminuir zoom"
-              onClick={() => zoomCentrado(1 / 1.3)}>
+            <button type="button" className="hud-rodape-botao" aria-label="Diminuir zoom mantendo o personagem em foco" title="Diminuir zoom no personagem (tecla −)"
+              onClick={() => zoomNoPersonagem(1 / 1.3)}>
               <Icone nome="lupa" tamanho={15} /> −
             </button>
-            <button type="button" className="hud-rodape-botao" aria-label="Aumentar zoom"
-              onClick={() => zoomCentrado(1.3)}>
+            <button type="button" className="hud-rodape-botao" aria-label="Aumentar zoom mantendo o personagem em foco" title="Aumentar zoom no personagem (tecla +)"
+              onClick={() => zoomNoPersonagem(1.3)}>
               <Icone nome="lupa" tamanho={15} /> +
             </button>
-            <button type="button" className="hud-rodape-botao" aria-pressed={logAberto}
+            <button type="button" className="hud-rodape-botao"
+              aria-label={`Focar em ${(selecionado ?? daVez)?.nome ?? "personagem"}`} title="Focar no personagem (tecla F)"
+              onClick={() => centralizar(selecionado ?? daVez, { aproximar: true })}>
+              <Icone nome="olho" tamanho={15} /> Focar
+            </button>
+            <button type="button" className="hud-rodape-botao" aria-pressed={logAberto} title="Registro da batalha (tecla L)"
               onClick={() => setLogAberto((v) => !v)}>
               <Icone nome="pergaminho" tamanho={17} /> Registro
             </button>
             <button type="button" className="hud-rodape-botao" aria-pressed={!hudVisivel}
-              aria-label="Alternar exibição da HUD"
+              aria-label="Alternar exibição da HUD" title="Mostrar/esconder a HUD (tecla H)"
               onClick={() => setHudVisivel((v) => !v)}>
               <Icone nome="olho" tamanho={16} /> HUD
             </button>
@@ -5161,6 +5509,12 @@ export function App() {
             <button type="button" className="hud-rodape-botao" aria-expanded={fichaAberta}
               onClick={() => setFichaAberta((v) => !v)}>
               <Icone nome="livro" tamanho={17} /> Status
+            </button>
+            <button type="button" className={`hud-rodape-botao ${efeitosAberto ? "ativo" : ""}`} aria-expanded={efeitosAberto}
+              aria-label="Efeitos: condições, buffs, debuffs, venenos, doenças e perigos"
+              title="Condições, buffs e efeitos do Livro Básico — em combate e fora dele"
+              onClick={() => (efeitosAberto ? setEfeitosAberto(false) : abrirEfeitos())}>
+              <Icone nome="estrela" tamanho={17} /> Efeitos
             </button>
             {estado.encerrado && (() => {
               const permissao = permissaoDescanso(estado);
@@ -5180,6 +5534,10 @@ export function App() {
             })()}
           </div>
           )}
+          {/* Dica de atalhos: só desktop com mouse/teclado (CSS) */}
+          <p className="hud-atalhos" aria-hidden="true">
+            Setas/WASD cursor · Enter confirma · Esc volta · +/− zoom · F focar · V visão · L registro · H HUD · roda do mouse move a câmera, Ctrl+roda aproxima
+          </p>
         </div>
 
         {/* Descanso fora de combate: folha inferior com condição da noite,
@@ -5523,6 +5881,114 @@ export function App() {
             {estado.descricao && <p className="hud-suave">{estado.descricao}</p>}
           </aside>
         )}
+
+
+        {/* Painel de Efeitos: catálogo completo do Livro Básico */}
+        {efeitosAberto && (() => {
+          const alvo = estado.combatentes.find((c) => c.id === efeitosAlvoId) ?? estado.combatentes[0];
+          if (!alvo) return null;
+          const busca = efeitosBusca.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+          const catalogo = EFEITOS_POR_CATEGORIA[efeitosCategoria].filter((def) =>
+            !busca || `${def.nome} ${def.tipo} ${def.descricao}`.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(busca),
+          );
+          const resumo = resumoModificadores(alvo);
+          return (
+            <aside className="hud-painel hud-efeitos pb-safe" aria-label="Efeitos, condições e buffs">
+              <div className="hud-folha-cabeca">
+                <p className="hud-nome"><Icone nome="estrela" tamanho={18} /> Efeitos — condições, buffs e mais</p>
+                <button type="button" className="hud-botao" aria-label="Fechar painel de efeitos" onClick={() => setEfeitosAberto(false)}>
+                  ✕ Fechar
+                </button>
+              </div>
+              <p className="hud-suave">
+                Catálogo do Livro Básico (condições págs. 394–395, magias, venenos, doenças e perigos).
+                Toque num efeito para aplicar em {alvo.nome}: a mecânica entra sozinha na Defesa, ataque,
+                dano, deslocamento, ações, custo em PM e dano por rodada. Reaplicar condição que piora
+                sobe o degrau (abalado → apavorado, fraco → debilitado…). Vale em combate e fora dele.
+              </p>
+              <div className="hud-efeitos-alvos" role="group" aria-label="Quem recebe o efeito">
+                {estado.combatentes.map((c) => (
+                  <button key={c.id} type="button"
+                    className={`hud-botao ${c.id === alvo.id ? "ativo" : ""}`}
+                    aria-pressed={c.id === alvo.id}
+                    onClick={() => setEfeitosAlvoId(c.id)}>
+                    {c.nome}{c.condicoes.length > 0 ? ` (${c.condicoes.length})` : ""}
+                  </button>
+                ))}
+              </div>
+              <p className="hud-efeitos-ativos-titulo">
+                <strong>{alvo.nome}</strong> — PV {alvo.pv}/{alvo.pvMax} · PM {alvo.pm}/{alvo.pmMax} · Defesa {alvo.defesa}
+                {resumo.length > 0 ? <> · <span className="hud-efeitos-resumo">{resumo.join(" · ")}</span></> : " · sem modificadores de efeito"}
+              </p>
+              {efeitosAtivos(alvo).length === 0 ? (
+                <p className="hud-suave">Nenhum efeito ativo em {alvo.nome}.</p>
+              ) : (
+                <ul className="hud-efeitos-ativos">
+                  {efeitosAtivos(alvo).map(({ gravado, def, rodadas }) => (
+                    <li key={gravado}>
+                      <span className="hud-item-icone"><Icone nome={iconeCondicao(gravado)} tamanho={24} /></span>
+                      <span className="hud-item-texto">
+                        <strong>{gravado}</strong>
+                        {def ? <small>{def.tipo} — {def.descricao}</small> : <small>Efeito personalizado do mestre.</small>}
+                        {rodadas ? <small>⏳ {rodadas} rodada(s) restantes</small> : null}
+                      </span>
+                      <button type="button" className="hud-botao cancelar" disabled={ocupado}
+                        aria-label={`Remover ${gravado} de ${alvo.nome}`}
+                        onClick={() => removerEfeitoPainel(gravado)}>
+                        Remover
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="hud-efeitos-controles">
+                <div className="hud-efeitos-abas" role="group" aria-label="Categoria de efeitos">
+                  {(Object.keys(CATEGORIA_NOMES) as CategoriaEfeito[]).map((cat) => (
+                    <button key={cat} type="button"
+                      className={`hud-botao ${efeitosCategoria === cat ? "ativo" : ""}`}
+                      aria-pressed={efeitosCategoria === cat}
+                      onClick={() => setEfeitosCategoria(cat)}>
+                      {CATEGORIA_NOMES[cat]}
+                    </button>
+                  ))}
+                </div>
+                <label className="hud-efeitos-duracao">
+                  Duração
+                  <select aria-label="Duração do efeito em rodadas" className="hud-botao" value={efeitosDuracao}
+                    onChange={(e) => setEfeitosDuracao(Number(e.target.value))}>
+                    <option value={0}>Até o fim da cena</option>
+                    <option value={1}>1 rodada</option>
+                    <option value={2}>2 rodadas</option>
+                    <option value={3}>3 rodadas</option>
+                    <option value={5}>5 rodadas</option>
+                    <option value={10}>10 rodadas</option>
+                  </select>
+                </label>
+                <input type="search" className="hud-efeitos-busca" aria-label="Buscar efeito pelo nome"
+                  placeholder="Buscar efeito… (ex.: fraco, bênção, veneno)"
+                  value={efeitosBusca} onChange={(e) => setEfeitosBusca(e.target.value)} />
+              </div>
+              <div className="hud-efeitos-catalogo">
+                {catalogo.map((def) => {
+                  const ativo = temEfeito(alvo, def.nome);
+                  return (
+                    <button key={def.id} type="button" className={`hud-botao largo ${ativo ? "ativo" : ""}`}
+                      disabled={ocupado}
+                      aria-label={`Aplicar ${def.nome} em ${alvo.nome}${ativo ? " (já ativo: renova ou piora)" : ""}`}
+                      onClick={() => aplicarEfeitoPainel(def.nome)}>
+                      <span className="hud-item-icone"><Icone nome={iconeCondicao(def.nome)} tamanho={26} /></span>
+                      <span className="hud-item-texto">
+                        <strong>{def.nome}{ativo ? " ✓ ativo" : ""}</strong>
+                        <small>{def.tipo} — {def.descricao}</small>
+                      </span>
+                    </button>
+                  );
+                })}
+                {catalogo.length === 0 && <p className="hud-suave">Nenhum efeito com esse nome nesta categoria.</p>}
+              </div>
+            </aside>
+          );
+        })()}
 
         {/* Menu Mapa (sobreposto) */}
         {mapaAberto && (

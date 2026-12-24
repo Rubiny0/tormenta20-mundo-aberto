@@ -4,6 +4,10 @@ export const characters = sqliteTable("characters", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   nome: text("nome").notNull(),
   papel: text("papel", { enum: ["principal", "aliado"] }).notNull().default("aliado"),
+  // Sexo escolhido na criação ("Masculino", "Feminino" ou texto livre do
+  // jogador). Personagens antigos ficam com "" (não definido) até o
+  // jogador escolher na edição da ficha — nada é apagado nem presumido.
+  sexo: text("sexo").notNull().default(""),
   raca: text("raca").notNull().default(""),
   classe: text("classe").notNull().default(""),
   origem: text("origem").notNull().default(""),
@@ -47,7 +51,45 @@ export const characters = sqliteTable("characters", {
   // com fundo transparente — parado, andando, ataque, golpeado e caído.
   spriteBlobKey: text("sprite_blob_key"),
   spriteOrigem: text("sprite_origem", { enum: ["", "enviado", "gerado"] }).notNull().default(""),
+  // Arte obrigatória da criação: nasce pendente até retrato/foto E sprite
+  // serem definidos. O painel mostra o aviso enquanto estiver pendente;
+  // foto enviada pelo jogador tem prioridade no retrato.
+  artePendente: integer("arte_pendente").notNull().default(1),
+  // Sprite desatualizado: trocar a foto/retrato de quem já tinha retrato
+  // marca 1 (e arte_pendente=1) — o sprite antigo não segue a foto nova.
+  // Só um definirSprite novo, fiel à foto atual, limpa para 0.
+  spritePendente: integer("sprite_pendente").notNull().default(0),
+  // Arte vitruviana personalizada do inventário: o próprio personagem
+  // imitando O Homem Vitruviano, 100% nu como no desenho original de
+  // Da Vinci (sem roupa/tecido/censura, no círculo e quadrado), fiel
+  // ao retrato atual —
+  // cada personagem tem a sua no lugar do boneco genérico. Nasce
+  // pendente (1) até ser definida; trocar a foto ou pedir nova arte
+  // marca pendente de novo, mantendo a arte atual visível.
+  vitruvianoBlobKey: text("vitruviano_blob_key"),
+  vitruvianoPendente: integer("vitruviano_pendente").notNull().default(1),
+  // Mosaico de reserva (pedido do jogador): 1 = o gerador não conseguiu
+  // criar o personagem 100% nu (recusou ou censurou), então a arte final
+  // é o corpo nu com efeito de mosaico (pixelização) PEQUENO só sobre a
+  // pequena área íntima censurada — a tela do inventário aplica esse
+  // mosaico por cima da arte. 0 = arte 100% nu sem censura, sem mosaico.
+  vitruvianoMosaico: integer("vitruviano_mosaico").notNull().default(0),
+  // Geração vigente da arte vitruviana: cada pedido explícito de gerar
+  // de novo ("cancela a que você está fazendo e começa uma nova") sobe
+  // este número e dispara uma tarefa fresca; a tarefa da geração
+  // anterior, se ainda estiver rodando, tem o salvamento recusado
+  // (definirVitruviano com `geracao` antiga) e não sobrescreve a nova.
+  vitruvianoGeracao: integer("vitruviano_geracao").notNull().default(0),
+  // Nova arte pedida pelo jogador no ícone de gerar outra arte (não apaga
+  // nada: a arte atual fica visível até a nova ser definida).
+  // 0 = nenhum pedido; 1 = retrato novo + sprite novo pedidos;
+  // 2 = retrato novo já definido, falta o sprite seguindo a foto nova.
+  // Definir retrato novo leva 1→2; definir sprite novo leva 2→0.
+  novaArtePedida: integer("nova_arte_pedida").notNull().default(0),
   sortOrder: integer("sort_order").notNull().default(0),
+  // Quadro amarelo de novidade (pedido do jogador): nasce 1 quando o
+  // personagem ganha algo novo e volta a 0 assim que ele vê na tela.
+  novo: integer("novo").notNull().default(1),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
 });
@@ -60,6 +102,9 @@ export const skills = sqliteTable("skills", {
   bonus: integer("bonus").notNull().default(0),
   treinada: integer("treinada").notNull().default(1),
   sortOrder: integer("sort_order").notNull().default(0),
+  // Quadro amarelo de novidade (pedido do jogador): nasce 1 quando o
+  // personagem ganha algo novo e volta a 0 assim que ele vê na tela.
+  novo: integer("novo").notNull().default(1),
 });
 
 export const items = sqliteTable("items", {
@@ -78,6 +123,9 @@ export const items = sqliteTable("items", {
   alcance: text("alcance").notNull().default(""),
   descricao: text("descricao").notNull().default(""),
   sortOrder: integer("sort_order").notNull().default(0),
+  // Quadro amarelo de novidade (pedido do jogador): nasce 1 quando o
+  // personagem ganha algo novo e volta a 0 assim que ele vê na tela.
+  novo: integer("novo").notNull().default(1),
 });
 
 export const abilities = sqliteTable("abilities", {
@@ -91,8 +139,20 @@ export const abilities = sqliteTable("abilities", {
   status: text("status", { enum: ["desbloqueada", "disponivel", "bloqueada"] })
     .notNull().default("disponivel"),
   preRequisitos: text("pre_requisitos").notNull().default(""),
+  // Cut-in da habilidade (composição dinâmica tipo Grand Chase/Elsword
+  // desenhada no estilo Record of Lodoss War, o personagem lançando a
+  // habilidade), exibido na parte das Habilidades. Sem arte,
+  // habilidade desbloqueada mostra cut-in gerando automaticamente.
+  cutinBlobKey: text("cutin_blob_key"),
+  // Cut-in desatualizado: trocar a foto/retrato (ou pedir nova arte)
+  // marca 1 — a arte atual fica visível até o cut-in novo, seguindo a
+  // foto nova, ser definido com definirCutIn (que limpa para 0).
+  cutinPendente: integer("cutin_pendente").notNull().default(0),
   parentId: integer("parent_id"),
   sortOrder: integer("sort_order").notNull().default(0),
+  // Quadro amarelo de novidade (pedido do jogador): nasce 1 quando o
+  // personagem ganha algo novo e volta a 0 assim que ele vê na tela.
+  novo: integer("novo").notNull().default(1),
 });
 
 export const spells = sqliteTable("spells", {
@@ -103,7 +163,49 @@ export const spells = sqliteTable("spells", {
   escola: text("escola").notNull().default(""),
   custoPM: integer("custo_pm").notNull().default(1),
   descricao: text("descricao").notNull().default(""),
+  // Cut-in da magia conhecida, mesmo padrão do cut-in de habilidade.
+  cutinBlobKey: text("cutin_blob_key"),
+  cutinPendente: integer("cutin_pendente").notNull().default(0),
   sortOrder: integer("sort_order").notNull().default(0),
+  // Quadro amarelo de novidade (pedido do jogador): nasce 1 quando o
+  // personagem ganha algo novo e volta a 0 assim que ele vê na tela.
+  novo: integer("novo").notNull().default(1),
+});
+
+// Efeitos ativos na ficha: condições, buffs, debuffs, doenças, venenos e
+// ambiente/exploração (catálogo em efeitos-catalogo.ts, dos PDFs do
+// jogador). `catalogo_id` vazio = efeito personalizado do mestre/jogador.
+// Modificadores ficam em JSON ({"defesa":5,"ataque":1}) já com a
+// intensidade aplicada; a tela soma seguindo a regra de não acumular
+// condições com os mesmos efeitos. O campo texto `characters.condicoes`
+// continua sincronizado com as condições ativas para o resto do painel
+// (cartões do grupo, Campo de Batalha) enxergar o mesmo estado.
+export const characterEffects = sqliteTable("character_effects", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  characterId: integer("character_id").notNull(),
+  catalogoId: text("catalogo_id").notNull().default(""),
+  nome: text("nome").notNull(),
+  categoria: text("categoria", {
+    enum: ["condicao", "buff", "debuff", "doenca", "veneno", "ambiente"],
+  }).notNull().default("buff"),
+  fonte: text("fonte").notNull().default(""),
+  descricao: text("descricao").notNull().default(""),
+  modificadores: text("modificadores").notNull().default("{}"),
+  duracaoTipo: text("duracao_tipo", {
+    enum: ["rodadas", "cena", "sustentada", "minutos", "horas", "dias", "permanente", "descanso"],
+  }).notNull().default("cena"),
+  duracaoRestante: integer("duracao_restante"),
+  duracaoTotal: integer("duracao_total"),
+  pvTemporarios: integer("pv_temporarios").notNull().default(0),
+  danoRecorrente: text("dano_recorrente").notNull().default(""),
+  encerramento: text("encerramento").notNull().default(""),
+  notas: text("notas").notNull().default(""),
+  sortOrder: integer("sort_order").notNull().default(0),
+  // Quadro amarelo de novidade (pedido do jogador): nasce 1 quando o
+  // personagem ganha algo novo e volta a 0 assim que ele vê na tela.
+  novo: integer("novo").notNull().default(1),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
 });
 
 export const achievements = sqliteTable("achievements", {
@@ -115,7 +217,14 @@ export const achievements = sqliteTable("achievements", {
   categoria: text("categoria", {
     enum: ["missao", "criatura", "nivel", "item", "reputacao", "outro"],
   }).notNull().default("outro"),
+  // Quadro amarelo de novidade (pedido do jogador): nasce 1 quando o
+  // personagem ganha algo novo e volta a 0 assim que ele vê na tela.
+  novo: integer("novo").notNull().default(1),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+  // Arte da conquista gerada pelo mestre no estilo Record of Lodoss War
+  // (pedido do jogador, igual a arte das missoes do Diario). Sem imagem,
+  // a tela aproveita a arte da missao/criatura/NPC citado ou deriva uma.
+  imagemBlobKey: text("imagem_blob_key"),
 });
 
 export const wishlistItems = sqliteTable("wishlist_items", {
@@ -152,6 +261,9 @@ export const diaryCreatures = sqliteTable("diary_creatures", {
   imagemBlobKey: text("imagem_blob_key"),
   teste: integer("teste").notNull().default(0),
   sortOrder: integer("sort_order").notNull().default(0),
+  // Quadro amarelo de novidade (pedido do jogador): nasce 1 quando o
+  // personagem ganha algo novo e volta a 0 assim que ele vê na tela.
+  novo: integer("novo").notNull().default(1),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
 });
@@ -169,6 +281,9 @@ export const diaryMissions = sqliteTable("diary_missions", {
   imagemBlobKey: text("imagem_blob_key"),
   teste: integer("teste").notNull().default(0),
   sortOrder: integer("sort_order").notNull().default(0),
+  // Quadro amarelo de novidade (pedido do jogador): nasce 1 quando o
+  // personagem ganha algo novo e volta a 0 assim que ele vê na tela.
+  novo: integer("novo").notNull().default(1),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
 });
@@ -188,6 +303,9 @@ export const diaryBattles = sqliteTable("diary_battles", {
   imagemBlobKey: text("imagem_blob_key"),
   teste: integer("teste").notNull().default(0),
   sortOrder: integer("sort_order").notNull().default(0),
+  // Quadro amarelo de novidade (pedido do jogador): nasce 1 quando o
+  // personagem ganha algo novo e volta a 0 assim que ele vê na tela.
+  novo: integer("novo").notNull().default(1),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
 });
@@ -203,6 +321,9 @@ export const diaryNpcs = sqliteTable("diary_npcs", {
   imagemBlobKey: text("imagem_blob_key"),
   teste: integer("teste").notNull().default(0),
   sortOrder: integer("sort_order").notNull().default(0),
+  // Quadro amarelo de novidade (pedido do jogador): nasce 1 quando o
+  // personagem ganha algo novo e volta a 0 assim que ele vê na tela.
+  novo: integer("novo").notNull().default(1),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
 });

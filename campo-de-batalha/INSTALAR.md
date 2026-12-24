@@ -70,3 +70,13 @@ jogador age. Fim do combate arquiva e limpa o campo.
 ## Direitos
 Projeto de fã, sem afiliação com a Jambô Editora; sem PDFs/texto dos
 livros. Confira direitos de tilesets/folhas antes de republicar assets.
+
+## Exportação 2026-12-23 (código atual)
+Esta pasta é cópia do código-fonte rodando em 2026-12-23 (inclui
+`client/src/efeitos.ts`, efeitos/condições/buffs). Dados da campanha,
+banco (`app.db`), builds (`dist/`) e artes pessoais NÃO vão no pacote.
+Os binários genéricos (tileset, pisos, retratos/sprites/cut-ins da
+biblioteca, ícone) também não foram copiados: estão listados com
+tamanhos e SHA256 em `ASSETS-BINARIOS.txt`; ao instalar, gere/obtenha
+artes equivalentes nos mesmos caminhos de `client/src/assets/` antes
+de compilar, seguindo o molde Record of Lodoss War + sprite chibi 4x5.

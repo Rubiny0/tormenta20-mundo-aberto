@@ -28,8 +28,17 @@ joga igual, só sem música. Nunca envie senha/código no chat.
 - `2-GUIA-RAPIDO.txt` — comandos e como funciona cada parte.
 - `3-MODELO-SALVAR.txt` — modelo para guardar/continuar a campanha.
 - `painel-de-personagens/`, `campo-de-batalha/`, `mapa-de-arton/` — código
-  dos três programas, cada um com `INSTALAR.md` (e ZIP correspondente).
-  Nascem vazios: nenhum personagem ou progresso de outra pessoa vai junto.
+  atual dos três programas, cada um com `INSTALAR.md` (e ZIP correspondente
+  quando a publicação inclui binários). Nascem vazios: nenhum personagem
+  ou progresso de outra pessoa vai junto.
+- `lib_Completa.json` — catálogos da criação (52 raças, 19 classes,
+  100 origens, 20 divindades, 416 poderes, 297 poderes de classe,
+  248 magias, 244 itens).
+- `livros/README.md` — manifesto completo dos livros e das Aventuras
+  Adaptadas: nome, páginas, ordem de autoridade e como fornecer os seus
+  PDFs na instalação (os arquivos integrais não vêm no repo).
+- `referencias/README.md` — referências de design (Lodoss, cabecinha
+  chibi do mapa, sprite, painel, retratos clássicos) e o uso de cada uma.
 
 ## Como a mesa funciona (resumo)
 - **Campanha nova, mundo aberto:** sem roteiro; 3 ganchos iniciais e

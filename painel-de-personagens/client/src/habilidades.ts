@@ -239,7 +239,10 @@ export function classeConfere(classeFicha: string, classeCatalogo: string): bool
 function montarContexto(p: FichaArvore, dados: DadosRegras): Contexto {
   const classe = dados.classes.find((c) => classeConfere(p.classe, c.nome));
   const base = racaBase(p.raca);
-  const raca = dados.racas.find((r) => r.nome === base || (r.alias !== "" && r.alias === base));
+  // Nome completo primeiro: "Nagah (Macho)"/"Nagah (Fêmea)" são raças do
+  // catálogo com parêntese no nome, não raça + subtipo de escolha.
+  const raca = dados.racas.find((r) => r.nome === p.raca || r.nome === base
+    || (r.alias !== "" && (r.alias === p.raca || r.alias === base)));
   const origem = dados.origens.find((o) => o.nome === p.origem);
   const deus = dados.divindades.find((d) => d.nome === p.devocao || d.titulo === p.devocao);
 

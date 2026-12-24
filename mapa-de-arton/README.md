@@ -1,12 +1,20 @@
 # Mapa Interativo de Arton
 
-Código-fonte completo do espaço **Mapa Interativo de Arton** para Muse:
-mapa de Arton com arrastar/pinça e marcações estilo GPS (agrupam de longe,
-separam com zoom), 33 lugares clicáveis com ficha, névoa de guerra, posição do
-personagem, alfinetes de missão/aliado/inimigo/objetivo/perigo, lugares
-descobertos pelo jogador, Mural de Missões com 38 cartazes pegáveis,
-planejador de rota com tempos de viagem e a aba com o Prompt do Mestre.
+Código-fonte completo e limpo do mapa interativo do projeto Tormenta 20
+em mundo aberto: Arton inteiro com zoom e arrastar, 33 lugares clicáveis
+com ficha, névoa de guerra opcional, posição atual marcada pela
+cabecinha chibi de adesivo do personagem (party inteira ao redor,
+principal no centro), alfinetes de missão/aliado/inimigo/objetivo/
+perigo, lugares descobertos, Mural de Missões com as 34 secundárias de
+Aventuras Adaptadas, planejamento de rota com distância e dias de
+viagem, e aba Prompt com o texto mestre para copiar.
 
-Para instalar no seu Muse, siga o **[INSTALAR.md](INSTALAR.md)** — leva um
-pedido colado no chat com esta pasta anexada. O pacote não contém dados de
-nenhuma campanha: o mapa nasce vazio, sem personagem, posição ou missões.
+Nasce vazio, sem personagem, party, posição ou histórico de nenhuma
+campanha.
+
+**Para instalar no seu Muse, siga o [INSTALAR.md](INSTALAR.md)** — ele
+traz o passo a passo, o pedido pronto para colar, a lista de ações do
+servidor e o formato das cabecinhas da party.
+
+Exportação do código atual em 2026-12-23, sem dados de campanha nem
+binários: ver `ASSETS-BINARIOS.txt` e o fim do `INSTALAR.md`.

@@ -13,6 +13,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, Lock, Maximize2, Search, X } from "lucide-react";
 import { api, type ApiResponse } from "./api";
 import { IconePixel } from "./icones-pixel";
+import { SeloNovo, useNovidadesVistas } from "./novidades";
 
 type Diario = ApiResponse<typeof api, "listarDiario">;
 type Criatura = Diario["criaturas"][number];
@@ -26,6 +27,8 @@ export interface ConquistaDiario {
   titulo: string;
   descricao: string;
   categoria: string;
+  novo: boolean;
+  imagemUrl?: string | null;
 }
 
 type Secao = "conquistas" | "bestiario" | "missoes" | "batalhas" | "npcs";
@@ -615,6 +618,7 @@ function VisualizadorImagem({ imagem, onFechar }: { imagem: ImagemAmpliada; onFe
 // no NPC ou na criatura que a conquista cita pelo nome; sem citação, a arte
 // conhecida do assunto. Sem imagem associada, retorna null.
 function imagemDaConquista(c: ConquistaDiario, dados: Diario | undefined): string | null {
+  if (c.imagemUrl) return c.imagemUrl;
   const grupos: RegExp[] = [/espada|gorboduc/, /zairon|catedral/, /lena/];
   const citado = (texto: string, nome: string) => {
     const primeiroNome = norm(nome).split(" ")[0] ?? "";
@@ -642,9 +646,9 @@ function imagemDaConquista(c: ConquistaDiario, dados: Diario | undefined): strin
     ?? arteNpcConhecido(`${c.titulo} ${c.descricao}`);
 }
 
-const CartaoCriatura = memo(function CartaoCriatura({ c, aberto, onAlternar, onAbrirImagem }: {
+const CartaoCriatura = memo(function CartaoCriatura({ c, aberto, onAlternar, onAbrirImagem, destaqueNovo = false }: {
   c: Criatura; aberto: boolean; onAlternar: (chave: string) => void;
-  onAbrirImagem: (imagem: ImagemAmpliada) => void;
+  onAbrirImagem: (imagem: ImagemAmpliada) => void; destaqueNovo?: boolean;
 }) {
   const arte = c.imagemUrl ?? artePredefinidaCriatura(c.nome);
   const abrir = () => onAbrirImagem({
@@ -654,7 +658,7 @@ const CartaoCriatura = memo(function CartaoCriatura({ c, aberto, onAlternar, onA
     arte: arte ? undefined : <ArteCriatura nome={c.nome} tipo={c.tipo} />,
   });
   return (
-    <li className="cartao-lista painel-jrpg flex cursor-pointer overflow-hidden" onClick={abrir}>
+    <li className={`cartao-lista painel-jrpg flex cursor-pointer overflow-hidden ${destaqueNovo ? "quadro-novo" : ""}`} onClick={abrir}>
       <button type="button" aria-label={`Abrir imagem de ${c.nome} em tela cheia`}
         onClick={(e) => { e.stopPropagation(); abrir(); }}
         className="relative w-28 shrink-0 cursor-zoom-in self-stretch sm:w-36">
@@ -669,6 +673,7 @@ const CartaoCriatura = memo(function CartaoCriatura({ c, aberto, onAlternar, onA
       <div className="min-w-0 flex-1 p-3">
         <div className="flex flex-wrap items-center gap-2">
           <h4 className="font-grimorio text-lg font-bold leading-tight">{c.nome}</h4>
+          {destaqueNovo && <SeloNovo />}
           {c.teste && <SeloTeste />}
           {c.nd && <Chip cor="#fea61e">ND {c.nd}</Chip>}
         </div>
@@ -698,9 +703,9 @@ const CartaoCriatura = memo(function CartaoCriatura({ c, aberto, onAlternar, onA
   );
 });
 
-const CartaoMissao = memo(function CartaoMissao({ m, aberto, onAlternar, onAbrirImagem }: {
+const CartaoMissao = memo(function CartaoMissao({ m, aberto, onAlternar, onAbrirImagem, destaqueNovo = false }: {
   m: Missao; aberto: boolean; onAlternar: (chave: string) => void;
-  onAbrirImagem: (imagem: ImagemAmpliada) => void;
+  onAbrirImagem: (imagem: ImagemAmpliada) => void; destaqueNovo?: boolean;
 }) {
   const arte = m.imagemUrl ?? artePredefinidaMissao(m.titulo);
   const abrir = () => onAbrirImagem({
@@ -712,7 +717,7 @@ const CartaoMissao = memo(function CartaoMissao({ m, aberto, onAlternar, onAbrir
     ),
   });
   return (
-    <li className="cartao-lista painel-jrpg cursor-pointer overflow-hidden" onClick={abrir}>
+    <li className={`cartao-lista painel-jrpg cursor-pointer overflow-hidden ${destaqueNovo ? "quadro-novo" : ""}`} onClick={abrir}>
       <figure className="relative aspect-video w-full overflow-hidden bg-[#08141d]">
         {arte ? (
           <img src={arte} alt={m.momento || `Momento da missão ${m.titulo}`}
@@ -734,6 +739,7 @@ const CartaoMissao = memo(function CartaoMissao({ m, aberto, onAlternar, onAbrir
       <div className="p-3.5">
         <div className="flex flex-wrap items-center gap-2">
           <h4 className="font-grimorio text-xl font-bold leading-tight">{m.titulo}</h4>
+          {destaqueNovo && <SeloNovo />}
           {m.teste && <SeloTeste />}
           <Chip cor={COR_STATUS_MISSAO[m.status]}>{ROTULO_STATUS_MISSAO[m.status]}</Chip>
         </div>
@@ -758,9 +764,9 @@ const CartaoMissao = memo(function CartaoMissao({ m, aberto, onAlternar, onAbrir
   );
 });
 
-const CartaoBatalha = memo(function CartaoBatalha({ b, aberto, onAlternar, onAbrirImagem }: {
+const CartaoBatalha = memo(function CartaoBatalha({ b, aberto, onAlternar, onAbrirImagem, destaqueNovo = false }: {
   b: Batalha; aberto: boolean; onAlternar: (chave: string) => void;
-  onAbrirImagem: (imagem: ImagemAmpliada) => void;
+  onAbrirImagem: (imagem: ImagemAmpliada) => void; destaqueNovo?: boolean;
 }) {
   const cor = COR_RESULTADO[b.resultado];
   const temDetalhes = b.resumo.length > 200;
@@ -778,7 +784,7 @@ const CartaoBatalha = memo(function CartaoBatalha({ b, aberto, onAlternar, onAbr
         style={{ borderColor: cor }}>
         <span><IconePixel nome="hud-ataque" size={17} /></span>
       </span>
-      <div className="painel-jrpg overflow-hidden">
+      <div className={`painel-jrpg overflow-hidden ${destaqueNovo ? "quadro-novo" : ""}`}>
         {arte && (
           <figure className="relative aspect-video w-full overflow-hidden bg-[#08141d]">
             <img src={arte} alt={`Capa da batalha ${b.nome}`}
@@ -793,6 +799,7 @@ const CartaoBatalha = memo(function CartaoBatalha({ b, aberto, onAlternar, onAbr
         <div className="p-3.5">
         <div className="flex flex-wrap items-center gap-2">
           <h4 className="font-grimorio text-lg font-bold leading-tight">{b.nome}</h4>
+          {destaqueNovo && <SeloNovo />}
           {b.teste && <SeloTeste />}
           <Chip cor={cor}>{ROTULO_RESULTADO[b.resultado]}</Chip>
           {b.rodadas != null && <Chip cor="#7fe3f2">{b.rodadas} rodada{b.rodadas === 1 ? "" : "s"}</Chip>}
@@ -820,9 +827,9 @@ const CartaoBatalha = memo(function CartaoBatalha({ b, aberto, onAlternar, onAbr
   );
 });
 
-const CartaoNpc = memo(function CartaoNpc({ n, aberto, onAlternar, onAbrirImagem }: {
+const CartaoNpc = memo(function CartaoNpc({ n, aberto, onAlternar, onAbrirImagem, destaqueNovo = false }: {
   n: Npc; aberto: boolean; onAlternar: (chave: string) => void;
-  onAbrirImagem: (imagem: ImagemAmpliada) => void;
+  onAbrirImagem: (imagem: ImagemAmpliada) => void; destaqueNovo?: boolean;
 }) {
   const arte = n.imagemUrl ?? arteNpcConhecido(n.nome);
   const abrir = () => onAbrirImagem({
@@ -832,7 +839,7 @@ const CartaoNpc = memo(function CartaoNpc({ n, aberto, onAlternar, onAbrirImagem
     arte: arte ? undefined : <ArteNpc nome={n.nome} quemE={n.quemE} />,
   });
   return (
-    <li className="cartao-lista painel-jrpg flex cursor-pointer overflow-hidden" onClick={abrir}>
+    <li className={`cartao-lista painel-jrpg flex cursor-pointer overflow-hidden ${destaqueNovo ? "quadro-novo" : ""}`} onClick={abrir}>
       <button type="button" aria-label={`Abrir retrato de ${n.nome} em tela cheia`}
         onClick={(e) => { e.stopPropagation(); abrir(); }}
         className="relative w-28 shrink-0 cursor-zoom-in self-stretch sm:w-36">
@@ -847,6 +854,7 @@ const CartaoNpc = memo(function CartaoNpc({ n, aberto, onAlternar, onAbrirImagem
       <div className="min-w-0 flex-1 p-3">
         <div className="flex flex-wrap items-center gap-2">
           <h4 className="font-grimorio text-lg font-bold leading-tight">{n.nome}</h4>
+          {destaqueNovo && <SeloNovo />}
           {n.teste && <SeloTeste />}
         </div>
         {n.quemE && <p className="text-sm text-[#7fe3f2]">{n.quemE}</p>}
@@ -892,6 +900,21 @@ export const DiarioTab = memo(function DiarioTab({ nomePersonagem, conquistas }:
     staleTime: 30_000,
   });
   const dados = diario.data;
+
+  // Quadro amarelo de novidade: acende uma vez no que o grupo ganhou de
+  // novo e some depois que a secao e vista.
+  const destaqueConquistas = useNovidadesVistas("conquista", conquistas, secao === "conquistas");
+  const destaqueCriaturas = useNovidadesVistas("criatura", dados?.criaturas ?? [], secao === "bestiario");
+  const destaqueMissoes = useNovidadesVistas("missao", dados?.missoes ?? [], secao === "missoes");
+  const destaqueBatalhas = useNovidadesVistas("batalha", dados?.batalhas ?? [], secao === "batalhas");
+  const destaqueNpcs = useNovidadesVistas("npc", dados?.npcs ?? [], secao === "npcs");
+  const novidadesSecao: Record<Secao, number> = {
+    conquistas: conquistas.filter((c) => c.novo).length,
+    bestiario: (dados?.criaturas ?? []).filter((c) => c.novo).length,
+    missoes: (dados?.missoes ?? []).filter((m) => m.novo).length,
+    batalhas: (dados?.batalhas ?? []).filter((b) => b.novo).length,
+    npcs: (dados?.npcs ?? []).filter((n) => n.novo).length,
+  };
 
   const contagens: Record<Secao, number> = {
     conquistas: conquistas.length,
@@ -992,7 +1015,13 @@ export const DiarioTab = memo(function DiarioTab({ nomePersonagem, conquistas }:
         {SECOES.map((s) => (
           <button key={s.id} type="button" role="tab" aria-selected={secao === s.id}
             onClick={() => trocarSecao(s.id)}
-            className="faixa-menu flex min-h-[64px] flex-col items-center justify-center gap-0.5 px-1 py-2 text-center">
+            className="faixa-menu relative flex min-h-[64px] flex-col items-center justify-center gap-0.5 px-1 py-2 text-center"
+            aria-label={`${s.rotulo}, ${contagens[s.id]} registros${novidadesSecao[s.id] > 0 ? `, ${novidadesSecao[s.id]} ${novidadesSecao[s.id] === 1 ? "novidade" : "novidades"}` : ""}`}>
+            {novidadesSecao[s.id] > 0 && (
+              <span aria-hidden className="absolute -right-1 -top-1 inline-flex items-center rounded-full border-2 border-[#07131c] bg-[#fea61e] px-1.5 py-px text-[11px] font-black leading-tight text-[#24313a] shadow-[0_2px_0_rgba(0,0,0,0.55)]">
+                {novidadesSecao[s.id]}
+              </span>
+            )}
             <IconePixel nome={s.icone} size={22} />
             <span className="text-lg font-bold leading-none tabular-nums">{contagens[s.id]}</span>
             <span className="text-xs leading-tight">{s.rotulo}</span>
@@ -1052,7 +1081,7 @@ export const DiarioTab = memo(function DiarioTab({ nomePersonagem, conquistas }:
                   src: imagem,
                 }) : undefined;
                 return (
-                <li key={c.id} className={`relative ${abrir ? "cursor-pointer" : ""}`} onClick={abrir}>
+                <li key={c.id} className={`relative rounded-xl ${abrir ? "cursor-pointer" : ""} ${destaqueConquistas.has(c.id) ? "quadro-novo p-2" : ""}`} onClick={abrir}>
                   <span className="losango absolute -left-[38px] top-0.5 h-7 w-7" aria-hidden>
                     <span><IconePixel nome={ICONE_CATEGORIA[c.categoria] ?? "conq-outro"} size={18} /></span>
                   </span>
@@ -1062,7 +1091,10 @@ export const DiarioTab = memo(function DiarioTab({ nomePersonagem, conquistas }:
                         {ROTULO_CATEGORIA[c.categoria] ?? "Conquista"}
                         {c.data && <span className="normal-case tracking-normal text-[var(--dim)]"> · {c.data}</span>}
                       </p>
-                      <p className="font-grimorio text-lg font-bold leading-snug">{c.titulo}</p>
+                      <p className="flex flex-wrap items-center gap-1.5 font-grimorio text-lg font-bold leading-snug">
+                        {c.titulo}
+                        {destaqueConquistas.has(c.id) && <SeloNovo />}
+                      </p>
                       {c.descricao && <p className="mt-0.5 whitespace-pre-wrap leading-relaxed">{c.descricao}</p>}
                     </div>
                     {imagem && abrir && (
@@ -1088,10 +1120,11 @@ export const DiarioTab = memo(function DiarioTab({ nomePersonagem, conquistas }:
             texto="Nenhuma criatura encontrada ainda — quando o grupo topar com a primeira, ela entra aqui com arte, ND e o que vocês aprenderem dela." />
         ) : criaturasFiltradas.length === 0 ? vazioBusca : (
           <>
-            <ul className="grid gap-3 lg:grid-cols-2">
+            <ul className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
               {criaturasFiltradas.slice(0, limite).map((c) => (
                 <CartaoCriatura key={c.id} c={c} aberto={abertos.has(`criatura-${c.id}`)}
-                  onAlternar={alternarAberto} onAbrirImagem={abrirImagem} />
+                  onAlternar={alternarAberto} onAbrirImagem={abrirImagem}
+                  destaqueNovo={destaqueCriaturas.has(c.id)} />
               ))}
             </ul>
             {botaoMostrarMais}
@@ -1103,10 +1136,11 @@ export const DiarioTab = memo(function DiarioTab({ nomePersonagem, conquistas }:
             texto="Nenhuma missão registrada ainda — cada missão ganha um cartão com a imagem de um momento marcante dela." />
         ) : missoesFiltradas.length === 0 ? vazioBusca : (
           <>
-            <ul className="grid gap-4 lg:grid-cols-2">
+            <ul className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
               {missoesFiltradas.slice(0, limite).map((m) => (
                 <CartaoMissao key={m.id} m={m} aberto={abertos.has(`missao-${m.id}`)}
-                  onAlternar={alternarAberto} onAbrirImagem={abrirImagem} />
+                  onAlternar={alternarAberto} onAbrirImagem={abrirImagem}
+                  destaqueNovo={destaqueMissoes.has(m.id)} />
               ))}
             </ul>
             {botaoMostrarMais}
@@ -1121,7 +1155,8 @@ export const DiarioTab = memo(function DiarioTab({ nomePersonagem, conquistas }:
             <ol className="relative ml-2 space-y-3 border-l-2 border-[var(--border)] pl-6">
               {batalhasFiltradas.slice(0, limite).map((b) => (
                 <CartaoBatalha key={b.id} b={b} aberto={abertos.has(`batalha-${b.id}`)}
-                  onAlternar={alternarAberto} onAbrirImagem={abrirImagem} />
+                  onAlternar={alternarAberto} onAbrirImagem={abrirImagem}
+                  destaqueNovo={destaqueBatalhas.has(b.id)} />
               ))}
             </ol>
             {botaoMostrarMais}
@@ -1133,10 +1168,11 @@ export const DiarioTab = memo(function DiarioTab({ nomePersonagem, conquistas }:
             texto="Nenhum NPC encontrado ainda — quem o grupo conhecer pelo caminho entra aqui com retrato, onde foi visto e a relação com vocês." />
         ) : npcsFiltrados.length === 0 ? vazioBusca : (
           <>
-            <ul className="grid gap-3 lg:grid-cols-2">
+            <ul className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
               {npcsFiltrados.slice(0, limite).map((n) => (
                 <CartaoNpc key={n.id} n={n} aberto={abertos.has(`npc-${n.id}`)}
-                  onAlternar={alternarAberto} onAbrirImagem={abrirImagem} />
+                  onAlternar={alternarAberto} onAbrirImagem={abrirImagem}
+                  destaqueNovo={destaqueNpcs.has(n.id)} />
               ))}
             </ul>
             {botaoMostrarMais}

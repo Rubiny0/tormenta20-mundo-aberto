@@ -1,0 +1,11 @@
+ASSETS BINARIOS NAO INCLUIDOS NESTE PACOTE (exportacao 2026-12-23)
+Codigo importa estes arquivos de client/src/assets/.
+Ao instalar, o Muse deve gerar/obter artes equivalentes nestes caminhos
+ou adaptar os imports. Nenhuma arte pessoal/de campanha vai neste pacote.
+
+496916	client/src/assets/boneco-vitruviano.webp
+204740	client/src/assets/icones-pixel.webp
+
+SHA256 dos originais (conferencia):
+f6c1817b3e86d4b779d717efe10064bfb765c50e04ff89dcac144909566e963a  client/src/assets/boneco-vitruviano.webp
+8e2592a90acc05f4309150927fcc6cc75cd42c7c2b080a06480ec649e77292f4  client/src/assets/icones-pixel.webp

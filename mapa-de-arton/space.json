@@ -1,5 +1,5 @@
 {
-  "description": "Mapa interativo do mundo de Arton para uma campanha solo de Tormenta 20 em mundo aberto, com regiões e cidades selecionáveis, posição do personagem, missões, rotas e tempos de viagem.",
+  "description": "Mapa interativo de Arton para a campanha solo de Tormenta 20 Sob os Céus de Vectora, recriado do código-fonte do GitHub do usuário.",
   "entry": "client/dist/index.html",
   "name": "Mapa Interativo de Arton",
   "platformVersion": 33,

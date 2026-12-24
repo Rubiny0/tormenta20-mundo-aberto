@@ -515,6 +515,23 @@ button.slot-inventario:active { transform: scale(0.97); }
   filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.65));
 }
 
+/* Mosaico de reserva do vitruviano do inventário: pixelização pequena só
+   sobre a área íntima censurada, quando o gerador não conseguiu criar o
+   personagem 100% nu. Quadradinhos em tons de pele sobre desfoque do que
+   está atrás — lê como censura pixelada, sem cobrir o resto do corpo. */
+.mosaico-vitruviano {
+  background:
+    repeating-linear-gradient(0deg, rgba(7, 19, 28, 0.28) 0 1px, transparent 1px 8px),
+    repeating-linear-gradient(90deg, rgba(7, 19, 28, 0.28) 0 1px, transparent 1px 8px),
+    conic-gradient(from 0deg at 50% 50%,
+      #e8b48f 0 25%, #c98a63 0 50%, #e2a87e 0 75%, #b97a54 0);
+  background-size: 8px 8px, 8px 8px, 16px 16px;
+  box-shadow: inset 0 0 0 1px rgba(7, 19, 28, 0.35), 0 0 6px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  image-rendering: pixelated;
+}
+
 .rotulo {
   display: block;
   font-size: 0.78rem;
@@ -572,18 +589,30 @@ button.slot-inventario:active { transform: scale(0.97); }
 
 /* Sprite animado chibi do token: palco na ficha e movimentos do sprite
    montado (quem tem folha gerada anima quadro a quadro no componente) */
+/* Palco do sprite no perfil: um quadro grande da folha sobre fundo
+   quadriculado claro (leitura de transparência de editor de sprite) —
+   contrasta com o contorno escuro do chibi e com folhas de fundo branco
+   ou transparente, sem a caixa branca esticada de antes. */
 .palco-sprite {
-  background:
-    radial-gradient(ellipse 62% 16% at 50% 88%, rgba(0, 0, 0, 0.55), transparent 70%),
-    linear-gradient(rgba(96, 178, 205, 0.13) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(96, 178, 205, 0.13) 1px, transparent 1px),
-    radial-gradient(ellipse 90% 80% at 50% 30%, rgba(23, 182, 217, 0.16), transparent 70%),
-    linear-gradient(180deg, rgba(13, 42, 58, 0.85), rgba(6, 20, 29, 0.95));
-  background-size: auto, 34px 34px, 34px 34px, auto, auto;
-  border: 1px solid rgba(96, 178, 205, 0.4);
-  clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
+  background: conic-gradient(#e6eef1 25%, #b7cbd3 0 50%, #e6eef1 0 75%, #b7cbd3 0);
+  background-size: 24px 24px;
+  border: 2px solid var(--flat-contorno);
+  border-radius: 12px;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 243, 214, 0.5),
+    inset 0 -5px 0 rgba(254, 166, 30, 0.45),
+    inset 0 0 42px rgba(8, 32, 44, 0.18),
+    0 4px 0 rgba(0, 0, 0, 0.45);
+}
+/* Mesmo quadriculado atrás da folha completa em tela cheia */
+.folha-sprite-fundo {
+  background: conic-gradient(#e6eef1 25%, #b7cbd3 0 50%, #e6eef1 0 75%, #b7cbd3 0);
+  background-size: 28px 28px;
 }
 .sprite-montado { position: relative; height: 100%; width: 100%; transform-origin: 50% 92%; }
+/* Sem tocar num botão de animação, o sprite fica estático e estável */
+.sprite-estatico { animation: none; }
+.sprite-caido-parado { animation: none; transform: rotate(-88deg) translateY(19%); filter: saturate(0.55) brightness(0.88); }
 .sprite-parado { animation: sprite-respirar 1.5s ease-in-out infinite; }
 .sprite-andando { animation: sprite-andar 0.52s ease-in-out infinite; }
 .sprite-ataque { animation: sprite-atacar 0.95s ease-in-out 1; }
@@ -670,4 +699,52 @@ button.slot-inventario:active { transform: scale(0.97); }
   box-shadow:
     inset 0 2px 0 rgba(255, 243, 214, 0.12),
     inset 0 0 10px rgba(0, 0, 0, 0.45);
+}
+
+/* ---------- Desktop e celular: acabamento responsivo ----------
+   Desktop: foco visível de teclado, rolagem fina na pele do painel e
+   leitura um pouco maior em monitor grande (a casca já usa até 1680px).
+   Celular: sem rolagem lateral da página, sem atraso de duplo toque,
+   sem barra de rolagem nas faixas laterais e texto sem zoom automático. */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+body { overflow-x: clip; }
+button, [role="button"], a, summary, select, input, textarea {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+@media (pointer: coarse) {
+  .rolagem-grupo { scrollbar-width: none; }
+  .rolagem-grupo::-webkit-scrollbar { display: none; }
+}
+@media (min-width: 1024px) {
+  :focus-visible {
+    outline: 2px solid var(--flat-laranja);
+    outline-offset: 2px;
+  }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(96, 178, 205, 0.45);
+    border: 2px solid #08141d;
+    border-radius: 6px;
+  }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(96, 178, 205, 0.75); }
+  ::-webkit-scrollbar-track { background: rgba(8, 20, 29, 0.6); }
+}
+@media (min-width: 1600px) {
+  body { font-size: 17px; }
+}
+
+/* Quadro amarelo de novidade: só aparece quando o jogador ganhou algo
+   novo (item, habilidade, conquista, NPC etc.), uma única vez — some
+   depois que ele vê a seção. Borda amarela grossa com brilho, por cima
+   do visual normal do cartão/espaço, sem mudar tamanho nem layout. */
+.quadro-novo {
+  border-color: #fea61e !important;
+  box-shadow:
+    inset 0 0 0 2px #fea61e,
+    inset 0 0 18px rgba(254, 166, 30, 0.35),
+    0 0 14px rgba(254, 166, 30, 0.65) !important;
 }

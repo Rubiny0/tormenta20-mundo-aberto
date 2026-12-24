@@ -1,0 +1,1 @@
+ALTER TABLE characters ADD COLUMN vitruviano_mosaico INTEGER NOT NULL DEFAULT 0;

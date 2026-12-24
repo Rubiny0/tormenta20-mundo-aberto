@@ -4,6 +4,15 @@
 // terreno mais alto +1 no ataque e +2 no dano, terreno difícil custa 2.
 
 import type { api, ApiResponse } from "./api";
+import {
+  danosRecorrentes,
+  definicaoEfeito,
+  expirarEfeitosRodada,
+  modificadoresEfeitos,
+  movimentoComEfeitos,
+  temEfeito,
+  LIMITE_EFEITOS,
+} from "./efeitos";
 
 export type Estado = NonNullable<ApiResponse<typeof api, "batalhaEstado">["estado"]>;
 export type Combatente = Estado["combatentes"][number];
@@ -180,9 +189,10 @@ export function virarPara(c: Combatente, x: number, y: number): boolean {
 }
 
 export function movimentoEfetivo(c: Combatente): number {
-  // Caído (no chão, consciente): deslocamento reduzido a 1,5 m = 1 quadro.
-  if (c.pv > 0 && c.condicoes.includes("Caído")) return 1;
-  return c.condicoes.includes("Enredado") ? Math.max(2, Math.floor(c.movimento / 2)) : c.movimento;
+  // Condições e buffs de movimento do livro (efeitos.ts): imóvel/agarrado/
+  // paralisado = 0, caído = 1 quadro, lento/enredado/cego/exausto =
+  // metade, sobrecarregado = −2 quadros, Primor Atlético = +6 quadros.
+  return movimentoComEfeitos(c);
 }
 
 export function temVisao(t: Terreno, ax: number, ay: number, bx: number, by: number): boolean {
@@ -201,11 +211,19 @@ export function defesaEfetiva(
   arma?: Pick<Arma, "alcance">,
 ): number {
   let defesa = alvo.defesa + (t.cobertura.has(chave(alvo.x, alvo.y)) ? 4 : 0);
-  // Inconsciente = indefeso: −10 na Defesa.
-  if (alvo.vital === "sangrando" || alvo.vital === "estabilizado") defesa -= 10;
-  // Caído consciente: −5 contra corpo a corpo, +5 contra ataques à distância.
-  else if (alvo.pv > 0 && alvo.condicoes.includes("Caído") && arma)
-    defesa += arma.alcance === 1 ? -5 : 5;
+  // Efeitos do livro: penalidade de condição mais severa (desprevenido
+  // −5, vulnerável −2, indefeso −10 — não acumulam entre si) + bônus de
+  // buffs (Escudo da Fé, Armadura Arcana, Imagem Espelhada… somam).
+  const mods = modificadoresEfeitos(alvo);
+  let penalidade = mods.defesaPenalidade;
+  // Inconsciente = indefeso: −10 na Defesa (mesmo sem a condição gravada).
+  if (alvo.vital === "sangrando" || alvo.vital === "estabilizado")
+    penalidade = Math.min(penalidade, -10);
+  defesa += penalidade + mods.defesaBonus;
+  // Caído consciente: −5 contra corpo a corpo, +5 contra ataques à
+  // distância (cumulativo com as outras condições, por regra expressa).
+  if (alvo.pv > 0 && arma)
+    defesa += arma.alcance === 1 ? mods.defesaCorpo : mods.defesaDistancia;
   return defesa;
 }
 
@@ -313,7 +331,7 @@ export const estaCaidoInconsciente = (c: Combatente): boolean =>
   c.vital === "sangrando" || c.vital === "estabilizado";
 
 function garantirCondicao(c: Combatente, nome: string): void {
-  if (!c.condicoes.includes(nome) && c.condicoes.length < 12) c.condicoes.push(nome);
+  if (!c.condicoes.includes(nome) && c.condicoes.length < LIMITE_EFEITOS) c.condicoes.push(nome);
 }
 function tirarCondicoes(c: Combatente, nomes: string[]): void {
   c.condicoes = c.condicoes.filter((q) => !nomes.includes(q));
@@ -333,15 +351,19 @@ export function sincronizarVital(c: Combatente): void {
   } else if (c.vital === "morto") {
     garantirCondicao(c, "Morto");
     tirarCondicoes(c, ["Sangrando", "Estabilizado", "Inconsciente", "Caído"]);
-    c.condicoes = c.condicoes.filter((q) => !/^queimando/i.test(q));
+    c.condicoes = c.condicoes.filter((q) => !/^queimando|^em chamas/i.test(q));
     c.carregadoPorId = null;
   } else if (c.vital === "fora") {
     garantirCondicao(c, "Fora de combate");
     tirarCondicoes(c, ["Sangrando", "Estabilizado", "Inconsciente"]);
-    c.condicoes = c.condicoes.filter((q) => !/^queimando/i.test(q));
+    c.condicoes = c.condicoes.filter((q) => !/^queimando|^em chamas/i.test(q));
     c.carregadoPorId = null;
   } else {
-    tirarCondicoes(c, ["Sangrando", "Estabilizado", "Inconsciente", "Morto", "Fora de combate"]);
+    // Consciente: saem os marcadores vitais, mas Sangrando/Inconsciente
+    // como EFEITO de quem está de pé (arma sanguinária, Sono, Bruma
+    // Sonolenta) ficam — são condições do livro, não estado vital.
+    tirarCondicoes(c, ["Estabilizado", "Morto", "Fora de combate"]);
+    if (c.pv <= 0) tirarCondicoes(c, ["Sangrando", "Inconsciente"]);
   }
 }
 
@@ -390,6 +412,14 @@ export function aplicarDano(
 ): ResultadoDano {
   const resultado: ResultadoDano = { caiu: false, morreu: false, voltouASangrar: false };
   if (dano <= 0 || alvo.vital === "morto" || alvo.vital === "fora") return resultado;
+  // Redução de dano de efeito (Pele de Pedra RD 5, petrificado RD 8).
+  const reducao = modificadoresEfeitos(alvo).reducaoDano;
+  if (reducao > 0) {
+    const absorvido = Math.min(reducao, dano);
+    dano -= absorvido;
+    estado.log.push(`🛡️ ${alvo.nome} tem redução de dano ${reducao}: absorve ${absorvido} do dano.`);
+    if (dano <= 0) return resultado;
+  }
   const pvAntes = alvo.pv;
   const estavaEstabilizado = alvo.vital === "estabilizado";
   if (!usaSangramento(alvo)) {
@@ -441,7 +471,7 @@ export function aplicarCura(alvo: Combatente, cura: number): ResultadoCura {
   if (alvo.pv > 0) {
     resultado.acordou = pvAntes <= 0;
     alvo.vital = "consciente";
-    if (resultado.acordou) tirarCondicoes(alvo, ["Caído"]);
+    if (resultado.acordou) tirarCondicoes(alvo, ["Caído", "Inconsciente", "Sangrando"]);
     alvo.carregadoPorId = null;
   } else if (alvo.vital === "sangrando") {
     alvo.vital = "estabilizado";
@@ -520,7 +550,7 @@ export const DESCRICAO_ARMA_FLECHA_FOGO =
   "Flecha de fogo: +1d6 de fogo ao acertar e aplica Queimando 🔥 (1d6 de fogo no início do turno do alvo; apagar = ação de movimento, Reflexos CD 15; não acumula).";
 
 export const estaQueimando = (c: Combatente): boolean =>
-  c.condicoes.some((q) => /^queimando/i.test(q));
+  c.condicoes.some((q) => /^queimando|^em chamas/i.test(q));
 
 /** Atualiza a descrição do item/arma de flecha de fogo já salvos com a
  *  regra do Queimando, sem tocar em mais nada do estado (posições, PV/PM,
@@ -550,7 +580,7 @@ export function aplicarQueimando(
 ): "aplicou" | "renovou" | null {
   if (alvo.pv <= 0 || alvo.vital === "morto" || alvo.vital === "fora") return null;
   const jaEstava = estaQueimando(alvo);
-  alvo.condicoes = alvo.condicoes.filter((q) => !/^queimando/i.test(q));
+  alvo.condicoes = alvo.condicoes.filter((q) => !/^queimando|^em chamas/i.test(q));
   garantirCondicao(alvo, CONDICAO_QUEIMANDO);
   estado.log.push(
     jaEstava
@@ -604,7 +634,7 @@ export function apagarChamas(estado: Estado, c: Combatente): ResultadoApagarCham
     `${linhaDado(`1d20 (Reflexos de ${c.nome} — apagar as chamas)`, [dado], bonus, total)} vs CD 15 (ação de movimento)`,
   );
   if (passou) {
-    c.condicoes = c.condicoes.filter((q) => !/^queimando/i.test(q));
+    c.condicoes = c.condicoes.filter((q) => !/^queimando|^em chamas/i.test(q));
     estado.log.push(`💨 ${c.nome} apaga as chamas (${total} ≥ 15): não está mais Queimando.`);
   } else {
     estado.log.push(
@@ -667,7 +697,11 @@ export function efeitoContinuo(c: Combatente): { nome: string; cd: number } | nu
   if (c.efeitoContinuoCd) {
     return { nome: c.efeitoContinuoNome || "efeito contínuo", cd: c.efeitoContinuoCd };
   }
-  const condicao = c.condicoes.find((q) => /envenenad|doente|doença|veneno/i.test(q));
+  const condicao = c.condicoes.find(
+    (q) =>
+      /envenenad|doente|doença|veneno/i.test(q) ||
+      ["veneno", "doenca"].includes(definicaoEfeito(q)?.categoria ?? ""),
+  );
   if (!condicao) return null;
   const cdCitada = condicao.match(/CD\s*(\d+)/i);
   return { nome: condicao, cd: cdCitada?.[1] ? Number(cdCitada[1]) : 15 };
@@ -783,18 +817,25 @@ export function bonusAtaque(
   atacante: Combatente,
   alvo: Combatente,
   arma: Arma,
-): { bonus: number; bonusAltura: number; forcaTouro: number; naoLetal: boolean } {
+): { bonus: number; bonusAltura: number; forcaTouro: number; efeitosAtaque: number; naoLetal: boolean } {
   const t = terreno(estado);
   const alturaAtacante = t.elevacao.get(chave(atacante.x, atacante.y)) ?? 0;
   const alturaAlvo = t.elevacao.get(chave(alvo.x, alvo.y)) ?? 0;
   const bonusAltura = alturaAtacante > alturaAlvo ? 1 : 0;
-  const forcaTouro =
-    arma.alcance === 1 && atacante.condicoes.some((c) => c.startsWith("Força do Touro")) ? 2 : 0;
+  // Efeitos do livro no ataque/dano: Bênção/Arma Mágica +1, Perdição −1,
+  // agarrado/enredado/ofuscado −2, caído −5 corpo a corpo, Força do
+  // Touro/Fúria +2 corpo a corpo… (penalidades não acumulam: vale a
+  // mais severa; bônus de buffs somam).
+  const mods = modificadoresEfeitos(atacante);
+  const corpo = arma.alcance === 1;
+  const efeitosAtaque = mods.ataque + (corpo ? mods.ataqueCorpo : 0);
+  const forcaTouro = mods.dano + (corpo ? mods.danoCorpo : 0);
   const naoLetal = estado.naoLetal && atacante.lado !== "inimigo";
   return {
-    bonus: arma.ataque + bonusAltura + forcaTouro + (naoLetal ? -5 : 0),
+    bonus: arma.ataque + bonusAltura + efeitosAtaque + (naoLetal ? -5 : 0),
     bonusAltura,
     forcaTouro,
+    efeitosAtaque,
     naoLetal,
   };
 }
@@ -1010,6 +1051,10 @@ export function podeContraAtacar(
     return null;
   if (defensor.condicoes.includes("Caído")) return null;
   if (defensor.condicoes.some((q) => CONDICAO_SEM_REACAO.test(q))) return null;
+  // Condições do livro que tiram ações/reação: atordoado, pasmo,
+  // paralisado, fascinado, surpreendido, cego/agarrado (desprevenido)…
+  const modsDefensor = modificadoresEfeitos(defensor);
+  if (modsDefensor.semAcoes || modsDefensor.defesaPenalidade <= -5) return null;
   const restantes = reacoesRestantes(defensor);
   if (restantes <= 0) return null;
   const arma = armaContraAtaque(defensor);
@@ -1101,7 +1146,79 @@ export function verificarFim(estado: Estado): void {
 /** Evento de início de turno para a tela apresentar o dado real. */
 export type EventoInicioTurno =
   | { tipo: "sangramento"; resultado: ResultadoSangramento }
-  | { tipo: "queimando"; resultado: ResultadoQueimando };
+  | { tipo: "queimando"; resultado: ResultadoQueimando }
+  | { tipo: "efeito"; resultado: ResultadoEfeitoTurno };
+
+export interface ResultadoEfeitoTurno {
+  combatente: Combatente;
+  nome: string;
+  /** Dado rolado (dano recorrente ou 1d6 do confuso), se houve. */
+  dado: number | null;
+  faces: number;
+  dano: number;
+  texto: string;
+}
+
+/**
+ * Efeitos de início de turno além do Queimando/sangramento de caído:
+ * dano recorrente de veneno/ácido/lava/soterrado, o 1d6 do Confuso e o
+ * teste de Constituição do Sangrando de quem ainda está de pé (arma
+ * sanguinária, Talho Invisível…). Devolve eventos p/ apresentação.
+ */
+export function efeitosInicioTurno(estado: Estado, c: Combatente): ResultadoEfeitoTurno[] {
+  const eventos: ResultadoEfeitoTurno[] = [];
+  if (c.vital === "morto" || c.vital === "fora") return eventos;
+  for (const danoRec of danosRecorrentes(c)) {
+    const rolagem = rolarDados(danoRec.qtd, danoRec.faces);
+    estado.log.push(
+      linhaDado(`${danoRec.qtd}d${danoRec.faces} (${danoRec.nome} — ${c.nome})`, rolagem.dados, 0, rolagem.soma),
+    );
+    const r = aplicarDano(estado, c, rolagem.soma);
+    const texto = `☠️ ${c.nome} sofre ${rolagem.soma} de dano de ${danoRec.tipoDano} (${danoRec.nome}) no início do turno (${c.pv}/${c.pvMax} PV${r.morreu ? " — morreu! 💀" : c.pv <= 0 ? " — caiu! 🩸" : ""}).`;
+    estado.log.push(texto);
+    eventos.push({ combatente: c, nome: danoRec.nome, dado: rolagem.soma, faces: danoRec.faces, dano: rolagem.soma, texto });
+    if (c.pv <= 0) return eventos;
+  }
+  if (c.pv > 0 && temEfeito(c, "Confuso")) {
+    const dado = rolar(6);
+    const desfechos: Record<number, string> = {
+      1: "move-se numa direção aleatória (1d8)",
+      2: "não pode fazer ações, balbuciando incoerentemente",
+      3: "não pode fazer ações, balbuciando incoerentemente",
+      4: "ataca a criatura mais próxima com a arma empunhada (ou a si mesmo, se estiver sozinho)",
+      5: "ataca a criatura mais próxima com a arma empunhada (ou a si mesmo, se estiver sozinho)",
+      6: "a confusão termina e age normalmente",
+    };
+    if (dado === 6) c.condicoes = c.condicoes.filter((q) => definicaoEfeito(q)?.id !== "confuso");
+    if (dado === 2 || dado === 3) { c.agiu = true; c.moveu = true; }
+    const texto = `🌀 ${c.nome} está confuso: 1d6 = ${dado} — ${desfechos[dado]}.`;
+    estado.log.push(texto);
+    eventos.push({ combatente: c, nome: "Confuso", dado, faces: 6, dano: 0, texto });
+  }
+  if (c.pv > 0 && c.vital === "consciente" && temEfeito(c, "Sangrando")) {
+    const bonus = c.atributos.con;
+    const dado = rolar(20);
+    const total = dado + bonus;
+    const passou = dado === 20 || (dado > 1 && total >= 15);
+    estado.log.push(
+      `${linhaDado(`1d20 (Constituição de ${c.nome} — sangrando)`, [dado], bonus, total)} vs CD 15`,
+    );
+    if (passou) {
+      c.condicoes = c.condicoes.filter((q) => definicaoEfeito(q)?.id !== "sangrando");
+      const texto = `✚ ${c.nome} estanca o sangramento (${total} ≥ 15): não está mais Sangrando.`;
+      estado.log.push(texto);
+      eventos.push({ combatente: c, nome: "Sangrando", dado, faces: 20, dano: 0, texto });
+    } else {
+      const rolagem = rolarDados(1, 6);
+      estado.log.push(linhaDado("1d6 (Sangramento)", rolagem.dados, 0, rolagem.soma));
+      aplicarDano(estado, c, rolagem.soma);
+      const texto = `🩸 ${c.nome} continua sangrando: −${rolagem.soma} PV (${c.pv}/${c.pvMax} PV).`;
+      estado.log.push(texto);
+      eventos.push({ combatente: c, nome: "Sangrando", dado: rolagem.soma, faces: 6, dano: rolagem.soma, texto });
+    }
+  }
+  return eventos;
+}
 
 /**
  * Passa a vez para o próximo combatente que pode agir. No início do turno
@@ -1131,6 +1248,8 @@ export function avancarTurno(estado: Estado): EventoInicioTurno[] {
       estado.log.push(
         proximo.lado === "heroi" ? `🏹 Vez de ${proximo.nome}.` : `⚔️ Vez de ${proximo.nome}.`,
       );
+      // Durações em rodadas contam no início do turno do dono.
+      expirarEfeitosRodada(estado, proximo);
       if (estaQueimando(proximo)) {
         eventos.push({ tipo: "queimando", resultado: danoQueimando(estado, proximo) });
         verificarFim(estado);
@@ -1138,10 +1257,35 @@ export function avancarTurno(estado: Estado): EventoInicioTurno[] {
         // Caiu/morreu queimando no início do próprio turno: perde a vez.
         if (proximo.pv <= 0) continue;
       }
+      for (const resultado of efeitosInicioTurno(estado, proximo))
+        eventos.push({ tipo: "efeito", resultado });
+      verificarFim(estado);
+      if (estado.encerrado) return eventos;
+      if (proximo.pv <= 0) continue;
+      // Condição que tira as ações (atordoado, pasmo, paralisado,
+      // fascinado, surpreendido…): perde o turno, só resta esperar.
+      const mods = modificadoresEfeitos(proximo);
+      if (mods.semAcoes) {
+        proximo.agiu = true;
+        proximo.moveu = true;
+        estado.log.push(
+          `⏸️ ${proximo.nome} está ${mods.semAcoesPor.join(", ").toLowerCase()} e não pode fazer ações neste turno.`,
+        );
+      } else if (mods.umaAcao) {
+        estado.log.push(
+          `🤢 ${proximo.nome} está enjoado: só uma ação (padrão OU movimento) neste turno.`,
+        );
+      }
       return eventos;
     }
-    // PV ≤ 0: Queimando ainda queima no início do turno (inconsciente não
-    // apaga as chamas), depois o sangramento cobra o teste dele.
+    // PV ≤ 0: durações contam, Queimando ainda queima no início do turno
+    // (inconsciente não apaga as chamas), veneno/ácido continuam, depois
+    // o sangramento cobra o teste dele.
+    expirarEfeitosRodada(estado, proximo);
+    for (const resultado of efeitosInicioTurno(estado, proximo))
+      eventos.push({ tipo: "efeito", resultado });
+    verificarFim(estado);
+    if (estado.encerrado) return eventos;
     if (estaQueimando(proximo) && proximo.vital !== "morto" && proximo.vital !== "fora") {
       eventos.push({ tipo: "queimando", resultado: danoQueimando(estado, proximo) });
       verificarFim(estado);

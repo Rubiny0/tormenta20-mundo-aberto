@@ -1,13 +1,10 @@
-// Retrato do personagem no design clássico de Tormenta em versão bem
-// simples e limpa (referências de arte clássica enviadas pelo jogador,
-// simplificadas a pedido dele): traço anime simples, poucas linhas,
-// formas claras e legíveis de longe, cores chapadas/vibrantes com sombra
-// simples de um ou dois tons, sem pintura detalhada, sem textura e sem
-// excesso de ornamento — nada de armadura cheia de dourados/gemas/fivelas,
-// nada de capa/manto elaborado, nada de brilho/aura exagerada. Roupa e
-// equipamento simples e direto, cabelo com poucas mechas e olhos vivos no
-// espírito das referências. Personagens originais, sem copiar os das
-// referências.
+// Retrato do personagem no estilo Record of Lodoss War (OVA clássico de
+// 1990, design de Yutaka Izubuchi, pôster de referência do jogador):
+// traço fino e detalhado, rostos expressivos, cabelo em mechas bem
+// desenhadas, armaduras/roupas medievais detalhadas e verossímeis,
+// cel-shading de OVA antigo com cores profundas levemente dessaturadas.
+// Personagens originais, sem copiar os de Record of Lodoss War. O desenho
+// montado abaixo é só o provisório enquanto a arte gerada não entra.
 // Enquadramento de menu de grupo JRPG: personagem grande ocupando quase
 // toda a altura da coluna, da cintura pra cima com o cinto visível,
 // segurando a arma/ferramenta da classe de forma visível, sobre fundo
@@ -31,6 +28,7 @@ export interface DadosRetrato {
   raca: string;
   classe: string;
   caminho: string;
+  sexo?: string;
   aparencia: string;
   retratoUrl: string | null;
 }
@@ -103,8 +101,13 @@ export function RetratoGerado({ p, className = "" }: { p: DadosRetrato; classNam
   const dahllan = /dahllan/.test(raca);
   const golem = /(golem|anao de pedra|construto)/.test(raca);
   const qareen = /qareen/.test(raca);
-  const feminino = /(elfa|maga|guerreira|cacadora|ladina|cleriga|druida|barda|barbara|feiticeira|bruxa|paladina|bucaneira|inventora|mulher|garota|menina)/.test(aparencia)
-    || /^[a-z]+a$/i.test(norm(p.nome).split(/[\s,]/)[0] ?? "");
+  // O sexo escolhido na ficha manda na arte montada; sem sexo definido
+  // (ficha antiga), vale a leitura antiga da aparência/nome.
+  const sexo = norm(p.sexo ?? "");
+  const feminino = sexo === "feminino" ? true
+    : sexo === "masculino" ? false
+    : /(elfa|maga|guerreira|cacadora|ladina|cleriga|druida|barda|barbara|feiticeira|bruxa|paladina|bucaneira|inventora|mulher|garota|menina)/.test(aparencia)
+      || /^[a-z]+a$/i.test(norm(p.nome).split(/[\s,]/)[0] ?? "");
 
   let pele = PELES[semente % PELES.length] ?? PELES[0]!;
   if (orc) pele = "#7d9b5a";

@@ -1,6 +1,7 @@
-// Tokens do campo como sprites animados chibi pixel-art (cabeçudos, olhos
-// grandes, contorno escuro, corpo pequeno com arma visível), no design da
-// referência enviada pelo jogador. Cada folha tem 4 quadros por animação e
+// Tokens do campo como sprites animados chibi no estilo Record of
+// Lodoss War (cel clássico de fantasia anos 90: cabeçudos, olhos
+// grandes, contorno de tinta, cores chapadas, corpo pequeno com arma
+// visível), fiéis aos retratos da biblioteca. Cada folha tem 4 quadros por animação e
 // 5 linhas, nesta ordem: idle, andando, ataque, golpeado e caído.
 //
 // Prioridade da arte do token:
@@ -38,6 +39,7 @@ import loboSprite from "./assets/lobo-cinzento-sprite-chibi.webp";
 import escorpiaoSprite from "./assets/escorpiao-gigante-sprite-chibi.webp";
 import qareenSprite from "./assets/saqueadora-qareen-sprite-chibi.webp";
 import arqueiroDesertoSprite from "./assets/arqueiro-deserto-sprite-chibi.webp";
+import cavaleiroSprite from "./assets/cavaleiro-sprite-chibi.webp";
 
 export type EstadoSprite =
   | "idle"
@@ -94,6 +96,9 @@ function folhaConhecida(c: Combatente): FonteSprite | null {
     const arqueiro = /arqueiro|arco|besta/.test(texto);
     return { src: arqueiro ? goblin2Sprite : goblin1Sprite, ...FOLHA_PADRAO };
   }
+  if (/cavaleiro|capitao|guarda|soldado|paladino/.test(texto)) {
+    return { src: cavaleiroSprite, ...FOLHA_PADRAO };
+  }
   return null;
 }
 
@@ -126,7 +131,9 @@ function fonteSprite(c: Combatente): FonteSprite | null {
 // fechados entre cabelo/capa) e despill da franja em fundo saturado ou
 // branco. Folha já transparente passa direto. Resultado em cache por
 // folha (vários combatentes podem compartilhar a mesma), reduzida a no máximo
-// 768px no lado maior — o token tem ~70px, sobra resolução.
+// 512px no lado maior — o token tem 44px, sobra resolução, e o
+// processamento (fundo + recentralização) termina rápido o bastante
+// para o sprite não sumir/aparecer na abertura do campo.
 // ---------------------------------------------------------------------------
 
 interface FolhaPronta {
@@ -151,7 +158,247 @@ function carregarImagem(src: string, cors: boolean): Promise<HTMLImageElement> {
   });
 }
 
-async function processarFolha(src: string): Promise<FolhaPronta> {
+/**
+ * Separadores reais entre quadros de um eixo da folha.
+ *
+ * Folha gerada (a do painel/mestre) quase nunca preenche o canvas com
+ * células iguais: o personagem deriva dentro da célula a cada quadro
+ * (ex.: centros a 298 → 237 → 181 → 57px numa célula de 356px), então
+ * fatiar em partes iguais faz o sprite "andar" parado no idle e
+ * teleportar de volta no fim do loop — o flicker relatado. O separador
+ * de cada fronteira é procurado perto do esperado, no vão vazio entre
+ * um quadro e o vizinho.
+ */
+function separadoresGrade(perfil: number[], quadros: number, total: number): number[] {
+  const celula = total / quadros;
+  const maximo = Math.max(...perfil, 1);
+  const limiar = Math.max(2, maximo * 0.01);
+  const separadores = [0];
+  for (let k = 1; k < quadros; k++) {
+    const esperado = k * celula;
+    const inicio = Math.floor(
+      Math.max((separadores[k - 1] ?? 0) + celula * 0.4, esperado - celula * 0.45),
+    );
+    const fim = Math.ceil(Math.min(total - celula * 0.4, esperado + celula * 0.45));
+    let melhorInicio = -1;
+    let melhorFim = -1;
+    let vaoInicio = -1;
+    for (let i = inicio; i < fim; i++) {
+      if ((perfil[i] ?? 0) <= limiar) {
+        if (vaoInicio < 0) vaoInicio = i;
+      } else if (vaoInicio >= 0) {
+        if (i - vaoInicio > melhorFim - melhorInicio) {
+          melhorInicio = vaoInicio;
+          melhorFim = i;
+        }
+        vaoInicio = -1;
+      }
+    }
+    if (vaoInicio >= 0 && fim - vaoInicio > melhorFim - melhorInicio) {
+      melhorInicio = vaoInicio;
+      melhorFim = fim;
+    }
+    if (melhorInicio >= 0 && melhorFim - melhorInicio >= 3) {
+      separadores.push(Math.round((melhorInicio + melhorFim) / 2));
+    } else {
+      let menor = inicio;
+      for (let i = inicio; i < fim; i++) {
+        if ((perfil[i] ?? 0) < (perfil[menor] ?? 0)) menor = i;
+      }
+      separadores.push(menor);
+    }
+  }
+  separadores.push(total);
+  return separadores;
+}
+
+/**
+ * Reembala a folha numa grade uniforme de verdade: cada quadro é
+ * recortado no retângulo real dele e redesenhado na célula com o
+ * centro de massa do desenho no centro da célula e os pés (base do
+ * desenho) sempre na mesma linha. Sem isso, o ciclo idle/andando
+ * desloca o personagem dentro da célula e ele volta de uma vez no
+ * último quadro. Cada linha de animação ganha UMA escala (a mesma em
+ * todos os quadros dela, para o corpo não pulsar de tamanho no
+ * ciclo), calculada para o personagem PREENCHER o quadrado da casa:
+ * o quadro mais alto/largo da linha encosta nas bordas da célula,
+ * sem deformar e sem vazar. Escala por linha (e não da folha
+ * inteira) porque a pose de ataque/caído é bem mais larga que a de
+ * pé — pela folha inteira, o idle ficava pequeno dentro da casa.
+ * Devolve null quando não dá para confiar na grade (fundo não
+ * removido, folha quase vazia/cheia) — aí a folha entra como veio.
+ */
+function normalizarGrade(
+  canvas: HTMLCanvasElement,
+  px: Uint8ClampedArray,
+  w: number,
+  h: number,
+  colunas: number,
+  linhas: number,
+): HTMLCanvasElement | null {
+  if (colunas < 1 || linhas < 1 || (colunas === 1 && linhas === 1)) return null;
+  const mascara = new Uint8Array(w * h);
+  const perfilX = new Array<number>(w).fill(0);
+  const perfilY = new Array<number>(h).fill(0);
+  let ocupados = 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      if ((px[i * 4 + 3] ?? 0) > 24) {
+        mascara[i] = 1;
+        ocupados++;
+        perfilX[x] = (perfilX[x] ?? 0) + 1;
+        perfilY[y] = (perfilY[y] ?? 0) + 1;
+      }
+    }
+  }
+  const cobertura = ocupados / (w * h);
+  if (cobertura < 0.01 || cobertura > 0.85) return null;
+  const separadoresX = separadoresGrade(perfilX, colunas, w);
+  const separadoresY = separadoresGrade(perfilY, linhas, h);
+  const celulaW = w / colunas;
+  const celulaH = h / linhas;
+  for (let c = 0; c < colunas; c++) {
+    if ((separadoresX[c + 1] ?? 0) - (separadoresX[c] ?? 0) < celulaW * 0.4) return null;
+  }
+  for (let r = 0; r < linhas; r++) {
+    if ((separadoresY[r + 1] ?? 0) - (separadoresY[r] ?? 0) < celulaH * 0.4) return null;
+  }
+
+  interface Quadro {
+    coluna: number;
+    linha: number;
+    x: number;
+    y: number;
+    largura: number;
+    altura: number;
+    centroMassaX: number;
+  }
+  const quadros: Quadro[] = [];
+  let quadrosCheios = 0;
+  for (let r = 0; r < linhas; r++) {
+    for (let c = 0; c < colunas; c++) {
+      const x0 = separadoresX[c] ?? 0;
+      const x1 = separadoresX[c + 1] ?? w;
+      const y0 = separadoresY[r] ?? 0;
+      const y1 = separadoresY[r + 1] ?? h;
+      let minX = Infinity;
+      let maxX = -1;
+      let minY = Infinity;
+      let maxY = -1;
+      let somaX = 0;
+      let total = 0;
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          if (!mascara[y * w + x]) continue;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+          somaX += x - x0;
+          total++;
+        }
+      }
+      if (total < 20 || maxX < 0) continue;
+      const largura = maxX - minX + 1;
+      const altura = maxY - minY + 1;
+      if (largura > (x1 - x0) * 0.98 && altura > (y1 - y0) * 0.98) quadrosCheios++;
+      quadros.push({
+        coluna: c,
+        linha: r,
+        x: minX,
+        y: minY,
+        largura,
+        altura,
+        centroMassaX: x0 + somaX / total,
+      });
+    }
+  }
+  // Fundo que não saiu: todo "quadro" é o retângulo inteiro e
+  // recentralizar não significa nada.
+  if (quadros.length === 0 || quadrosCheios > quadros.length / 2) return null;
+
+  // A folha reembalada tem células QUADRADAS, como a casa da grade:
+  // folha enviada com célula mais larga que alta (ex.: 356×291) fazia
+  // a caixa do sprite encolher para 44×36 dentro da casa de 44×44 e o
+  // personagem ficava pequeno, sem preencher o quadrado.
+  const celulaSaida = Math.max(celulaW, celulaH);
+  const saida = document.createElement("canvas");
+  saida.width = Math.round(colunas * celulaSaida);
+  saida.height = Math.round(linhas * celulaSaida);
+  const ctxSaida = saida.getContext("2d");
+  if (!ctxSaida) return null;
+  const margem = Math.max(1, Math.round(celulaSaida * 0.01));
+  // Escala por linha de animação para o personagem preencher o
+  // quadrado da casa: na linha, o quadro mais alto e o mais largo
+  // encostam nas bordas da célula (só a margem de 1% sobra) e os
+  // demais quadros da linha mantêm a proporção entre si, sem pulsar
+  // no ciclo e sem vazar para as casas vizinhas.
+  const escalaLinha = new Map<number, number>();
+  for (const quadro of quadros) {
+    const daLinha = quadros.filter((q) => q.linha === quadro.linha);
+    const alturaMax = Math.max(...daLinha.map((q) => q.altura), 1);
+    const larguraMax = Math.max(...daLinha.map((q) => q.largura), 1);
+    escalaLinha.set(
+      quadro.linha,
+      Math.min(
+        (celulaSaida - margem * 2) / alturaMax,
+        (celulaSaida - margem * 2) / larguraMax,
+      ),
+    );
+  }
+  for (const quadro of quadros) {
+    const escala = Math.min(
+      escalaLinha.get(quadro.linha) ?? 1,
+      (celulaSaida - margem * 2) / quadro.largura,
+      (celulaSaida - margem * 2) / quadro.altura,
+    );
+    const larguraDestino = quadro.largura * escala;
+    const alturaDestino = quadro.altura * escala;
+    const celulaX = quadro.coluna * celulaSaida;
+    const celulaY = quadro.linha * celulaSaida;
+    let destinoX = Math.round(
+      celulaX + celulaSaida / 2 - (quadro.centroMassaX - quadro.x) * escala,
+    );
+    destinoX = Math.max(
+      Math.round(celulaX + margem),
+      Math.min(destinoX, Math.round(celulaX + celulaSaida - margem - larguraDestino)),
+    );
+    const destinoY = Math.max(
+      Math.round(celulaY + 1),
+      Math.round(celulaY + celulaSaida - margem - alturaDestino),
+    );
+    ctxSaida.drawImage(
+      canvas,
+      quadro.x,
+      quadro.y,
+      quadro.largura,
+      quadro.altura,
+      destinoX,
+      destinoY,
+      larguraDestino,
+      alturaDestino,
+    );
+  }
+  return saida;
+}
+
+async function canvasParaFolha(canvas: HTMLCanvasElement): Promise<FolhaPronta> {
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, "image/png"),
+  );
+  return {
+    src: blob ? URL.createObjectURL(blob) : canvas.toDataURL("image/png"),
+    largura: canvas.width,
+    altura: canvas.height,
+  };
+}
+
+async function processarFolha(
+  src: string,
+  colunas: number,
+  linhas: number,
+): Promise<FolhaPronta> {
   let img: HTMLImageElement;
   try {
     img = await carregarImagem(src, true);
@@ -169,7 +416,7 @@ async function processarFolha(src: string): Promise<FolhaPronta> {
   const altura = img.naturalHeight;
   if (!largura || !altura) return { src: "", largura: 0, altura: 0, erro: true };
   try {
-    const escala = Math.min(1, 768 / Math.max(largura, altura));
+    const escala = Math.min(1, 512 / Math.max(largura, altura));
     const w = Math.max(1, Math.round(largura * escala));
     const h = Math.max(1, Math.round(altura * escala));
     const canvas = document.createElement("canvas");
@@ -192,7 +439,12 @@ async function processarFolha(src: string): Promise<FolhaPronta> {
       if ((px[i * 4 + 3] ?? 255) < 16) transparentes++;
       for (let c = 0; c < 3; c++) canais[c]?.push(px[i * 4 + c] ?? 0);
     }
-    if (transparentes / bordas.length > 0.25) return { src, largura, altura };
+    if (transparentes / bordas.length > 0.25) {
+      // Já transparente, mas a grade pode vir torta do mesmo jeito:
+      // recentraliza os quadros antes de desenhar.
+      const normalizada = normalizarGrade(canvas, px, w, h, colunas, linhas);
+      return normalizada ? canvasParaFolha(normalizada) : { src, largura, altura };
+    }
     const fundo = canais.map((valores) => {
       const ordenado = [...valores].sort((a, b) => a - b);
       return ordenado[Math.floor(ordenado.length / 2)] ?? 0;
@@ -287,14 +539,11 @@ async function processarFolha(src: string): Promise<FolhaPronta> {
     }
 
     ctx.putImageData(dados, 0, 0);
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, "image/png"),
-    );
-    return {
-      src: blob ? URL.createObjectURL(blob) : canvas.toDataURL("image/png"),
-      largura,
-      altura,
-    };
+    // Fundo fora: recentraliza cada quadro na célula (centro de massa
+    // no meio, pés na mesma base) para o ciclo não andar/teleportar
+    // dentro da casa.
+    const normalizada = normalizarGrade(canvas, px, w, h, colunas, linhas);
+    return canvasParaFolha(normalizada ?? canvas);
   } catch {
     // Canvas contaminado (URL sem CORS) ou sem suporte: a folha entra
     // como veio em vez de sumir.
@@ -302,47 +551,64 @@ async function processarFolha(src: string): Promise<FolhaPronta> {
   }
 }
 
-/** Folha enviada pronta para desenhar (fundo removido), ou null
- *  enquanto processa. Folha conhecida entra direto. */
+/**
+ * Folha pronta para desenhar (fundo removido e quadros recentralizados
+ * na célula), ou null enquanto processa. Vale para a enviada e para a
+ * conhecida da biblioteca — algumas conhecidas também derivam dentro
+ * da célula. Enquanto a conhecida processa, quem chama desenha a
+ * original; a enviada espera só com a sombra (nunca o retângulo do
+ * fundo sólido).
+ */
 function useFolhaPronta(fonte: FonteSprite | null): FolhaPronta | null {
-  const enviada = fonte?.enviada ? fonte.src : "";
-  const [pronta, setPronta] = useState<FolhaPronta | null>(() =>
-    enviada ? (folhasProntas.get(enviada) ?? null) : null,
+  const src = fonte?.src ?? "";
+  const colunas = fonte?.colunas ?? 4;
+  const linhas = fonte?.linhas ?? 5;
+  const chave = src ? `${colunas}x${linhas}|${src}` : "";
+  const [pronta, setPronta] = useState<{ chave: string; folha: FolhaPronta } | null>(
+    () => {
+      const emCache = chave ? folhasProntas.get(chave) : undefined;
+      return emCache ? { chave, folha: emCache } : null;
+    },
   );
   useEffect(() => {
-    if (!enviada) {
-      setPronta(null);
-      return;
-    }
-    const emCache = folhasProntas.get(enviada);
+    if (!src || !chave) return;
+    const emCache = folhasProntas.get(chave);
     if (emCache) {
-      setPronta(emCache);
+      setPronta({ chave, folha: emCache });
       return;
     }
     let vivo = true;
-    let promessa = folhasProcessando.get(enviada);
+    let promessa = folhasProcessando.get(chave);
     if (!promessa) {
-      promessa = processarFolha(enviada).then((resultado) => {
-        folhasProntas.set(enviada, resultado);
-        folhasProcessando.delete(enviada);
+      promessa = processarFolha(src, colunas, linhas).then((resultado) => {
+        folhasProntas.set(chave, resultado);
+        folhasProcessando.delete(chave);
         return resultado;
       });
-      folhasProcessando.set(enviada, promessa);
+      folhasProcessando.set(chave, promessa);
     }
     void promessa.then((resultado) => {
-      if (vivo) setPronta(resultado);
+      if (vivo) setPronta({ chave, folha: resultado });
     });
     return () => {
       vivo = false;
     };
-  }, [enviada]);
+  }, [chave, src, colunas, linhas]);
   if (!fonte) return null;
+  if (pronta?.chave === chave) return pronta.folha;
+  const emCache = folhasProntas.get(chave);
+  if (emCache) return emCache;
+  // Conhecida (transparente) desenha a original enquanto a versão
+  // recentralizada processa e troca quando fica pronta — casa nunca
+  // vazia. Enviada espera (fundo sólido viraria retângulo colorido).
   if (!fonte.enviada) return { src: fonte.src, largura: 0, altura: 0 };
-  return pronta;
+  return null;
 }
 
 const DURACOES: Record<EstadoSprite, string> = {
-  idle: "1.15s",
+  // Idle calmo e em vai-e-vem (CSS alternate): quadro a cada ~0,4s,
+  // sem o salto do último quadro de volta ao primeiro.
+  idle: "1.6s",
   andando: "0.48s",
   preparando: "0.72s",
   ataque: "0.72s",
@@ -440,7 +706,7 @@ function ChibiDerivado({ combatente, estado }: { combatente: Combatente; estado:
       width="100%"
       height="100%"
       aria-hidden="true"
-      style={{ display: "block", overflow: "visible" }}
+      style={{ display: "block", overflow: "hidden" }}
     >
       <defs>
         <clipPath id={clipId}>
@@ -645,9 +911,11 @@ function transformDirecao(direcao: Direcao4, padrao: 1 | -1): string {
     case "oeste":
       return `scaleX(${-padrao})`;
     case "norte":
-      return `translateY(-4px) rotate(${-7 * padrao}deg) scale(${-padrao * 0.92}, 0.92)`;
+      // Só um respiro de profundidade: o personagem preenche o
+      // quadrado em qualquer direção, sem encolher nem vazar.
+      return `translateY(-1px) rotate(${-3 * padrao}deg) scale(${-padrao * 0.97}, 0.97)`;
     case "sul":
-      return `translateY(3px) rotate(${5 * padrao}deg) scale(${padrao * 1.07}, 1.07)`;
+      return `rotate(${2 * padrao}deg) scaleX(${padrao})`;
     default:
       return `scaleX(${padrao})`;
   }
@@ -705,14 +973,15 @@ export const SpriteToken = memo(function SpriteToken({
   const quadros = Math.max(1, Math.min(fonte.quadros[base], fonte.colunas));
   const animando = animacoesAtivas && estado !== "preparando" && quadros > 1;
   const src = folha && !folha.erro ? folha.src : fonte.src;
-  // Quadro sem esticar: a caixa do sprite segue a proporção real do
-  // quadro da folha (a dos cultistas é mais larga que alta), cabendo
-  // em 84×72 e centrada no token de 70px.
+  // Quadro sem esticar: a folha normalizada tem células quadradas e
+  // a caixa ocupa a casa inteira de 44×44, com o desenho preenchendo
+  // o quadrado sem sair dele. Folha que não normalizou segue a
+  // proporção real do quadro, centrada na casa.
   const proporcaoQuadro =
     folha && folha.largura > 0 && folha.altura > 0
       ? folha.largura / fonte.colunas / (folha.altura / fonte.linhas)
       : 1;
-  const larguraQuadro = Math.min(84, 72 * proporcaoQuadro);
+  const larguraQuadro = Math.min(44, 44 * proporcaoQuadro);
   const alturaQuadro = larguraQuadro / proporcaoQuadro;
   const estilo = {
     backgroundImage: `url("${src.replaceAll('"', "%22")}")`,
@@ -720,12 +989,15 @@ export const SpriteToken = memo(function SpriteToken({
     backgroundPositionY: fonte.linhas > 1 ? `${(linha / (fonte.linhas - 1)) * 100}%` : "0%",
     width: `${larguraQuadro}px`,
     height: `${alturaQuadro}px`,
-    left: `${(70 - larguraQuadro) / 2}px`,
+    left: `${(44 - larguraQuadro) / 2}px`,
     transform,
     "--sprite-quadros": quadros,
     "--sprite-duracao": DURACOES[estado],
+    // Ataque/golpeado/esquiva acontecem uma vez; caído cai e fica
+    // (em loop, o corpo no chão flickava entre poses). Só idle e
+    // andando repetem.
     "--sprite-iteracoes":
-      estado === "ataque" || estado === "golpeado" ? "1" : "infinite",
+      estado === "idle" || estado === "andando" ? "infinite" : "1",
     animationTimingFunction: `steps(${quadros})`,
   } as CSSProperties;
 
@@ -766,7 +1038,7 @@ export const RetratoSprite = memo(function RetratoSprite({ combatente }: { comba
         backgroundSize: `${fonte.colunas * 100}% ${fonte.linhas * 100}%`,
         backgroundPosition: `0% ${fonte.linhas > 1 ? (linha / (fonte.linhas - 1)) * 100 : 0}%`,
         backgroundRepeat: "no-repeat",
-        imageRendering: "pixelated",
+        imageRendering: "auto",
       }}
     />
   );

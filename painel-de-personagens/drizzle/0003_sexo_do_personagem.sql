@@ -1,0 +1,1 @@
+ALTER TABLE characters ADD COLUMN sexo TEXT NOT NULL DEFAULT '';

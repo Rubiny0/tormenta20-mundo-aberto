@@ -128,3 +128,18 @@ strong, b { font-weight: 600; }
   .pos-pulse { animation: none; }
   .hud-btn { transition: none; }
 }
+
+/* Desktop + mobile polish (2026-12-23): foco visível p/ teclado, sem zoom
+   automático do iOS ao focar campos, rolagem suave respeitando reduced-motion */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 640px) {
+  input, select, textarea { font-size: 16px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}
+@media (hover: hover) and (pointer: fine) {
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+}

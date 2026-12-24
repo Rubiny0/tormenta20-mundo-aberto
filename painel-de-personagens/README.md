@@ -1,10 +1,78 @@
-# Painel de Personagens — Mundo Aberto
+# Painel de Personagens — Mundo Aberto (Tormenta 20)
 
-Código-fonte limpo do espaço do Muse com as fichas de Tormenta 20 da campanha
-em mundo aberto: personagem principal e aliados, status, atributos, história,
-inventário, Wiki de Itens, árvore de habilidades e Diário da Campanha.
+Painel interativo de fichas de personagem de **Tormenta 20** para campanha em
+mundo aberto no Muse: personagem principal e aliados, com status, atributos,
+perícias, história, inventário, árvore de habilidades, magias, efeitos e
+Diário da Campanha. Esta é a versão atual, do jeito que está rodando — não é
+um rascunho nem uma versão antiga com instruções para aplicar depois.
 
-A instalação nasce vazia, sem personagens nem progresso de ninguém.
+## O que tem dentro
 
-**Para instalar no seu Muse, siga o [INSTALAR.md](INSTALAR.md)** — lá tem o
-passo a passo e o pedido pronto para colar na conversa.
+- **Criação conforme o livro** (Livro Básico T20 Jogo do Ano, Cap. 1):
+  raça, classe, origem, devoção, caminho, alinhamento, tamanho e **sexo**
+  (Masculino, Feminino ou texto livre), atributos/perícias dentro das regras
+  (nada infinito), equipamento inicial e validação no servidor.
+- **Botão 🎲 Randomizar personagem**: sorteia um personagem completo e válido
+  usando só os catálogos embutidos; nada é salvo ao randomizar, dá pra
+  sortear de novo e todos os campos continuam editáveis.
+- **Artes automáticas no estilo Record of Lodoss War** (OVA clássico de 1990,
+  design de Yutaka Izubuchi): ao salvar o personagem, retrato, sprite chibi
+  (folha 4×5: parado, andando, ataque, golpeado, caído ajoelhado apoiado na
+  arma — sem costas/perfil/vista de cima e sem deitado), cut-ins de
+  habilidades/magias (composição dinâmica tipo Grand Chase/Elsword desenhada
+  nesse estilo, em exibição na parte das Habilidades) e a arte vitruviana do
+  inventário começam a ser gerados sozinhos em segundo plano, sem precisar
+  pedir no chat. Foto enviada pelo jogador tem prioridade no retrato.
+- **Trocar a foto atualiza tudo**: sprite, cut-ins e arte vitruviana seguem a
+  foto nova automaticamente. O ícone de arte vira **"Gerar outra arte"**:
+  gera retrato novo seguindo descrição, aparência, sexo, raça/classe e itens
+  equipados (arma/armadura visíveis) + sprite novo seguindo a foto nova, sem
+  apagar a arte atual até a nova entrar. Há também o botão discreto
+  "Cancelar e gerar artes de novo" na ficha.
+- **Inventário com arte vitruviana personalizada**: cada personagem imitando
+  O Homem Vitruviano (personagem adulto 100% nu, como no desenho original de
+  Da Vinci, no círculo e quadrado). Se o gerador não conseguir o nu, plano B:
+  corpo nu com mosaico (pixelização) pequeno só sobre a pequena área íntima
+  censurada — roupa/tecido/manequim não contam como arte final.
+- **Efeitos, condições e buffs completos** (dos PDFs do jogador): condições
+  do Livro Básico (pp. 394–395), magias de suporte/debuff, Fúria/Inspiração/
+  Marca da Presa, venenos e pratos especiais, clima/terrenos, doenças,
+  cobertura/camuflagem/flanco/posição elevada — com modificadores somados na
+  ficha, duração (rodadas/cena/descanso…) e PV temporários, funcionando em
+  combate e fora dele.
+- **Árvore de habilidades com trava de escolha pendente**: subir de nível dá
+  escolha de poder; cumprir requisitos sozinho não desbloqueia nada.
+- **Quadros amarelos só de novidade**: aparecem quando o personagem ganha
+  algo novo (item, habilidade, conquista, NPC etc.), uma vez, e somem assim
+  que o jogador vê o que tem de novo (contador no menu de seções e nas abas
+  do Diário).
+- **Diário da Campanha**: bestiário de criaturas, missões, batalhas e NPCs,
+  com artes de conquistas e missões geradas no estilo Record of Lodoss War.
+- **Wiki de Itens** e catálogos de regras/itens embutidos
+  (`client/src/dados/catalogo-regras.json`, `catalogo-itens.json`), com
+  comparação de itens, **lista de desejos** para a build e venda/descarte de
+  itens do inventário com registro da movimentação.
+- **Sprite no perfil** em quadro grande sem distorção; tocar abre a folha
+  completa em tela cheia com zoom e legenda das 5 linhas.
+
+## Estrutura
+
+```
+client/src/   App.tsx (tela), diario.tsx, efeitos.tsx, retrato.tsx,
+              sprite.tsx, randomizar.ts, novidades.tsx, catálogos e ícones
+server/src/   actions.ts (52 ações do painel), schema.ts (tabelas),
+              criacao-regras.ts (regras de criação compartilhadas),
+              efeitos-catalogo.ts (catálogo de efeitos/condições/buffs)
+drizzle/      migrações 0001–0015 (banco novo nasce vazio, sem personagem)
+space.json    metadados do programa no Muse
+```
+
+O banco nasce **vazio**: nenhum personagem, item ou dado pessoal vem embutido
+no código. Personagens entram pela criação na tela; o mestre registra
+conquistas, Diário, efeitos e artes pelas ações do servidor. O `.gitignore`
+garante que banco (`app.db`), artes geradas (`blobs/`) e histórico interno
+nunca vão para o repositório — só o código do programa.
+
+## Instalação
+
+Veja [INSTALAR.md](INSTALAR.md) — 3 passos, sem esforço.

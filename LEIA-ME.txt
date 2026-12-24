@@ -21,9 +21,12 @@ O que vem no pacote:
 - 1-PROMPT-COMPLETO.txt .... prompt mestre completo (cole e jogue)
 - 2-GUIA-RAPIDO.txt ........ comandos e como funciona cada parte
 - 3-MODELO-SALVAR.txt ...... modelo para guardar/continuar a campanha
-- painel-de-personagens/ ... código do painel (+ ZIP), com INSTALAR.md
-- campo-de-batalha/ ........ código do campo (+ ZIP), com INSTALAR.md
-- mapa-de-arton/ ........... código do mapa (+ ZIP), com INSTALAR.md
+- painel-de-personagens/ ... código atual do painel, com INSTALAR.md
+- campo-de-batalha/ ........ código atual do campo, com INSTALAR.md
+- mapa-de-arton/ ........... código atual do mapa, com INSTALAR.md
+- lib_Completa.json ........ catálogos da criação (raças/classes/etc.)
+- livros/README.md ......... manifesto dos livros/Aventuras Adaptadas
+- referencias/README.md .... referências de design e uso de cada uma
 
 Definições já embutidas, sem você pedir de novo:
 - Campanha nova em mundo aberto, livros mandando (Livro Básico vence),

@@ -955,15 +955,15 @@ html, body { background: #0a1620; overflow-x: clip; }
 .campo .token.curado { animation: cine-token-cura .8s ease both; z-index: 9; }
 @keyframes cine-token-treme {
   0%, 100% { translate: 0 0; }
-  15% { translate: -6px 2px; }
-  35% { translate: 6px -2px; }
-  55% { translate: -4px 1px; }
-  75% { translate: 3px 0; }
+  15% { translate: -2px 1px; }
+  35% { translate: 2px -1px; }
+  55% { translate: -2px 1px; }
+  75% { translate: 1px 0; }
 }
 @keyframes cine-token-esquiva {
   0%, 100% { translate: 0 0; }
-  30% { translate: 16px -6px; }
-  55% { translate: 13px -3px; }
+  30% { translate: 5px -3px; }
+  55% { translate: 4px -2px; }
 }
 @keyframes cine-token-cura {
   0%, 100% { filter: none; }
@@ -1423,15 +1423,15 @@ html, body { background: #0a1620; overflow-x: clip; }
   .campo .hud-tempo-retrato, .campo .hud-tempo-pv > span, .campo .hud-barra-cheio { transition: none; }
 }
 
-/* --- Tokens como sprites animados chibi pixel-art -------------------------
+/* --- Tokens como sprites animados chibi (cel Lodoss) -------------------------
    Personagem cabeçudo de pé sobre a casa, sombra no chão e anel do lado
    nos pés (azul principal, verde aliado, vermelho inimigo, terra neutro).
    Folha 4×5: idle, andando, ataque, golpeado e caído. Selo de PV,
    etiqueta com o nome e cadeado do mestre mantidos. */
 
 .campo .token {
-  width: 70px;
-  height: 76px;
+  width: 44px;
+  height: 44px;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -1443,9 +1443,9 @@ html, body { background: #0a1620; overflow-x: clip; }
   content: "";
   position: absolute;
   left: 50%;
-  bottom: 0;
-  width: 40px;
-  height: 13px;
+  bottom: 1px;
+  width: 34px;
+  height: 10px;
   transform: translateX(-50%);
   border-radius: 50%;
   border: 2px solid #2f6fd0;
@@ -1464,7 +1464,7 @@ html, body { background: #0a1620; overflow-x: clip; }
 .campo .token.neutro::before { border-color: #a98a5c; }
 .campo .token.selecionado { outline: none; z-index: 8; }
 .campo .token.selecionado::before {
-  width: 47px;
+  width: 40px;
   border-color: #f5c542;
   box-shadow: 0 0 0 2px rgba(245, 197, 66, 0.45), 0 0 14px rgba(245, 197, 66, 0.65);
 }
@@ -1482,39 +1482,47 @@ html, body { background: #0a1620; overflow-x: clip; }
   position: absolute;
   inset: 0;
   border-radius: 0;
-  overflow: visible;
+  overflow: hidden;
   z-index: 1;
 }
-.campo .token .pv-badge { top: 0; right: 2px; z-index: 3; }
-.campo .token .cadeado { bottom: 13px; right: 0; z-index: 3; }
-.campo .token .nome-tag { top: 74px; z-index: 3; }
+.campo .token .pv-badge { top: 1px; right: 1px; z-index: 3; }
+.campo .token .cadeado { bottom: 1px; right: 1px; z-index: 3; }
+.campo .token .nome-tag { top: 45px; z-index: 3; }
 
 .campo .sprite-token { position: absolute; inset: 0; display: block; }
 .campo .sprite-sombra {
   position: absolute;
   left: 50%;
-  bottom: 3px;
-  width: 38px;
-  height: 10px;
+  bottom: 1px;
+  width: 34px;
+  height: 9px;
   transform: translateX(-50%);
   border-radius: 50%;
   background: radial-gradient(ellipse at center, rgba(8, 14, 20, 0.42) 0%, rgba(8, 14, 20, 0.16) 58%, transparent 72%);
   filter: blur(1px);
 }
+/* Sprite ocupa a casa inteira (44px): a normalização escala o
+   desenho para preencher o quadrado da casa, sem vazar dela. */
 .campo .sprite-quadro {
   position: absolute;
   left: 0;
-  bottom: 4px;
-  width: 70px;
-  height: 70px;
+  bottom: 0;
+  width: 44px;
+  height: 44px;
   background-repeat: no-repeat;
   background-position-x: 0%;
-  image-rendering: pixelated;
+  /* Sprite em cel clássico (não pixel-art): redução suave. */
+  image-rendering: auto;
   transform-origin: center bottom;
   pointer-events: none;
 }
 .campo .sprite-quadro.animando {
   animation: sprite-quadros var(--sprite-duracao, 1s) var(--sprite-iteracoes, infinite) forwards;
+}
+/* Idle em vai-e-vem (0→1→2→3→2→1→0): sem o salto do último quadro
+   de volta ao primeiro, que lia como teleporte/flicker parado. */
+.campo .sprite-token.estado-idle .sprite-quadro.animando {
+  animation-direction: alternate;
 }
 @keyframes sprite-quadros {
   from { background-position-x: 0%; }
@@ -1527,13 +1535,13 @@ html, body { background: #0a1620; overflow-x: clip; }
 .campo .token.esquiva { animation-name: sprite-token-esquiva; }
 @keyframes sprite-token-esquiva {
   0%, 100% { translate: 0 0; }
-  30% { translate: var(--esquiva-x, 16px) -6px; }
-  55% { translate: calc(var(--esquiva-x, 16px) * 0.8) -3px; }
+  30% { translate: var(--esquiva-x, 5px) -3px; }
+  55% { translate: calc(var(--esquiva-x, 5px) * 0.8) -2px; }
 }
 
 /* Chibi derivado (sem folha enviada): mesmos estados via transformações. */
 .campo .sprite-derivado { background: none; }
-.campo .sprite-chibi { overflow: visible; }
+.campo .sprite-chibi { overflow: hidden; }
 .campo .sprite-chibi .sprite-corpo {
   transform-box: view-box;
   transform-origin: 36px 64px;
@@ -1574,7 +1582,7 @@ html, body { background: #0a1620; overflow-x: clip; }
 }
 @keyframes chibi-ataque-corpo {
   0% { transform: translateX(-3px) rotate(-3deg); }
-  38% { transform: translateX(7px) rotate(4deg); }
+  38% { transform: translateX(4px) rotate(4deg); }
   100% { transform: translateX(0) rotate(0); }
 }
 .campo .sprite-token:not(.sem-animacao) .sprite-chibi.estado-ataque .sprite-braco-arma {
@@ -1590,7 +1598,7 @@ html, body { background: #0a1620; overflow-x: clip; }
 }
 @keyframes chibi-golpeado {
   0% { transform: translateX(0) rotate(0); }
-  22% { transform: translateX(-8px) rotate(-8deg); }
+  22% { transform: translateX(-5px) rotate(-8deg); }
   55% { transform: translateX(-5px) rotate(-5deg); }
   100% { transform: translateX(0) rotate(0); }
 }
@@ -2115,7 +2123,7 @@ html, body { background: #0a1620; overflow-x: clip; }
 
 /* Condições alternando sobre a unidade + contador de caído */
 .campo .condicoes-token {
-  position: absolute; left: -6px; top: -14px; z-index: 5;
+  position: absolute; left: 1px; top: 1px; z-index: 5;
   width: 22px; height: 22px; pointer-events: none;
 }
 .campo .condicao-token {
@@ -2131,7 +2139,7 @@ html, body { background: #0a1620; overflow-x: clip; }
   100% { opacity: 0; transform: translateY(-3px) scale(0.85); }
 }
 .campo .caido-contador {
-  position: absolute; left: 50%; top: -24px; transform: translateX(-50%);
+  position: absolute; left: 50%; top: 1px; transform: translateX(-50%);
   z-index: 6; white-space: nowrap; pointer-events: none;
   background: linear-gradient(180deg, #e05545, #b83a2c); color: #ffffff;
   border: 2px solid #04121c; border-radius: 999px; padding: 1px 9px;
@@ -2598,3 +2606,307 @@ html, body { background: #0a1620; overflow-x: clip; }
   background: rgba(60, 16, 12, 0.92);
 }
 .campo .hud-salvar .hud-botao { min-height: 40px; }
+
+/* =========================================================================
+   DESKTOP + MÓVEL OTIMIZADOS
+   Celular continua minimalista (mapa protagonista, tiras nas bordas);
+   tablet ganha largura e nomes na ordem de turnos; desktop usa as
+   laterais de verdade — turnos com nome à esquerda, comandos em trilho
+   vertical à direita, cartões/rodapé largos no centro, painéis em
+   gaveta lateral e atalhos de teclado. Nada aqui muda sprite, casa ou
+   câmera: só a HUD se rearranja ao redor do campo.
+   ========================================================================= */
+
+/* Base comum: sem zoom de duplo-toque nos botões, sem inflação de texto
+   do navegador móvel, foco de teclado sempre visível. */
+.campo { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+.campo button { touch-action: manipulation; }
+.campo button:focus-visible {
+  outline: 3px solid #ffd968; outline-offset: 2px;
+}
+/* Nome na ordem de turnos e dica de atalhos: só tela larga. */
+.campo .hud-tempo-nome-largo { display: none; }
+.campo .hud-atalhos { display: none; }
+
+/* Áreas seguras laterais (celular deitado com notch): HUD nunca fica
+   embaixo da câmera/borda curva. */
+.campo .hud-base {
+  padding-left: max(6px, var(--twsa-safe-area-inset-left, 0px));
+  padding-right: max(6px, var(--twsa-safe-area-inset-right, 0px));
+}
+.campo .hud-topo-esq { left: max(6px, var(--twsa-safe-area-inset-left, 0px)); }
+.campo .hud-topo-dir { right: max(6px, var(--twsa-safe-area-inset-right, 0px)); }
+.campo .hud-tempo { left: max(6px, var(--twsa-safe-area-inset-left, 0px)); }
+
+/* Toque: alvos de pelo menos 44px onde o dedo manda. */
+@media (pointer: coarse) {
+  .campo .hud-rodape-botao { min-height: 44px; }
+  .campo .hud-tempo-item { min-width: 48px; min-height: 48px; }
+  .campo .hud-botao.largo { min-height: 52px; }
+}
+
+/* Celular pequeno (≤380px): rótulos inteiros sem espremer as barras. */
+@media (max-width: 380px) {
+  .campo .hud-topo-esq { max-width: 38vw; }
+  .campo .hud-topo-dir { max-width: 52vw; }
+  .campo .hud-instrucao { font-size: 11.5px; padding: 4px 10px; }
+  .campo .hud-comandos .hud-botao { font-size: 12px; }
+  .campo .hud-rodape-botao { font-size: 10px; }
+  .campo .hud-retrato { width: 38px; height: 38px; min-height: 38px; flex-basis: 38px; }
+  .campo .hud-nome { font-size: 13px; }
+  .campo .hud-barra-num { min-width: 36px; font-size: 10.5px; }
+  .campo .hud-stats { font-size: 10px; }
+}
+
+/* Celular deitado (paisagem baixa): a base encolhe para o mapa respirar
+   — comandos/cartão/rodapé compactos e centrados, turnos menores. */
+@media (max-width: 1023px) and (max-height: 520px) and (orientation: landscape) {
+  .campo .hud-topo-esq, .campo .hud-topo-dir { top: 4px; padding: 3px 10px; }
+  .campo .hud-cena, .campo .hud-terreno { font-size: 11px; }
+  .campo .hud-instrucao {
+    top: 4px; max-width: 44vw; font-size: 11.5px; padding: 3px 12px;
+  }
+  .campo .hud-faixa-habilidade { top: 40px; font-size: 12.5px; padding: 4px 14px; }
+  .campo .faixa-turno { top: 40px; }
+  .campo .hud-tempo { top: 44px; gap: 1px; max-height: calc(100% - 170px); }
+  .campo .hud-tempo-item { min-width: 42px; min-height: 42px; padding: 2px; }
+  .campo .hud-tempo-retrato { width: 28px; height: 28px; }
+  .campo .hud-tempo-item.vez .hud-tempo-retrato { width: 38px; height: 38px; }
+  .campo .hud-base { gap: 3px; padding-bottom: 4px; }
+  .campo .hud-comandos, .campo .hud-cartoes, .campo .hud-rodape {
+    width: min(640px, 76vw); max-width: min(640px, 76vw);
+  }
+  .campo .hud-comandos .hud-botao { min-height: 42px; font-size: 12.5px; padding: 4px 6px; }
+  .campo .hud-cartao { padding: 4px 10px 5px 5px; }
+  .campo .hud-retrato { width: 36px; height: 36px; min-height: 36px; flex-basis: 36px; }
+  .campo .hud-nome { font-size: 13px; }
+  .campo .hud-stats { display: none; }
+  .campo .hud-barra-linha { margin-top: 1px; }
+  .campo .hud-rodape-botao { min-height: 38px; font-size: 11px; }
+  .campo .hud-agir, .campo .hud-submenu, .campo .hud-confirmar, .campo .hud-contra {
+    width: min(640px, 88vw); max-width: min(640px, 88vw); max-height: 52dvh;
+  }
+  .campo .hud-painel, .campo .hud-log {
+    width: min(600px, 94vw); max-height: 88dvh; left: auto;
+    border-radius: 16px 0 0 0;
+  }
+}
+
+/* Tablet (641–1023px): tiras mais largas, nomes na ordem de turnos e
+   painéis em gaveta lateral em vez de folha inferior. */
+@media (min-width: 641px) and (max-width: 1023px) {
+  .campo .hud-comandos, .campo .hud-agir, .campo .hud-submenu,
+  .campo .hud-confirmar, .campo .hud-contra {
+    width: min(760px, 94vw); max-width: min(760px, 94vw);
+  }
+  .campo .hud-cartoes, .campo .hud-rodape {
+    width: min(820px, 96vw); max-width: min(820px, 96vw);
+  }
+  .campo .hud-comandos .hud-botao { min-height: 52px; font-size: 14.5px; }
+  .campo .hud-rodape-botao { min-height: 44px; font-size: 13px; }
+  .campo .hud-tempo { top: 88px; gap: 4px; }
+  .campo .hud-tempo-item {
+    display: flex; align-items: center; gap: 7px;
+    min-height: 50px; padding: 3px 12px 3px 4px; border-radius: 999px;
+    background: rgba(8, 20, 29, 0.72); border: 1px solid rgba(96, 178, 205, 0.35);
+  }
+  .campo .hud-tempo-nome-largo {
+    display: inline-block; max-width: 132px;
+    color: #eafcff; font-size: 12.5px; font-weight: 700; line-height: 1.15;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .campo .hud-painel, .campo .hud-log {
+    top: 12px; bottom: 12px; right: 12px; left: auto;
+    width: min(440px, 62vw); max-height: none; border-radius: 16px;
+  }
+  .campo .hud-instrucao { max-width: min(600px, 56vw); font-size: 13px; }
+}
+
+/* Desktop (≥1024px): laterais trabalhando — turnos com nome à esquerda,
+   comandos em trilho vertical à direita, submenu ao lado do trilho,
+   cartões e rodapé largos no centro, gavetas laterais e dica de
+   atalhos. O centro da tela fica livre para o campo e a cinematográfica. */
+@media (min-width: 1024px) {
+  .campo .hud-topo-esq { left: 16px; top: 14px; max-width: 26vw; padding: 6px 14px; }
+  .campo .hud-topo-dir { right: 16px; top: 14px; max-width: 26vw; padding: 6px 14px; }
+  .campo .hud-cena { font-size: 14px; }
+  .campo .hud-terreno { font-size: 13px; }
+  .campo .hud-instrucao {
+    top: 14px; max-width: min(640px, 42vw);
+    font-size: 14px; padding: 7px 20px;
+  }
+  .campo .hud-faixa-habilidade { top: 64px; font-size: 15px; padding: 7px 20px; }
+  .campo .faixa-turno { top: 64px; }
+
+  /* Ordem de turnos: pílulas com retrato + nome + PV. */
+  .campo .hud-tempo {
+    left: 16px; top: 96px; gap: 5px;
+    max-height: calc(100% - 300px);
+  }
+  .campo .hud-tempo-item {
+    display: flex; align-items: center; gap: 8px;
+    min-width: 0; min-height: 54px; padding: 4px 14px 4px 5px;
+    border-radius: 999px; text-align: left;
+    background: rgba(8, 20, 29, 0.78);
+    border: 1px solid rgba(96, 178, 205, 0.4);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  }
+  .campo .hud-tempo-item.vez {
+    border-color: rgba(255, 217, 104, 0.85);
+    background: rgba(20, 32, 48, 0.9);
+  }
+  .campo .hud-tempo-retrato { width: 40px; height: 40px; }
+  .campo .hud-tempo-item.vez .hud-tempo-retrato { width: 52px; height: 52px; }
+  .campo .hud-tempo-pv { width: 40px; }
+  .campo .hud-tempo-item.vez .hud-tempo-pv { width: 50px; }
+  .campo .hud-tempo-nome-largo {
+    display: inline-block; max-width: 150px;
+    color: #eafcff; font-size: 13px; font-weight: 700; line-height: 1.15;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .campo .hud-tempo-item.vez .hud-tempo-nome-largo { color: #ffd968; font-size: 14px; }
+
+  /* Comandos: trilho vertical na direita, sempre ao alcance do mouse. */
+  .campo .hud-comandos {
+    position: fixed; right: 16px; top: 50%; transform: translateY(-50%);
+    width: 172px; max-width: 172px;
+    flex-direction: column; flex-wrap: nowrap; overflow: visible; gap: 6px;
+    padding: 8px; border-radius: 16px; z-index: 26;
+    background: rgba(8, 20, 29, 0.82);
+    border: 1px solid rgba(96, 178, 205, 0.45);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  }
+  .campo .hud-comandos .hud-botao {
+    flex: 0 0 auto; width: 100%; min-height: 52px;
+    justify-content: flex-start; padding: 8px 14px;
+    font-size: 15px; white-space: nowrap;
+  }
+  /* Agir/habilidades/bolsa: painel ao lado do trilho, altura generosa. */
+  .campo .hud-agir, .campo .hud-submenu {
+    position: fixed; right: 200px; top: 50%; transform: translateY(-50%);
+    width: min(400px, 36vw); max-width: min(400px, 36vw);
+    max-height: min(76dvh, 680px); z-index: 26;
+    padding: 10px; border-radius: 16px;
+  }
+  .campo .hud-botao.largo { min-height: 54px; font-size: 14.5px; }
+  /* Prévia/contra-ataque: folha baixa larga no centro, mapa visível. */
+  .campo .hud-confirmar, .campo .hud-contra {
+    width: min(700px, calc(100vw - 440px));
+    max-width: min(700px, calc(100vw - 440px));
+    max-height: 42dvh;
+  }
+  .campo .hud-confirmar p { font-size: 15px; }
+  .campo .previa-linha dd { font-size: 13px; }
+
+  /* Base central larga, sem invadir os trilhos laterais. */
+  .campo .hud-base { gap: 6px; padding-left: 16px; padding-right: 16px; }
+  .campo .hud-mensagem { max-width: min(760px, calc(100vw - 440px)); font-size: 13px; }
+  .campo .hud-cartoes, .campo .hud-rodape {
+    width: min(900px, calc(100vw - 440px));
+    max-width: min(900px, calc(100vw - 440px));
+  }
+  .campo .hud-cartao { padding: 8px 14px 10px 8px; gap: 10px; border-radius: 14px; }
+  .campo .hud-retrato { width: 64px; height: 64px; min-height: 64px; flex-basis: 64px; }
+  .campo .hud-nome { font-size: 16.5px; }
+  /* Desktop tem espaço: classe e condições voltam ao cartão. */
+  .campo .hud-classe { display: block; font-size: 12px; }
+  .campo .hud-condicoes { display: block; }
+  .campo .hud-barra { height: 10px; }
+  .campo .hud-barra-num { min-width: 56px; font-size: 13px; }
+  .campo .hud-stats { font-size: 12px; white-space: normal; }
+  .campo .hud-rodape-botao {
+    /* Cresce conforme o rótulo: com o botão Descanso (9 no rodapé)
+       ninguém trunca — os curtos cedem espaço para os longos. */
+    flex: 1 1 auto;
+    min-height: 44px; padding: 6px 10px; font-size: 13.5px; border-radius: 999px;
+  }
+  .campo .hud-atalhos {
+    display: block; pointer-events: none; margin: 0;
+    max-width: min(900px, calc(100vw - 440px));
+    text-align: center; font-size: 11.5px; font-weight: 600;
+    color: rgba(234, 252, 255, 0.78);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  }
+
+  /* Ficha/registro/mapa/descanso: gaveta lateral de altura cheia. */
+  .campo .hud-painel, .campo .hud-log {
+    top: 76px; bottom: 16px; right: 16px; left: auto;
+    width: min(460px, 40vw); max-height: none;
+    border-radius: 16px; padding: 14px 16px 16px;
+    font-size: 14px;
+  }
+  .campo .hud-log-corpo { font-size: 14.5px; }
+  .campo .hud-ficha-retrato { width: 68px; height: 68px; }
+
+  /* Cut-in e dado acompanham a tela grande. */
+  .campo .cine-cutin { width: min(38vw, 560px); }
+  .campo .cine-cutin-habilidade { font-size: clamp(34px, 3.4vw, 52px); }
+
+  /* Fim de combate e campo vazio: painel centrado, sem folha inferior. */
+  .campo .hud-fim { justify-content: center; align-items: center; padding: 24px; }
+  .campo .hud-fim-painel {
+    width: min(580px, 92vw); max-width: min(580px, 92vw);
+    border-radius: 20px; padding: 24px 28px;
+  }
+}
+
+/* Mouse: hover claro em tudo que clica; nada de hover grudado no toque. */
+@media (hover: hover) and (pointer: fine) {
+  .campo .hud-botao:hover:not(:disabled),
+  .campo .hud-rodape-botao:hover:not(:disabled) {
+    filter: brightness(1.18); border-color: rgba(255, 217, 104, 0.8);
+  }
+  .campo .hud-tempo-item:hover { filter: brightness(1.15); }
+  .campo .celula:hover { filter: brightness(1.08); }
+}
+
+/* Rodapé do celular com 9 botões (Descanso fora de combate): Registro e
+   Descanso ganham largura dos vizinhos curtos e nada trunca. */
+@media (max-width: 640px) {
+  .campo .hud-rodape:has(> :nth-child(9)) .hud-rodape-botao {
+    font-size: 10px; padding-left: 1px; padding-right: 1px;
+  }
+  .campo .hud-rodape:has(> :nth-child(9)) .hud-rodape-botao:nth-child(5) { flex-grow: 1.45; }
+  .campo .hud-rodape:has(> :nth-child(9)) .hud-rodape-botao:last-child { flex-grow: 1.8; }
+}
+
+/* Painel de Efeitos: folha inferior com catálogo do Livro Básico
+   (condições, buffs, debuffs, venenos, doenças e perigos). */
+.campo .hud-efeitos {
+  left: 50%; bottom: 0; transform: translateX(-50%);
+  width: min(680px, 100vw); max-height: calc(100% - 120px);
+  border-radius: 16px 16px 0 0; z-index: 30;
+}
+.campo .hud-efeitos-alvos, .campo .hud-efeitos-abas {
+  display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px;
+}
+.campo .hud-efeitos-ativos-titulo { margin-top: 10px; }
+.campo .hud-efeitos-resumo { color: #ffd968; font-weight: 600; }
+.campo .hud-efeitos-ativos {
+  list-style: none; margin: 6px 0 0; padding: 0;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.campo .hud-efeitos-ativos li {
+  display: flex; align-items: center; gap: 8px;
+  background: rgba(255,255,255,.05); border: 1px solid rgba(160,190,235,.3);
+  border-radius: 10px; padding: 6px 8px;
+}
+.campo .hud-efeitos-ativos .hud-item-texto { flex: 1; min-width: 0; }
+.campo .hud-efeitos-controles {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-top: 12px;
+}
+.campo .hud-efeitos-duracao {
+  display: flex; flex-direction: column; gap: 3px; font-size: 12px; opacity: .9;
+}
+.campo .hud-efeitos-busca {
+  flex: 1 1 180px; min-height: 40px; border-radius: 10px; padding: 8px 10px;
+  background: rgba(255,255,255,.08); color: inherit;
+  border: 1px solid rgba(160,190,235,.45); font-size: 14px;
+}
+.campo .hud-efeitos-catalogo {
+  display: grid; grid-template-columns: 1fr; gap: 6px; margin-top: 10px;
+}
+@media (min-width: 900px) {
+  .campo .hud-efeitos { width: min(860px, 96vw); }
+  .campo .hud-efeitos-catalogo { grid-template-columns: 1fr 1fr; }
+}

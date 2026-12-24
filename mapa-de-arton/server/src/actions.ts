@@ -25,7 +25,13 @@ const stateResponse = z.object({
     id: z.number(), name: z.string(), kind: z.string(),
     x: z.number(), y: z.number(), description: z.string(),
   })),
+  party: z.array(z.object({
+    id: z.number(), name: z.string(), headStyle: z.string(),
+    headUrl: z.string().nullable(), isMain: z.boolean(),
+  })),
 });
+
+const headStyle = z.enum(["guerreiro", "maga", "elfa", "anao", "ladino", "cleriga", "barbaro", "druida"]);
 
 export const Actions = {
   getState: defineAction({
@@ -38,6 +44,13 @@ export const Actions = {
       const marks = await db.select().from(schema.placeMarks);
       const pinRows = await db.select().from(schema.pins).orderBy(asc(schema.pins.id));
       const custom = await db.select().from(schema.customPlaces).orderBy(asc(schema.customPlaces.id));
+      const partyRows = await db.select().from(schema.partyMembers)
+        .orderBy(asc(schema.partyMembers.sortOrder), asc(schema.partyMembers.id));
+      const party = await Promise.all(partyRows.map(async (m) => ({
+        id: m.id, name: m.name, headStyle: m.headStyle,
+        headUrl: m.headBlobKey ? await ctx.blobs.getUrl(m.headBlobKey) : null,
+        isMain: m.isMain === 1,
+      })));
       return {
         characterName: player?.characterName ?? "",
         currentPlaceId: player?.currentPlaceId ?? null,
@@ -46,6 +59,7 @@ export const Actions = {
         marks: marks.map((m) => ({ placeId: m.placeId, status: m.status, note: m.note, danger: m.danger, services: m.services, rumor: m.rumor })),
         pins: pinRows.map((p) => ({ id: p.id, title: p.title, kind: p.kind, placeId: p.placeId, x: p.x, y: p.y, status: p.status, note: p.note, boardMissionId: p.boardMissionId })),
         customPlaces: custom.map((c) => ({ id: c.id, name: c.name, kind: c.kind, x: c.x, y: c.y, description: c.description })),
+        party,
       };
     },
   }),
@@ -58,6 +72,13 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       await db.insert(schema.playerState).values({ id: 1, characterName: args.name, updatedAt: new Date() })
         .onConflictDoUpdate({ target: schema.playerState.id, set: { characterName: args.name, updatedAt: new Date() } });
+      // O principal da party é o personagem: nome novo entra na cabecinha dele.
+      const [main] = await db.select().from(schema.partyMembers).where(eq(schema.partyMembers.isMain, 1));
+      if (main) {
+        if (args.name) await db.update(schema.partyMembers).set({ name: args.name }).where(eq(schema.partyMembers.id, main.id));
+      } else if (args.name) {
+        await db.insert(schema.partyMembers).values({ name: args.name, isMain: 1, sortOrder: 0 });
+      }
       ctx.invalidateQueries();
       return { ok: true };
     },
@@ -199,4 +220,106 @@ export const Actions = {
       return { ok: true };
     },
   }),
+  addPartyMember: defineAction({
+    description: "Adiciona um companheiro à party do mapa, com sua cabecinha adesivo chibi (estilo pronto) junto do personagem principal no marcador de posição.",
+    request: z.object({ name: z.string().trim().min(1).max(60), headStyle }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const existing = await db.select().from(schema.partyMembers);
+      const isMain = existing.length === 0;
+      const [row] = await db.insert(schema.partyMembers)
+        .values({ name: args.name, headStyle: args.headStyle, isMain: isMain ? 1 : 0, sortOrder: existing.length })
+        .returning({ id: schema.partyMembers.id });
+      if (!row) throw new Error("Não foi possível adicionar à party.");
+      if (isMain) {
+        await db.insert(schema.playerState).values({ id: 1, characterName: args.name, updatedAt: new Date() })
+          .onConflictDoUpdate({ target: schema.playerState.id, set: { characterName: args.name, updatedAt: new Date() } });
+      }
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  updatePartyMember: defineAction({
+    description: "Renomeia um membro da party ou troca o estilo da cabecinha dele no mapa.",
+    request: z.object({ id: z.number().int().positive(), name: z.string().trim().min(1).max(60), headStyle }),
+    response: ok,
+    async handler(ctx, args): Promise<z.infer<typeof ok>> {
+      const db = ctx.db<typeof schema>();
+      const [member] = await db.select().from(schema.partyMembers).where(eq(schema.partyMembers.id, args.id));
+      await db.update(schema.partyMembers)
+        .set({ name: args.name, headStyle: args.headStyle })
+        .where(eq(schema.partyMembers.id, args.id));
+      if (member?.isMain === 1) {
+        await db.insert(schema.playerState).values({ id: 1, characterName: args.name, updatedAt: new Date() })
+          .onConflictDoUpdate({ target: schema.playerState.id, set: { characterName: args.name, updatedAt: new Date() } });
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  setPartyHead: defineAction({
+    description: "Define (ou remove, com dataBase64 nulo) a arte própria da cabecinha de um membro da party, exibida recortada em círculo no marcador de posição.",
+    request: z.object({
+      id: z.number().int().positive(),
+      dataBase64: z.string().max(3_000_000).nullable(),
+      mimeType: z.enum(["image/png", "image/jpeg", "image/webp"]).nullable(),
+    }),
+    response: ok,
+    async handler(ctx, args): Promise<z.infer<typeof ok>> {
+      const db = ctx.db<typeof schema>();
+      if (!args.dataBase64 || !args.mimeType) {
+        await db.update(schema.partyMembers).set({ headBlobKey: null }).where(eq(schema.partyMembers.id, args.id));
+      } else {
+        const ext = args.mimeType === "image/png" ? "png" : args.mimeType === "image/webp" ? "webp" : "jpg";
+        const key = `party/cabeca-${args.id}-${Date.now()}.${ext}`;
+        const bytes = Uint8Array.from(atob(args.dataBase64), (c) => c.charCodeAt(0));
+        await ctx.blobs.put(key, bytes, { contentType: args.mimeType });
+        await db.update(schema.partyMembers).set({ headBlobKey: key }).where(eq(schema.partyMembers.id, args.id));
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  montarPartyDoPainel: defineAction({
+    description: "Monta a party do mapa com os personagens do Painel de Personagens desta campanha, cada um com sua cabecinha adesivo chibi; só age se a party estiver vazia. Instalação nova nasce com a party vazia.",
+    request: z.object({}),
+    response: ok,
+    async handler(ctx): Promise<z.infer<typeof ok>> {
+      const db = ctx.db<typeof schema>();
+      const existing = await db.select().from(schema.partyMembers);
+      if (existing.length > 0) return { ok: true };
+      // Sem membros embutidos: o mestre adiciona principal e companheiros
+      // da campanha atual (addPartyMember/setCharacter) ao começar.
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  deletePartyMember: defineAction({
+    description: "Remove um membro da party do mapa; se for o principal, o próximo companheiro vira o principal.",
+    request: z.object({ id: z.number().int().positive() }),
+    response: ok,
+    async handler(ctx, args): Promise<z.infer<typeof ok>> {
+      const db = ctx.db<typeof schema>();
+      const [member] = await db.select().from(schema.partyMembers).where(eq(schema.partyMembers.id, args.id));
+      await db.delete(schema.partyMembers).where(eq(schema.partyMembers.id, args.id));
+      if (member?.isMain === 1) {
+        const [next] = await db.select().from(schema.partyMembers)
+          .orderBy(asc(schema.partyMembers.sortOrder), asc(schema.partyMembers.id));
+        if (next) {
+          await db.update(schema.partyMembers).set({ isMain: 1 }).where(eq(schema.partyMembers.id, next.id));
+        }
+        await db.insert(schema.playerState)
+          .values({ id: 1, characterName: next?.name ?? "", updatedAt: new Date() })
+          .onConflictDoUpdate({ target: schema.playerState.id, set: { characterName: next?.name ?? "", updatedAt: new Date() } });
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
 } satisfies ActionsModule;

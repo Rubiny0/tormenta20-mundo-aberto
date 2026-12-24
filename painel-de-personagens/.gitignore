@@ -1,0 +1,24 @@
+# Exportação para o GitHub: só o código do programa, do jeito que está
+# rodando. Banco, artes geradas e histórico da campanha de quem usa NÃO
+# vão para o repositório — cada instalação nasce com banco novo e vazio.
+
+# Dados de quem joga (personagens, inventário, Diário, artes geradas)
+app.db
+app.db-shm
+app.db-wal
+blobs/
+
+# Histórico interno de desenvolvimento (não é parte do programa)
+DATA-PLAN.md
+audits/
+.harness/
+.xmds-icon
+
+# Build e dependências instaladas (o Muse remonta na instalação)
+node_modules/
+client/dist/
+server/dist/
+.space-build/
+.space-build-cloudflare/
+.space-build-cvm/
+bun.lock

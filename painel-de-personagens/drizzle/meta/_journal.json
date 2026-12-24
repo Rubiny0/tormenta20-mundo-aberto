@@ -8,6 +8,104 @@
       "when": 1798040386103,
       "tag": "0001_painel_personagens",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1798052013870,
+      "tag": "0002_arte_pendente_do_mestre",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798052702118,
+      "tag": "0003_sexo_do_personagem",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1798054482616,
+      "tag": "0004_sprite_pendente_ao_trocar_foto",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798054630269,
+      "tag": "0005_nova_arte_pedida_pelo_jogador",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798055580876,
+      "tag": "0006_cut_in_de_habilidade_e_magia",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798058592474,
+      "tag": "0007_cut_in_pendente_ao_trocar_foto",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1798064647041,
+      "tag": "0008_efeitos_condicoes_e_buffs_ativos",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798065221131,
+      "tag": "0009_vitruviano_personalizado_do_inventario",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1798065493611,
+      "tag": "0010_vitruviano_100_por_cento_nu",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1798067195703,
+      "tag": "0011_vitruviano_mosaico_de_reserva",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1798067691410,
+      "tag": "0012_artes_no_estilo_record_of_lodoss_war",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1798068880999,
+      "tag": "0013_geracao_vitruviano_cancelar_e_recomecar",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1798069530768,
+      "tag": "0014_quadro_amarelo_de_novidade",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1798069530768,
+      "tag": "0015_arte_da_conquista",
+      "breakpoints": true
     }
   ]
 }

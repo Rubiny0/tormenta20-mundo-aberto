@@ -13,3 +13,6 @@ nenhuma campanha.
 **Para instalar no seu Muse, siga o [INSTALAR.md](INSTALAR.md)** —
 ele traz o passo a passo e o pedido pronto para colar, a lista de
 ações do servidor e o formato das artes dos seus personagens.
+
+Exportação do código atual em 2026-12-23, sem dados de campanha nem
+binários: ver `ASSETS-BINARIOS.txt` e o fim do `INSTALAR.md`.

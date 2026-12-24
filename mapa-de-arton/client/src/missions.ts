@@ -1,6 +1,8 @@
-// Missões secundárias do Mural: as 34 do documento do jogador
-// "Aventuras Adaptadas para Tormenta RPG" (níveis 1–14) e as 4 aventuras de
-// "Só Aventuras vol. 4" (livro enviado pelo jogador; cartazes nº 35–38).
+// Missões secundárias do Mural: só as 34 do documento do jogador
+// "Aventuras Adaptadas para Tormenta RPG" (níveis 1–14), passadas por NPCs
+// ou pegas no mural. As aventuras dos livros Só Aventuras vol. 1–4 NÃO são
+// cartazes: são missões principais que acontecem espontaneamente pelo
+// mundo, introduzidas pelo mestre (regra da mesa; ver prompt.ts).
 // Só entra aqui o que o contratante anunciaria no cartaz: título, nível
 // recomendado, dificuldade, duração, gancho, objetivo e recompensa anunciada.
 // Encontros, antagonista oculto e reviravolta são segredo do mestre e NÃO
@@ -21,7 +23,6 @@ export interface BoardMission {
   objective: string;
   reward: string;
   placeId: string;
-  source?: string; // origem do cartaz; sem isto, é do documento de aventuras adaptadas
 }
 
 export const BOARD_MISSIONS: BoardMission[] = [
@@ -161,20 +162,4 @@ export const BOARD_MISSIONS: BoardMission[] = [
     hook: "Uma cidade espelhada aparece no horizonte ao anoitecer. Quem entra vê a si mesmo vivendo uma vida diferente.",
     objective: "Atravessar a cidade espelhada e encontrar a saída.",
     reward: "3.500 PO, Escudo Pesado +2 (4.000 PO) e 3.800 XP." },
-  { id: "ar-molhado", n: 35, title: "Ar Molhado", levelMin: 1, levelMax: 1, difficulty: "Média", sessions: "cerca de 2 sessões", placeId: "hongari", source: "Só Aventuras vol. 4",
-    hook: "Vila Marlim, aldeia litorânea de halflings na Enseada dos Selakos, vem sendo atacada à noite por monstros saídos do mar. O prefeito Berto procura aventureiros com urgência.",
-    objective: "Proteger Vila Marlim, descobrir a origem dos ataques e fazê-los parar.",
-    reward: "Pelo menos 100 TO por aventureiro, pagos pelo prefeito Berto." },
-  { id: "casamento-sombrio", n: 36, title: "Casamento Sombrio", levelMin: 1, levelMax: 1, difficulty: "Média", sessions: "aventura curta", placeId: "tollon", source: "Só Aventuras vol. 4",
-    hook: "Num templo isolado na fronteira entre Tollon e as Montanhas Uivantes, em pleno inverno, um jovem casal pede ajuda para se casar longe dos olhos de quem manda na região.",
-    objective: "Ajudar Bryann e Yrene a realizar o casamento em segurança.",
-    reward: "Abrigo e comida no templo durante a nevasca, e a gratidão da clériga — pagamento a combinar." },
-  { id: "entre-o-ceu-e-a-terra", n: 37, title: "Entre o Céu e a Terra — Adeus... E Obrigado pelos Gog'Magogues", levelMin: 7, levelMax: 9, difficulty: "Difícil", sessions: "aventura longa", placeId: "petrynia", source: "Só Aventuras vol. 4",
-    hook: "Um estranho objeto luminoso foi visto caindo dos céus rumo às Montanhas Kenora, em Petrynia. Um velho nobre petryniano, Raposo Duchov, quer saber o que caiu — e contrata aventureiros para ir até lá.",
-    objective: "Alcançar o local da queda nas Montanhas Kenora e trazer informações e o que for encontrado, acompanhados pelo mordomo do contratante.",
-    reward: "2.500 TO por aventureiro, mais despesas de viagem — valor negociável." },
-  { id: "espelho-de-karahmir", n: 38, title: "O Espelho de Karahmir", levelMin: 7, levelMax: 9, difficulty: "Difícil", sessions: "aventura longa", placeId: "deheon", source: "Só Aventuras vol. 4",
-    hook: "O nobre Bartos procura aventureiros experientes para recuperar um artefato antigo e valioso: um espelho enorme, de metal desconhecido e moldura de madeira petrificada, escondido longe daqui.",
-    objective: "Recuperar o Espelho de Karahmir e entregá-lo a Bartos.",
-    reward: "6.000 TO ao grupo, pagos na entrega do artefato." },
 ];

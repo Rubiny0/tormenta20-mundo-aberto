@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
+import { SafeAreaTopScrim, fileToBase64 } from "@hatch/space-sdk/client";
 import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
 import type { Actions } from "../../server/src/actions";
 import { api, type ApiResponse } from "./api";
@@ -11,6 +11,7 @@ import { BOARD_MISSIONS, type BoardMission, type Difficulty } from "./missions";
 import { MASTER_PROMPT } from "./prompt";
 import mapaArton from "./assets/mapa-arton.jpg";
 import { ICONS, type IconName } from "./sprites";
+import { HEAD_STYLES, ChibiHead, ChibiHeadArt, PartyHeads, asHeadStyle, panelHeadFor, type PartyMemberLike } from "./chibi";
 
 // Ícone pixel-art das folhas enviadas pelo jogador (itens/armas/armaduras/UI flat)
 function Icon({ name, size = 20, className = "" }: { name: IconName; size?: number; className?: string }) {
@@ -30,6 +31,13 @@ const PLACE_ICON: Record<Place["kind"], IconName> = { reino: "crown", cidade: "h
 type State = ApiResponse<typeof api, "getState">;
 type Pin = State["pins"][number];
 type Mark = State["marks"][number];
+
+// Party efetiva: principal primeiro; sem party salva, o personagem sozinho
+// (ou "Você") já ganha sua cabecinha no mapa.
+function effectiveParty(data: State): PartyMemberLike[] {
+  if (data.party.length) return [...data.party].sort((a, b) => Number(b.isMain) - Number(a.isMain));
+  return [{ id: 0, name: data.characterName || "Você", headStyle: "guerreiro", headUrl: null, isMain: true }];
+}
 
 const PIN_KINDS = [
   { id: "missao", label: "Missão", icon: "swordsCross", color: "#c0392b" },
@@ -109,19 +117,22 @@ export function App() {
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
       <SafeAreaTopScrim backgroundColor="var(--bg)" />
-      <main className="mx-auto max-w-5xl px-3 pb-24">
-        <header className="hud-panel relative mt-3 px-4 pb-3 pt-3 text-center">
+      <main className="mx-auto w-full max-w-5xl px-3 pb-24 sm:px-4 lg:max-w-[1440px] lg:px-6 lg:pb-10 xl:px-8">
+        <header className="hud-panel relative mt-2 px-4 pb-3 pt-3 text-center lg:mt-4 lg:pb-4">
           <Corners />
           <p className="font-display flex items-center justify-center gap-2 text-[12px] font-semibold tracking-[0.35em] text-[var(--accent)]">
             <span className="diamond" aria-hidden /> TORMENTA 20 · MUNDO ABERTO <span className="diamond" aria-hidden />
           </p>
-          <h1 className="font-display flex items-center justify-center gap-2 text-3xl font-bold uppercase tracking-wide">
+          <h1 className="font-display flex items-center justify-center gap-2 text-3xl font-bold uppercase tracking-wide lg:text-4xl">
             <Icon name="compassBlue" size={30} /> Arton <Icon name="swordGold" size={30} />
           </h1>
           <img src={ICONS.uiSliderBlue} alt="" aria-hidden className="pixel mx-auto mt-1 h-2.5 w-44 object-fill opacity-90" />
+          {data && data.party.length > 0 && (
+            <div className="mt-1 flex justify-center"><PartyHeads party={effectiveParty(data)} size={40} /></div>
+          )}
           <p className="mt-1 text-[13px] italic leading-snug text-[var(--dim)]">
             {data?.characterName
-              ? <>{data.characterName}{currentPlace ? <> está em <strong className="not-italic">{currentPlace.name}</strong></> : data?.posX != null ? " está em algum lugar dos ermos" : " ainda não foi jogado no mundo"}</>
+              ? <>{effectiveParty(data).map((m) => m.name).join(", ")}{currentPlace ? <> {data.party.length > 1 ? "estão" : "está"} em <strong className="not-italic">{currentPlace.name}</strong></> : data?.posX != null ? " em algum lugar dos ermos" : " ainda não foi jogado no mundo"}</>
               : "Crie seu personagem, escolha onde ele desperta — e o mundo é seu."}
           </p>
         </header>
@@ -131,10 +142,10 @@ export function App() {
 
         {data && (
           <>
-            <div className="mb-2 mt-2 grid grid-cols-6 gap-1" role="tablist" aria-label="Seções do mapa">
+            <div className="sticky top-2 z-30 mb-2 mt-2 grid grid-cols-6 gap-1 rounded-lg bg-[rgba(4,22,31,0.82)] p-1 shadow-[0_8px_20px_rgba(0,0,0,0.35)] backdrop-blur-md lg:top-3 lg:gap-2" role="tablist" aria-label="Seções do mapa">
               {([["mapa", "Mapa", "compassBlue"], ["lugares", "Lugares", "crown"], ["mural", "Mural", "scroll"], ["missoes", `Missões (${data.pins.filter((p) => p.status === "ativa").length})`, "swordsCross"], ["rota", "Rota", "compassRose"], ["prompt", "Prompt", "bookPurple"]] as [Tab, string, IconName][]).map(([t, label, icon]) => (
                 <button key={t} role="tab" aria-selected={tab === t} aria-label={t === "prompt" ? "Prompt do Mestre" : t === "mural" ? "Mural de Missões" : label} onClick={() => setTab(t)}
-                  className={`hud-btn flex flex-col items-center gap-0.5 rounded-md px-0 py-1.5 font-display text-[10px] font-semibold uppercase tracking-normal sm:text-[12px] ${tab === t ? "bg-[var(--accent)] text-[var(--on-accent)]" : "bg-[var(--surface)] text-[var(--text)]"}`}
+                  className={`hud-btn flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-md px-0 py-2 font-display text-[9px] font-semibold uppercase tracking-[-0.02em] min-[420px]:text-[11px] sm:text-[12px] sm:tracking-normal lg:min-h-[58px] lg:flex-row lg:gap-2 lg:text-[15px] ${tab === t ? "bg-[var(--accent)] text-[var(--on-accent)]" : "bg-[var(--surface)] text-[var(--text)]"}`}
                   style={tab === t ? { backgroundImage: `url(${ICONS.uiPanelCyan})`, backgroundSize: "cover" } : undefined}>
                   <Icon name={icon} size={22} />
                   <span className="whitespace-nowrap">{label}</span>
@@ -145,18 +156,19 @@ export function App() {
             {notice && <p role="status" className="hud-band mb-2 flex items-center gap-2 px-4 py-2 text-sm italic"><Icon name="uiCheckBox" size={18} />{notice}</p>}
 
             {tab === "mapa" && (
-              <>
-                <div className="mb-2 flex flex-wrap items-center gap-1.5" aria-label="Ferramentas do mapa">
+              <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_330px] lg:items-start lg:gap-4">
+                <div className="lg:order-2 lg:sticky lg:top-24">
+                <div className="mb-2 flex flex-wrap items-center gap-1.5 lg:flex-col lg:items-stretch lg:gap-2" aria-label="Ferramentas do mapa">
                   {([["explorar", "Explorar", "magnifier"], ["posicao", "Posição", "starGold"], ["alfinete", "Alfinete", "sword"], ["lugar", "Descobrir", "diamondBlue"]] as [Mode, string, IconName][]).map(([m, label, icon]) => (
                     <button key={m} aria-pressed={mode === m}
                       aria-label={m === "posicao" ? "Marcar minha posição" : m === "alfinete" ? "Fincar alfinete" : m === "lugar" ? "Descobrir lugar" : label}
                       onClick={() => { setMode(m); setPendingPoint(null); }}
-                      className={`hud-btn flex items-center gap-1.5 rounded-md px-2.5 py-1 font-display text-[13px] font-semibold uppercase ${mode === m ? "bg-[var(--gold)] text-[#2a1d05]" : "bg-[var(--surface)]"}`}
+                      className={`hud-btn flex min-h-[44px] items-center gap-1.5 rounded-md px-3 py-1.5 font-display text-[13px] font-semibold uppercase lg:w-full lg:justify-start lg:px-4 lg:text-[15px] ${mode === m ? "bg-[var(--gold)] text-[#2a1d05]" : "bg-[var(--surface)]"}`}
                       style={mode === m ? { backgroundImage: `url(${ICONS.uiPanelOrange})`, backgroundSize: "cover" } : undefined}>
-                      <Icon name={icon} size={18} />{label}
+                      {m === "posicao" && data ? <ChibiHead member={effectiveParty(data)[0]!} size={22} /> : <Icon name={icon} size={18} />}{label}
                     </button>
                   ))}
-                  <label className="ml-auto flex items-center gap-1.5 text-[13px]">
+                  <label className="ml-auto flex min-h-[44px] items-center gap-2 text-[13px] lg:ml-0 lg:px-1 lg:text-sm">
                     <input type="checkbox" checked={fog} onChange={(e) => setFog(e.target.checked)} className="shrink-0 self-center accent-[#14b8d4]" style={{ width: 18, height: 18, minHeight: 18 }} />
                     Névoa
                   </label>
@@ -169,14 +181,18 @@ export function App() {
                   </p>
                 )}
                 <div className="mb-2">
-                  <CharacterBar name={data.characterName} onSave={(n) => setCharacter.mutate(n)} busy={setCharacter.isPending} />
+                  <PartyBar data={data} onSaveName={(n) => setCharacter.mutate(n)} busy={setCharacter.isPending} onChanged={invalidate} onNotice={setNotice} />
                 </div>
+                <div className="hidden lg:block"><Legend party={effectiveParty(data)} /></div>
+                </div>
+                <div className="min-w-0 lg:order-1">
                 <MapView
-                  data={data} marks={marks} fog={fog} selectedId={selectedId}
+                  data={data} party={effectiveParty(data)} marks={marks} fog={fog} selectedId={selectedId}
                   onSelect={(id) => setSelectedId(id)} onTap={onMapTap} mode={mode}
                 />
-                <Legend />
-              </>
+                <div className="lg:hidden"><Legend party={effectiveParty(data)} /></div>
+                </div>
+              </div>
             )}
 
             {tab === "lugares" && (
@@ -185,8 +201,9 @@ export function App() {
                   <Icon name="magnifier" size={20} className="absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input aria-label="Buscar lugar" placeholder="Buscar reino, cidade, região…" value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    className="w-full rounded-md border border-[var(--border)] bg-[var(--surface)] py-2 pl-10 pr-3" />
+                    className="w-full rounded-md border border-[var(--border)] bg-[var(--surface)] py-2.5 pl-10 pr-3 lg:max-w-xl" />
                 </div>
+                <div className="lg:grid lg:grid-cols-2 lg:items-start lg:gap-x-6">
                 {(["Reinado", "Império de Tauron", "Liga Independente", "Além do Reinado"] as const).map((region) => {
                   const list = PLACES.filter((p) => p.region === region && p.name.toLowerCase().includes(search.toLowerCase()));
                   if (!list.length) return null;
@@ -199,14 +216,14 @@ export function App() {
                           const hidden = fog && !m;
                           return (
                             <li key={p.id}>
-                              <button className="flex w-full items-center gap-2 px-3 py-2.5 text-left"
+                              <button className="flex min-h-[52px] w-full items-center gap-2 px-3 py-2.5 text-left transition-colors hover:bg-[rgba(20,184,212,0.12)]"
                                 onClick={() => { setSelectedId(p.id); setTab("mapa"); }}>
                                 <Icon name={PLACE_ICON[p.kind]} size={26} />
                                 <span className="flex-1">
                                   <span className="font-display font-bold">{hidden ? "Terra desconhecida" : p.name}</span>
                                   {!hidden && <span className="block text-sm italic text-[var(--dim)]">{p.epithet}{p.capital ? ` · capital ${p.capital}` : ""}</span>}
                                 </span>
-                                {data.currentPlaceId === p.id && <span className="flex items-center gap-1 text-sm font-bold text-[var(--gold)]"><Icon name="starGold" size={18} />você</span>}
+                                {data.currentPlaceId === p.id && <span className="flex items-center gap-1 text-sm font-bold text-[var(--gold)]"><PartyHeads party={effectiveParty(data)} size={26} />{data.party.length > 1 ? "party" : "você"}</span>}
                                 {m?.status === "visited" && <span className="text-sm text-[var(--dim)]">visitado</span>}
                                 {m?.status === "known" && <span className="text-sm text-[var(--dim)]">por rumor</span>}
                               </button>
@@ -217,6 +234,7 @@ export function App() {
                     </div>
                   );
                 })}
+                </div>
                 {data.customPlaces.length > 0 && (
                   <div className="mb-4">
                     <h2 className="font-display mb-1 flex items-center gap-2 text-lg font-semibold uppercase"><span className="diamond diamond-gold" aria-hidden />Descobertos por você</h2>
@@ -253,7 +271,7 @@ export function App() {
       </main>
 
       {selected && data && (
-        <PlaceSheet place={selected} mark={marks.get(selected.id)} fog={fog}
+        <PlaceSheet place={selected} party={effectiveParty(data)} mark={marks.get(selected.id)} fog={fog}
           isCurrent={data.currentPlaceId === selected.id}
           pins={data.pins.filter((p) => p.placeId === selected.id)}
           boardPins={data.pins.filter((p) => p.boardMissionId)}
@@ -277,14 +295,14 @@ export function App() {
   );
 }
 
-function Legend() {
+function Legend({ party }: { party: PartyMemberLike[] }) {
   return (
     <div className="hud-panel mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 px-3 py-2 text-xs text-[var(--dim)]" aria-label="Legenda do mapa">
       <span className="flex items-center gap-1"><Icon name="crown" size={18} />reino</span>
       <span className="flex items-center gap-1"><Icon name="house" size={18} />cidade</span>
       <span className="flex items-center gap-1"><Icon name="clover" size={18} />região</span>
       <span className="flex items-center gap-1"><Icon name="skull" size={18} />área de Tormenta</span>
-      <span className="flex items-center gap-1"><Icon name="starGold" size={18} />sua posição</span>
+      <span className="flex items-center gap-1"><PartyHeads party={party} size={24} />{party.length > 1 ? "sua party" : "você"}</span>
       <span className="flex items-center gap-1"><Icon name="swordsCross" size={18} />missão</span>
       <span className="flex items-center gap-1"><Icon name="heartGreen" size={18} />aliado</span>
       <span className="flex items-center gap-1"><Icon name="crossRed" size={18} />perigo</span>
@@ -293,26 +311,173 @@ function Legend() {
   );
 }
 
-function CharacterBar({ name, onSave, busy }: { name: string; onSave: (n: string) => void; busy: boolean }) {
-  const [value, setValue] = useState(name);
-  const [editing, setEditing] = useState(!name);
-  if (!editing) {
-    return (
-      <div className="hud-band flex items-center gap-2 px-4 py-1.5 text-sm">
-        <Icon name="robeBlue" size={22} />
-        <span>Personagem: <strong className="font-display text-base uppercase">{name}</strong></span>
-        <button className="underline" onClick={() => { setValue(name); setEditing(true); }}>trocar</button>
+// Barra da party: cabecinha de cada um, com editor para adicionar
+// companheiros, trocar o estilo da cabecinha ou enviar a arte própria.
+function PartyBar({ data, onSaveName, busy, onChanged, onNotice }: {
+  data: State; onSaveName: (n: string) => void; busy: boolean;
+  onChanged: () => void; onNotice: (s: string) => void;
+}) {
+  const party = effectiveParty(data);
+  const [open, setOpen] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newStyle, setNewStyle] = useState<string>("maga");
+  const [nameError, setNameError] = useState("");
+  const [acting, setActing] = useState(false);
+
+  async function run(fn: () => Promise<unknown>, okMsg: string) {
+    setActing(true);
+    try { await fn(); onNotice(okMsg); onChanged(); }
+    catch (e) { onNotice(`Não deu: ${e instanceof Error ? e.message : String(e)}`); }
+    finally { setActing(false); }
+  }
+
+  async function uploadHead(member: PartyMemberLike, file: File | undefined) {
+    if (!file) return;
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      onNotice("A cabecinha precisa ser PNG, JPG ou WebP."); return;
+    }
+    const { dataBase64, mimeType } = await fileToBase64(file);
+    await run(
+      () => api.setPartyHead({ id: member.id, dataBase64, mimeType: mimeType as "image/png" | "image/jpeg" | "image/webp" }),
+      `Cabecinha de ${member.name} atualizada no mapa.`,
+    );
+  }
+
+  return (
+    <div className="hud-band px-3 py-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <PartyHeads party={party} size={42} />
+        <span className="min-w-[58%] flex-1 text-sm leading-tight">
+          <strong className="font-display text-base uppercase">{party.map((m) => m.name).join(", ")}</strong>
+          <span className="block text-xs italic opacity-90">
+            {party.length > 1 ? "a party inteira marca sua posição no mapa" : "sua cabecinha marca sua posição no mapa"}
+          </span>
+        </span>
+        <button aria-expanded={open} onClick={() => setOpen(!open)}
+          className="hud-btn shrink-0 rounded-md bg-[var(--surface)] px-3 py-1.5 font-display text-sm font-semibold uppercase">
+          {open ? "Fechar" : "Party"}
+        </button>
       </div>
+
+      {open && (
+        <div className="mt-2 space-y-2 rounded-md bg-[rgba(4,22,31,0.55)] p-2.5">
+          {!data.characterName && (
+            <form className="flex items-center gap-2" onSubmit={(e) => {
+              e.preventDefault();
+              const form = new FormData(e.currentTarget);
+              const n = String(form.get("name") ?? "").trim();
+              if (!n) { setNameError("Dê um nome ao personagem."); return; }
+              setNameError(""); onSaveName(n);
+            }}>
+              <label htmlFor="char-name" className="shrink-0 font-display text-sm font-semibold uppercase">Personagem</label>
+              <input id="char-name" {...FIELDS.setCharacter.name}
+                placeholder="Quem despertou em Arton?" className="min-w-0 flex-1 rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5" />
+              <button type="submit" disabled={busy} className="hud-btn flex shrink-0 items-center gap-1 rounded-md bg-[var(--accent)] px-3 py-1.5 font-display font-semibold uppercase text-[var(--on-accent)]"><Icon name="uiCheck" size={16} />Salvar</button>
+            </form>
+          )}
+          {nameError && <p className="text-sm text-[var(--danger)]">{nameError}</p>}
+
+          <ul className="space-y-2" aria-label="Membros da party">
+            {data.party.map((m) => (
+              <li key={m.id} className="flex flex-wrap items-center gap-2">
+                <ChibiHead member={m} size={44} />
+                <span className="min-w-[62%] flex-1 leading-tight">
+                  <strong className="font-display uppercase">{m.name}</strong>
+                  {m.isMain && <span className="ml-1 text-xs italic text-[var(--gold)]">principal</span>}
+                  <span className="block text-xs italic opacity-90">
+                    {m.headUrl ? "cabecinha com arte própria" : panelHeadFor(m.name) ? "cabecinha adesivo chibi do personagem do painel" : `cabecinha de ${HEAD_STYLES.find((h) => h.id === m.headStyle)?.label ?? m.headStyle}`}
+                  </span>
+                </span>
+                <label className="sr-only" htmlFor={`head-style-${m.id}`}>Estilo da cabecinha de {m.name}</label>
+                <select id={`head-style-${m.id}`} value={asHeadStyle(m.headStyle)} disabled={acting}
+                  onChange={(e) => run(() => api.updatePartyMember({ id: m.id, name: m.name, headStyle: asHeadStyle(e.target.value) }), `Cabecinha de ${m.name} trocada.`)}
+                  className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-sm">
+                  {HEAD_STYLES.map((h) => <option key={h.id} value={h.id}>{h.label}</option>)}
+                </select>
+                <label className="hud-btn cursor-pointer rounded-md bg-[var(--surface)] px-2.5 py-1.5 font-display text-xs font-semibold uppercase">
+                  Arte
+                  <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only"
+                    aria-label={`Enviar arte da cabecinha de ${m.name}`}
+                    onChange={(e) => { void uploadHead(m, e.target.files?.[0]); e.target.value = ""; }} />
+                </label>
+                {m.headUrl && (
+                  <button disabled={acting} className="text-xs underline"
+                    onClick={() => run(() => api.setPartyHead({ id: m.id, dataBase64: null, mimeType: null }), `Arte de ${m.name} removida; voltou o estilo pronto.`)}>
+                    tirar arte
+                  </button>
+                )}
+                <button aria-label={`Remover ${m.name} da party`} disabled={acting} className="px-1"
+                  onClick={() => run(() => api.deletePartyMember({ id: m.id }), `${m.name} saiu da party.`)}>
+                  <Icon name="uiCrossBox" size={20} />
+                </button>
+              </li>
+            ))}
+          </ul>
+          {data.party.length === 0 && (
+            <p className="text-sm italic">Salve o nome do personagem e ele vira o principal da party; depois adicione os companheiros aqui, cada um com sua cabecinha.</p>
+          )}
+
+          <form className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-2" onSubmit={(e) => {
+            e.preventDefault();
+            if (!newName.trim()) { setNameError("Dê um nome ao companheiro."); return; }
+            setNameError("");
+            void run(() => api.addPartyMember({ name: newName.trim(), headStyle: asHeadStyle(newStyle) }),
+              `${newName.trim()} entrou na party com sua cabecinha no mapa.`).then(() => setNewName(""));
+          }}>
+            <ChibiHead member={{ id: -1, name: newName || "Novo", headStyle: newStyle, headUrl: null, isMain: false }} size={40} />
+            <label className="sr-only" htmlFor="party-new-name">Nome do companheiro</label>
+            <input id="party-new-name" value={newName} onChange={(e) => setNewName(e.target.value)} {...FIELDS.addPartyMember.name}
+              placeholder="Nome do companheiro" className="min-w-0 flex-1 rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5" />
+            <label className="sr-only" htmlFor="party-new-style">Estilo da cabecinha do companheiro</label>
+            <select id="party-new-style" value={newStyle} onChange={(e) => setNewStyle(e.target.value)}
+              className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-sm">
+              {HEAD_STYLES.map((h) => <option key={h.id} value={h.id}>{h.label}</option>)}
+            </select>
+            <button type="submit" disabled={acting} className="hud-btn shrink-0 rounded-md bg-[var(--gold)] px-3 py-1.5 font-display font-semibold uppercase text-[#2a1d05]">
+              Adicionar
+            </button>
+          </form>
+          <p className="text-xs italic opacity-90">Cada personagem do painel ganha sua cabecinha adesivo chibi, fiel ao retrato. Em “Arte” você pode enviar outra arte para qualquer um e ela substitui a atual.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Cabecinha dentro do SVG do mapa, no design adesivo chibi: a arte do
+// personagem do painel aparece inteira, com a borda branca da silhueta
+// (o principal ganha um aro dourado atrás); arte enviada pelo jogador
+// segue recortada em círculo com moldura.
+function MapHead({ member, r, clipId, main = false }: {
+  member: PartyMemberLike; r: number; clipId: string; main?: boolean;
+}) {
+  const panel = member.headUrl ? null : panelHeadFor(member.name);
+  if (panel) {
+    const w = r * 2.75;
+    return (
+      <g style={{ filter: "drop-shadow(0 2px 3px rgba(0,0,0,0.5))" }}>
+        {main && <circle r={r + 3} fill="rgba(255,176,32,0.35)" stroke="#ffb020" strokeWidth="2" />}
+        <image href={panel} x={-w / 2} y={-w / 2 - r * 0.08} width={w} height={w}
+          preserveAspectRatio="xMidYMid meet" />
+      </g>
     );
   }
   return (
-    <form className="hud-band flex items-center gap-2 px-4 py-1.5" onSubmit={(e) => { e.preventDefault(); onSave(value.trim()); setEditing(false); }}>
-      <Icon name="robeBlue" size={22} />
-      <label htmlFor="char-name" className="shrink-0 font-display text-sm font-semibold uppercase">Personagem</label>
-      <input id="char-name" value={value} onChange={(e) => setValue(e.target.value)} {...FIELDS.setCharacter.name}
-        placeholder="Quem despertou em Arton?" className="min-w-0 flex-1 rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5" />
-      <button type="submit" disabled={busy} className="hud-btn flex shrink-0 items-center gap-1 rounded-md bg-[var(--accent)] px-3 py-1.5 font-display font-semibold uppercase text-[var(--on-accent)]"><Icon name="uiCheck" size={16} />Salvar</button>
-    </form>
+    <g style={{ filter: "drop-shadow(0 2px 3px rgba(0,0,0,0.5))" }}>
+      {member.headUrl ? (
+        <>
+          <circle r={r + 2.5} fill={main ? "#ffb020" : "#fdf6e3"} stroke="#3b2a1a" strokeWidth="1.6" />
+          <clipPath id={clipId}><circle r={r} /></clipPath>
+          <image href={member.headUrl} x={-r} y={-r} width={r * 2} height={r * 2}
+            preserveAspectRatio="xMidYMid slice" clipPath={`url(#${clipId})`} />
+        </>
+      ) : (
+        <>
+          {main && <circle r={r + 3} fill="rgba(255,176,32,0.35)" stroke="#ffb020" strokeWidth="2" />}
+          <ChibiHeadArt style={member.headStyle} r={r} />
+        </>
+      )}
+    </g>
   );
 }
 
@@ -362,8 +527,8 @@ interface PlacedLabel {
 const clampNum = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const shortLabel = (s: string, max = 28) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
 
-function MapView({ data, marks, fog, selectedId, onSelect, onTap, mode }: {
-  data: State; marks: Map<string, Mark>; fog: boolean; selectedId: string | null;
+function MapView({ data, party, marks, fog, selectedId, onSelect, onTap, mode }: {
+  data: State; party: PartyMemberLike[]; marks: Map<string, Mark>; fog: boolean; selectedId: string | null;
   onSelect: (id: string) => void; onTap: (x: number, y: number) => void; mode: Mode;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -613,7 +778,7 @@ function MapView({ data, marks, fog, selectedId, onSelect, onTap, mode }: {
   if (posPoint) {
     pushItem({
       key: "position", type: "position", x: posPoint.x, y: posPoint.y, sx: 0, sy: 0, dx: 0, dy: 0,
-      priority: 100, label: data.characterName || "Você", half: 10.5 + zoomT * 5,
+      priority: 100, label: party[0]?.name || "Você", half: (16 + zoomT * 7) * (party.length > 1 ? 1.75 : 1.15),
     });
   }
 
@@ -625,6 +790,9 @@ function MapView({ data, marks, fog, selectedId, onSelect, onTap, mode }: {
   // agrupamento da campanha se estiver praticamente no mesmo ponto.
   const pairThreshold = (a: MarkerItem, b: MarkerItem) => {
     if (clusterBase === 0) return 0;
+    // A posição nunca agrupa: as cabecinhas da party ficam sempre todas
+    // visíveis, mesmo de longe e bem em cima do lugar onde estão.
+    if (a.type === "position" || b.type === "position") return -1; // nem a distância zero agrupa
     if (a.type === "place" && b.type === "place") return clusterBase;
     if (a.type !== "place" && b.type !== "place") return clusterBase + 8;
     return 15;
@@ -860,7 +1028,7 @@ function MapView({ data, marks, fog, selectedId, onSelect, onTap, mode }: {
     }
     if (item.type === "pin") return `${(PIN_KINDS.find((k) => k.id === item.pin.kind) ?? PIN_KINDS[0]).label}: ${item.pin.title}`;
     if (item.type === "custom") return `${item.custom.name}, ${item.custom.kind}`;
-    return `Posição de ${item.label}${currentPlace ? ` em ${currentPlace.name}` : ""}`;
+    return `Posição de ${party.map((m) => m.name).join(", ")}${currentPlace ? ` em ${currentPlace.name}` : ""}`;
   }
 
   function renderGroup(group: MarkerGroup) {
@@ -885,7 +1053,7 @@ function MapView({ data, marks, fog, selectedId, onSelect, onTap, mode }: {
         : top.type === "place"
           ? (top.place.kind === "perigo" ? "#a62b1f" : REGION_COLORS[top.place.region])
           : "#0b3444";
-      const icon: IconName | null = hasPosition ? "starGold"
+      const icon: IconName | null = hasPosition ? null
         : top.type === "pin" ? (PIN_KINDS.find((k) => k.id === top.pin.kind) ?? PIN_KINDS[0]).icon
         : top.type === "custom" ? "diamondBlue"
         : null;
@@ -896,10 +1064,12 @@ function MapView({ data, marks, fog, selectedId, onSelect, onTap, mode }: {
           <circle r={Math.max(23, r + 5)} fill="transparent" />
           {hasPosition && <circle className="pos-pulse" r={r + 2} fill="none" stroke="#b8860b" strokeWidth="3" />}
           <circle r={r} fill={fill} fillOpacity="0.92" stroke="#fdf6e3" strokeWidth="2.4" />
-          {icon
+          {hasPosition
+            ? <MapHead member={party[0]!} r={r + 3} clipId={`cluster-head-${party[0]!.id}`} />
+            : icon
             ? <image href={ICONS[icon]} x={-iconSize / 2} y={-iconSize / 2} width={iconSize} height={iconSize} style={{ imageRendering: "pixelated" }} />
             : <text y="4.5" textAnchor="middle" className="font-display" fontSize="13" fontWeight="900" fill="#fdf6e3">{group.items.length}</text>}
-          {icon && (
+          {(icon || hasPosition) && (
             <>
               <circle cx={r * 0.78} cy={-r * 0.78} r="8.5" fill="#c0392b" stroke="#fdf6e3" strokeWidth="2" />
               <text x={r * 0.78} y={-r * 0.78 + 3.5} textAnchor="middle" className="font-display" fontSize="10.5" fontWeight="900" fill="#fff">{group.items.length}</text>
@@ -978,13 +1148,37 @@ function MapView({ data, marks, fog, selectedId, onSelect, onTap, mode }: {
         </g>
       );
     }
+    // Sua posição é a cabecinha do principal, com a de cada
+    // companheiro da party ao redor — nada de estrela genérica.
+    const mainR = 16 + zoomT * 7;
+    const companions = party.slice(1, 7);
     return (
       <g key={group.key} transform={`translate(${item.dx} ${item.dy})`} {...common}>
         <title>{label}</title>
-        <circle r="22" fill="transparent" />
-        <circle className="pos-pulse" r={item.half + 1} fill="none" stroke="#b8860b" strokeWidth="3" />
+        <circle r={Math.max(26, item.half + 6)} fill="transparent" />
+        <circle className="pos-pulse" r={mainR + 2} fill="none" stroke="#b8860b" strokeWidth="3" />
         {ring}
-        <image href={ICONS.starGold} x={-item.half} y={-item.half} width={item.half * 2} height={item.half * 2} style={{ imageRendering: "pixelated" }} />
+        {companions.map((m, i) => {
+          const n = companions.length;
+          const angle = n === 1 ? -Math.PI / 3.2 : -Math.PI * 0.92 + (i * Math.PI * 0.84) / Math.max(1, n - 1);
+          const dist = mainR * 1.55;
+          return (
+            <g key={m.id} transform={`translate(${Math.cos(angle) * dist} ${Math.sin(angle) * dist - mainR * 0.25})`}>
+              <title>{m.name}</title>
+              <MapHead member={m} r={mainR * 0.78} clipId={`pos-head-${m.id}`} />
+            </g>
+          );
+        })}
+        <g>
+          <title>{party[0]?.name}</title>
+          <MapHead member={party[0]!} r={mainR} clipId={`pos-head-${party[0]!.id}`} main />
+        </g>
+        {party.length > 7 && (
+          <g transform={`translate(${mainR * 1.5} ${mainR * 0.9})`}>
+            <circle r="10" fill="#c0392b" stroke="#fdf6e3" strokeWidth="2" />
+            <text y="3.5" textAnchor="middle" className="font-display" fontSize="10.5" fontWeight="900" fill="#fff">+{party.length - 7}</text>
+          </g>
+        )}
       </g>
     );
   }
@@ -998,7 +1192,7 @@ function MapView({ data, marks, fog, selectedId, onSelect, onTap, mode }: {
           note: selectedItem.pin.note }
       : selectedItem.type === "custom"
         ? { icon: "diamondBlue" as IconName, title: selectedItem.custom.name, subtitle: selectedItem.custom.kind, note: selectedItem.custom.description }
-        : { icon: "starGold" as IconName, title: selectedItem.label, subtitle: currentPlace ? `Em ${currentPlace.name}` : "Posição atual", note: "" }
+        : { icon: "starGold" as IconName, title: party.map((m) => m.name).join(", "), subtitle: currentPlace ? `Em ${currentPlace.name}` : "Posição atual", note: "" }
   ) : null;
 
   const visibleGroups = groups
@@ -1010,11 +1204,30 @@ function MapView({ data, marks, fog, selectedId, onSelect, onTap, mode }: {
     .sort((a, b) => a.priority - b.priority);
 
   return (
-    <div ref={wrapRef} className="relative mx-auto aspect-[1000/853] max-h-[72vh] w-full overflow-hidden shadow-[0_14px_34px_rgba(0,0,0,0.5)] ring-2 ring-[rgba(45,212,238,0.55)]" style={{ background: "#e9dfc8", clipPath: "polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px)" }}>
+    <div ref={wrapRef} className="relative mx-auto aspect-[1000/853] w-full overflow-hidden lg:aspect-auto lg:h-[calc(100dvh-235px)] lg:min-h-[480px] lg:w-[min(100%,calc((100dvh-235px)*1000/853))] shadow-[0_14px_34px_rgba(0,0,0,0.5)] ring-2 ring-[rgba(45,212,238,0.55)]" style={{ background: "#e9dfc8", clipPath: "polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px)" }}>
       <svg viewBox={`0 0 ${size.w} ${size.h}`} className="block h-full w-full cursor-grab touch-none select-none [-webkit-touch-callout:none] active:cursor-grabbing"
         role="img" aria-label="Mapa de Arton da página 119 de O Mundo de Arton, com reinos e cidades selecionáveis"
         onPointerDown={onPointerDown} onPointerMove={onPointerMove}
         onPointerUp={(e) => endPointer(e, false)} onPointerCancel={(e) => endPointer(e, true)}
+        tabIndex={0}
+        onDoubleClick={(e) => {
+          cancelAnimation();
+          const rect = wrapRef.current?.getBoundingClientRect();
+          if (rect) { atFit.current = false; animateTo(zoomCamAt(e.clientX - rect.left, e.clientY - rect.top, 1.6)); }
+        }}
+        onKeyDown={(e) => {
+          const step = 90;
+          const v = viewRef.current;
+          if (e.key === "+" || e.key === "=") { e.preventDefault(); zoom(1.35); }
+          else if (e.key === "-") { e.preventDefault(); zoom(0.74); }
+          else if (e.key === "0") { e.preventDefault(); recenter(); }
+          else if (e.key.startsWith("Arrow")) {
+            e.preventDefault(); cancelAnimation(); atFit.current = false;
+            applyCam({ ...v,
+              x: v.x + (e.key === "ArrowLeft" ? step : e.key === "ArrowRight" ? -step : 0),
+              y: v.y + (e.key === "ArrowUp" ? step : e.key === "ArrowDown" ? -step : 0) });
+          }
+        }}
         onContextMenu={(e) => e.preventDefault()}
         onWheel={(e) => {
           cancelAnimation();
@@ -1039,14 +1252,14 @@ function MapView({ data, marks, fog, selectedId, onSelect, onTap, mode }: {
         ))}
       </svg>
       <div className="absolute right-2 top-2 flex flex-col gap-1">
-        <button aria-label="Aproximar mapa" onClick={() => zoom(1.35)} className="hud-btn h-10 w-10 rounded-md bg-[var(--surface)] text-xl font-bold text-[var(--accent)]">+</button>
-        <button aria-label="Afastar mapa" onClick={() => zoom(0.74)} className="hud-btn h-10 w-10 rounded-md bg-[var(--surface)] text-xl font-bold text-[var(--accent)]">−</button>
-        <button aria-label="Recentrar mapa" onClick={recenter} className="hud-btn flex h-10 w-10 items-center justify-center rounded-md bg-[var(--surface)]"><Icon name="compassRose" size={24} /></button>
+        <button aria-label="Aproximar mapa" onClick={() => zoom(1.35)} className="hud-btn h-11 w-11 rounded-md bg-[var(--surface)] text-xl font-bold text-[var(--accent)] lg:h-12 lg:w-12">+</button>
+        <button aria-label="Afastar mapa" onClick={() => zoom(0.74)} className="hud-btn h-11 w-11 rounded-md bg-[var(--surface)] text-xl font-bold text-[var(--accent)] lg:h-12 lg:w-12">−</button>
+        <button aria-label="Recentrar mapa" onClick={recenter} className="hud-btn flex h-11 w-11 items-center justify-center rounded-md bg-[var(--surface)] lg:h-12 lg:w-12"><Icon name="compassRose" size={24} /></button>
       </div>
       {callout && (
         <div className="hud-panel absolute bottom-12 left-2 z-10 max-w-[80%] p-3 pr-11" role="status" aria-label={callout.title}>
           <p className="font-display flex items-center gap-2 font-bold uppercase leading-tight">
-            <Icon name={callout.icon} size={22} />{callout.title}
+            {selectedItem?.type === "position" ? <PartyHeads party={party} size={30} /> : <Icon name={callout.icon} size={22} />}{callout.title}
           </p>
           <p className="text-xs italic text-[var(--dim)]">{callout.subtitle}</p>
           {callout.note && <p className="mt-1 line-clamp-3 text-sm leading-snug">{callout.note}</p>}
@@ -1058,15 +1271,15 @@ function MapView({ data, marks, fog, selectedId, onSelect, onTap, mode }: {
       )}
       <p className="absolute bottom-2 left-2 flex max-w-[76%] items-center gap-1.5 bg-[rgba(4,26,36,0.78)] px-2.5 py-1 text-[11px] italic leading-snug text-white [clip-path:polygon(6px_0,100%_0,calc(100%-6px)_100%,0_100%)]">
         <Icon name="magnifier" size={16} />
-        Arraste para mover · pinça ou +/− para zoom · toque num agrupamento para aproximar e numa marcação para abrir
+        Arraste para mover · pinça, rolagem ou +/− para zoom · toque num agrupamento para aproximar e numa marcação para abrir
       </p>
     </div>
   );
 }
 
 // ── Ficha do lugar ─────────────────────────────────────────────────────────
-function PlaceSheet({ place, mark, fog, isCurrent, pins, boardPins, onTakeBoard, boardBusy, onOpenBoard, onClose, onChanged, onNotice, onImHere, onRoute }: {
-  place: Place; mark?: Mark; fog: boolean; isCurrent: boolean; pins: Pin[];
+function PlaceSheet({ place, party, mark, fog, isCurrent, pins, boardPins, onTakeBoard, boardBusy, onOpenBoard, onClose, onChanged, onNotice, onImHere, onRoute }: {
+  place: Place; party: PartyMemberLike[]; mark?: Mark; fog: boolean; isCurrent: boolean; pins: Pin[];
   boardPins: Pin[]; onTakeBoard: (m: BoardMission) => void; boardBusy: boolean; onOpenBoard: () => void;
   onClose: () => void; onChanged: () => void; onNotice: (s: string) => void;
   onImHere: () => void; onRoute: () => void;
@@ -1088,8 +1301,9 @@ function PlaceSheet({ place, mark, fog, isCurrent, pins, boardPins, onTakeBoard,
   }
 
   return (
-    <div className="fixed inset-0 z-20 flex items-end justify-center bg-black/45 sm:items-center" role="dialog" aria-label={`Ficha de ${place.name}`}>
-      <div className="hud-panel relative max-h-[88vh] w-full max-w-xl overflow-y-auto p-5 pb-safe">
+    <div className="fixed inset-0 z-20 flex items-end justify-center bg-black/45 sm:items-center sm:p-4" role="dialog" aria-label={`Ficha de ${place.name}`} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="hud-panel relative max-h-[92dvh] w-full max-w-xl overflow-y-auto p-5 pb-safe lg:max-w-2xl lg:p-7">
+        <div aria-hidden className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-[var(--border)] sm:hidden" />
         <Corners />
         <div className="flex items-start gap-3">
           <Icon name={hidden ? "gemCyan" : PLACE_ICON[place.kind]} size={44} className="mt-1" />
@@ -1193,7 +1407,7 @@ function PlaceSheet({ place, mark, fog, isCurrent, pins, boardPins, onTakeBoard,
                 <button onClick={onImHere} disabled={isCurrent}
                   className="hud-btn flex items-center gap-1.5 rounded-md bg-[var(--gold)] px-4 py-2 font-display font-semibold uppercase text-[#2a1d05] disabled:opacity-50"
                   style={{ backgroundImage: `url(${ICONS.uiPanelOrange})`, backgroundSize: "cover" }}>
-                  <Icon name="starGold" size={20} />{isCurrent ? "Você está aqui" : "Estou aqui"}
+                  <PartyHeads party={party} size={26} />{isCurrent ? (party.length > 1 ? "A party está aqui" : "Você está aqui") : "Estou aqui"}
                 </button>
                 <button onClick={onRoute} className="hud-btn flex items-center gap-1.5 rounded-md bg-[var(--surface2)] px-4 py-2 font-display font-semibold uppercase"><Icon name="compassRose" size={20} />Traçar rota até aqui</button>
                 <button onClick={() => setEditing(true)} className="hud-btn flex items-center gap-1.5 rounded-md bg-[var(--surface2)] px-4 py-2 font-display font-semibold uppercase"><Icon name="bookGreen" size={20} />Registrar o que sei</button>
@@ -1213,8 +1427,9 @@ function PlaceSheet({ place, mark, fog, isCurrent, pins, boardPins, onTakeBoard,
 // ── Formulários de alfinete / lugar ────────────────────────────────────────
 function Sheet({ title, children, onCancel }: { title: string; children: React.ReactNode; onCancel: () => void }) {
   return (
-    <div className="fixed inset-0 z-20 flex items-end justify-center bg-black/45 sm:items-center" role="dialog" aria-label={title}>
-      <div className="hud-panel relative w-full max-w-md p-5 pb-safe">
+    <div className="fixed inset-0 z-20 flex items-end justify-center bg-black/45 sm:items-center sm:p-4" role="dialog" aria-label={title} onClick={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
+      <div className="hud-panel relative max-h-[92dvh] w-full max-w-md overflow-y-auto p-5 pb-safe lg:max-w-lg lg:p-7">
+        <div aria-hidden className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-[var(--border)] sm:hidden" />
         <Corners />
         <div className="flex items-center justify-between">
           <h2 className="font-display flex items-center gap-2 text-xl font-bold uppercase"><span className="diamond" aria-hidden />{title}</h2>
@@ -1306,7 +1521,7 @@ function Missions({ data, onChanged, onNotice, onGoPlace }: {
         <Corners />
         <Icon name="swordsCross" size={44} className="mx-auto" />
         <p className="font-display mt-1 text-xl font-bold uppercase">Nenhum alfinete no mapa ainda</p>
-        <p className="mt-1 italic text-[var(--dim)]">Quando o mestre oferecer uma missão — ou você arrumar um inimigo, um aliado ou um objetivo — finque um alfinete na aba Mapa, com a ferramenta “Fincar alfinete”. Missões secundárias você pega nos cartazes da aba Mural. Ou comece por um gancho inicial (opcional, nada é obrigatório neste mundo):</p>
+        <p className="mt-1 italic text-[var(--dim)]">As missões principais (Só Aventuras vol. 1–4) acontecem espontaneamente pelo mundo, introduzidas pelo mestre — quando uma cruzar seu caminho, ou você arrumar um inimigo, um aliado ou um objetivo, finque um alfinete na aba Mapa, com a ferramenta “Fincar alfinete”. Missões secundárias (aventuras adaptadas) são passadas por NPCs ou pegas nos cartazes da aba Mural. Ou comece por um gancho inicial (opcional, nada é obrigatório neste mundo):</p>
         <ul className="mt-4 space-y-2 text-left">
           {HOOKS.map((h) => (
             <li key={h.title} className="flex items-center gap-2 border border-[var(--border)] bg-[rgba(124,92,214,0.14)] p-3 [clip-path:polygon(8px_0,100%_0,100%_calc(100%-8px),calc(100%-8px)_100%,0_100%,0_8px)]">
@@ -1328,7 +1543,7 @@ function Missions({ data, onChanged, onNotice, onGoPlace }: {
   const pins = [...data.pins].sort((a, b) => order[a.status] - order[b.status] || a.id - b.id);
   return (
     <section aria-label="Missões e alfinetes">
-      <ul className="space-y-2">
+      <ul className="grid items-start gap-2 lg:grid-cols-2">
         {pins.map((p) => {
           const kind = PIN_KINDS.find((k) => k.id === p.kind) ?? PIN_KINDS[0];
           const place = PLACES.find((pl) => pl.id === p.placeId);
@@ -1339,7 +1554,7 @@ function Missions({ data, onChanged, onNotice, onGoPlace }: {
                   <span className="-rotate-45"><Icon name={kind.icon} size={24} /></span>
                 </span>
                 <strong className={`font-display flex-1 text-lg uppercase ${p.status !== "ativa" ? "line-through opacity-60" : ""}`}>{p.title}</strong>
-                <span className="flex items-center gap-1 text-xs italic text-[var(--dim)]">{p.boardMissionId && <Icon name="scroll" size={16} />}{p.boardMissionId ? "mural · " : ""}{kind.label} · {p.status}</span>
+                <span className="flex items-center gap-1 text-xs italic text-[var(--dim)]">{p.boardMissionId && <Icon name="scroll" size={16} />}{p.boardMissionId ? (BOARD_MISSIONS.some((m) => m.id === p.boardMissionId) ? "mural · " : "principal · ") : ""}{kind.label} · {p.status}</span>
               </div>
               {place && <button className="mt-1 flex items-center gap-1 text-sm text-[var(--accent)] underline" onClick={() => onGoPlace(place.id)}><Icon name="starGold" size={16} />{place.name}</button>}
               {p.note && <p className="mt-1 text-sm">{p.note}</p>}
@@ -1436,7 +1651,7 @@ function MissionBoard({ data, busy, onTake, onChanged, onNotice, onGoPlace }: {
     .filter((m) => levelOk(m)
       && (difficulty === "todas" || m.difficulty === difficulty)
       && (!onlyFree || (!pinOf(m) && !doneOf(m)))
-      && (m.title + m.hook + (m.source ?? "")).toLowerCase().includes(search.toLowerCase()))
+      && (m.title + m.hook).toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => a.levelMin - b.levelMin || a.levelMax - b.levelMax || a.n - b.n);
 
   const selectCls = "mt-1 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-normal";
@@ -1453,6 +1668,10 @@ function MissionBoard({ data, busy, onTake, onChanged, onNotice, onGoPlace }: {
           O cartaz conta só o que o contratante anuncia — o resto você descobre jogando.
           Pegar um cartaz vira missão ativa e alfinete no mapa; dá para devolver ou concluir quando quiser.
           Nada é obrigatório: cartaz ignorado pode sumir do mural, e pegar acima do seu nível é por sua conta e risco.
+          Estes são só os trabalhos <strong>secundários</strong> (as aventuras adaptadas), que também podem ser passados por NPCs.
+          As aventuras dos livros <strong>Só Aventuras vol. 1–4</strong> são as <strong>missões principais</strong>: acontecem
+          espontaneamente pelo mundo, introduzidas pelo mestre por acontecimentos, NPCs, rumores e consequências — não são
+          cartazes e não se pegam num quadro.
         </p>
         <div className="mt-3 grid grid-cols-2 gap-2">
           <label className="block text-sm font-bold">Nível recomendado
@@ -1482,7 +1701,7 @@ function MissionBoard({ data, busy, onTake, onChanged, onNotice, onGoPlace }: {
           </label>
         </div>
         <p className="mt-2 text-xs italic text-[var(--dim)]">
-          Recompensas como anunciadas no cartaz (PO/XP do documento de aventuras adaptadas; TO de Só Aventuras vol. 4) — o mestre converte aos valores da mesa ao pagar.
+          Recompensas como anunciadas no cartaz (PO/XP do documento de aventuras adaptadas) — o mestre converte aos valores da mesa ao pagar.
           O lugar indicado é o mural onde o cartaz aparece; o mestre pode anunciá-lo em qualquer cidade.
         </p>
       </div>
@@ -1493,7 +1712,7 @@ function MissionBoard({ data, busy, onTake, onChanged, onNotice, onGoPlace }: {
         </p>
       )}
 
-      <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+      <ul className="mt-3 grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {list.map((m) => {
           const pin = pinOf(m);
           const done = doneOf(m) && !pin;
@@ -1506,7 +1725,6 @@ function MissionBoard({ data, busy, onTake, onChanged, onNotice, onGoPlace }: {
                 <span className="flex items-center gap-1 rounded-sm border border-[#b98d4f] bg-[#f7ead0] px-2 py-0.5"><Icon name="starGold" size={14} />Nível {m.levelMin}–{m.levelMax}</span>
                 <span className="rounded-sm px-2 py-0.5 text-[#fdf6e3]" style={{ background: DIFFICULTY_COLORS[m.difficulty] }}>{m.difficulty}</span>
                 <span className="rounded-sm border border-[#b98d4f] bg-[#f7ead0] px-2 py-0.5">{m.sessions}</span>
-                {m.source && <span className="flex items-center gap-1 rounded-sm bg-[#3b2a1a] px-2 py-0.5 text-[#fdf6e3]"><Icon name="bookGreen" size={13} />{m.source}</span>}
                 <span className="cartaz-dim ml-auto italic normal-case">cartaz nº {m.n}</span>
               </div>
               <div className="mt-2 flex items-start gap-2.5">
@@ -1580,7 +1798,7 @@ function RoutePlanner({ points, from, to, setFrom, setTo, currentPlaceId, pos }:
   const selectCls = "mt-1 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-normal";
   const transportIcon: Record<string, IconName> = { pe: "boots", cavalo: "pouch", carroca: "chest", navio: "fork", balao: "orbBlue", magia: "wand" };
   return (
-    <section className="hud-panel relative p-4" aria-label="Calculador de rota">
+    <section className="hud-panel relative p-4 lg:p-6" aria-label="Calculador de rota">
       <Corners />
       <h2 className="font-display flex items-center gap-2 text-2xl font-bold uppercase"><Icon name="compassRose" size={30} />Rota de viagem</h2>
       <img src={ICONS.uiSliderBlue} alt="" aria-hidden className="pixel mt-1 h-2.5 w-44 object-fill opacity-90" />
@@ -1605,7 +1823,7 @@ function RoutePlanner({ points, from, to, setFrom, setTo, currentPlaceId, pos }:
             <Icon name="uiArrow" size={18} />{toPoint.name}
             <span className="diamond diamond-gold" aria-hidden />~{Math.round(km).toLocaleString("pt-BR")} km
           </p>
-          <ul className="mt-2 divide-y divide-[var(--border)]">
+          <ul className="mt-2 grid gap-x-8 lg:grid-cols-2">
             {TRANSPORTS.map((t) => (
               <li key={t.id} className="flex items-center gap-2.5 py-2 text-sm">
                 <Icon name={transportIcon[t.id] ?? "boots"} size={28} />
@@ -1645,13 +1863,13 @@ function PromptTab({ onNotice }: { onNotice: (s: string) => void }) {
     }
   }
   return (
-    <section className="hud-panel relative p-4" aria-label="Prompt do Mestre">
+    <section className="hud-panel relative p-4 lg:p-6" aria-label="Prompt do Mestre">
       <Corners />
       <h2 className="font-display flex items-center gap-2 text-2xl font-bold uppercase"><Icon name="bookPurple" size={30} />Prompt do Mestre — Arton Mundo Aberto</h2>
       <img src={ICONS.uiSliderOrange} alt="" aria-hidden className="pixel mt-1 h-2.5 w-44 object-fill opacity-90" />
       <p className="mt-1 text-sm leading-relaxed">
         É este prompt que comanda a campanha: você só cria o personagem (raça, classe, origem e atributos
-        conforme o Livro Básico) e é jogado livre em Arton, com o mestre dando rumo inicial, missões e rumores
+        conforme o Livro Básico) e é jogado livre em Arton, com o mestre dando rumo inicial, missões e rumores — principais de Só Aventuras vol. 1–4 acontecendo espontaneamente pelo mundo e secundárias adaptadas via NPCs ou mural
         a partir dos livros — severidade total com as regras, Livro Básico vencendo conflitos e livros antigos
         convertidos. O combate tático usa a mesma mecânica do Campo de Batalha do seu outro chat
         (grade, alcance, obstáculos e visão), e este mapa é a referência viva de posição, missões e rotas.
@@ -1662,7 +1880,7 @@ function PromptTab({ onNotice }: { onNotice: (s: string) => void }) {
       </button>
       <label className="mt-3 block text-sm font-bold">Texto completo do prompt
         <textarea aria-label="Texto completo do prompt do mestre" readOnly value={MASTER_PROMPT} rows={18}
-          className="mt-1 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-mono text-xs font-normal" />
+          className="mt-1 h-[46dvh] w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-mono text-xs font-normal lg:h-[56dvh] lg:text-[13px]" />
       </label>
     </section>
   );

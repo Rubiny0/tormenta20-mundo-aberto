@@ -5,8 +5,25 @@
 // magias, perícias e conquistas). A tela usa as mesmas ações.
 
 import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import * as schema from "./schema";
+import {
+  montarItensCatalogoCriacao, montarPlanoCriacao, normalizarTexto,
+  type DadosItensBrutos, type DadosRegrasCriacao,
+  type EntradaCriacaoPersonagem,
+} from "./criacao-regras";
+import {
+  efeitoDoCatalogo, efeitoPorNome,
+  type CategoriaEfeito, type DuracaoTipo, type EfeitoCatalogo,
+} from "./efeitos-catalogo";
+import regrasCatalogoJson from "../../client/src/dados/catalogo-regras.json" with { type: "json" };
+import itensCatalogoJson from "../../client/src/dados/catalogo-itens.json" with { type: "json" };
+
+const REGRAS_CRIACAO = regrasCatalogoJson as unknown as DadosRegrasCriacao;
+const ITENS_CRIACAO = montarItensCatalogoCriacao(
+  itensCatalogoJson as unknown as DadosItensBrutos,
+);
 
 const papelEnum = z.enum(["principal", "aliado"]);
 const categoriaItemEnum = z.enum([
@@ -24,6 +41,7 @@ const inteiro = (min: number, max: number) => z.number().int().min(min).max(max)
 // Campos da ficha (todos opcionais além do nome na criação).
 const camposPersonagem = {
   papel: papelEnum.optional(),
+  sexo: texto(60).optional(),
   raca: texto(80).optional(),
   classe: texto(80).optional(),
   origem: texto(120).optional(),
@@ -60,12 +78,79 @@ const camposPersonagem = {
   historia: texto(20000).optional(),
 };
 
+// Criação estruturada e validada pelas regras do livro. É obrigatória em
+// criarPersonagem: sem ela não há como provar compra de atributos por
+// pontos, perícias por fonte, poderes/magias legais e equipamento inicial
+// dentro das proficiências e do dinheiro.
+const listaTextoCriacao = (maxItens: number, maxTexto = 120) =>
+  z.array(texto(maxTexto)).max(maxItens);
+const escolhasCriacao = z.record(texto(120), listaTextoCriacao(10));
+const criacaoPersonagemSchema = z.object({
+  nome: texto(80).min(1),
+  papel: papelEnum,
+  sexo: texto(60).min(1),
+  raca: texto(80).min(1),
+  classe: texto(80).min(1),
+  origem: texto(120),
+  devocao: texto(80),
+  alinhamento: texto(60).min(1),
+  nivel: inteiro(1, 20),
+  atributosBase: z.object({
+    forca: inteiro(-1, 4),
+    destreza: inteiro(-1, 4),
+    constituicao: inteiro(-1, 4),
+    inteligencia: inteiro(-1, 4),
+    sabedoria: inteiro(-1, 4),
+    carisma: inteiro(-1, 4),
+  }),
+  atributosRacaEscolhidos: listaTextoCriacao(6, 30),
+  escolhasRaca: escolhasCriacao,
+  escolhasClasse: escolhasCriacao,
+  beneficiosOrigem: listaTextoCriacao(4),
+  poderOrigemEscolhido: texto(120).optional(),
+  poderesGeraisRaca: listaTextoCriacao(2),
+  poderTormentaRaca: texto(120).optional(),
+  modoPericiaRaca: z.enum([
+    "duas-pericias", "pericia-e-poder", "uma-pericia", "poder", "nenhuma",
+  ]).optional(),
+  poderesConcedidos: listaTextoCriacao(4),
+  escolasMagia: listaTextoCriacao(8, 60),
+  magiasClasse: listaTextoCriacao(40),
+  magiasExtras: listaTextoCriacao(10),
+  periciaFixaClasseEscolhida: texto(80).optional(),
+  periciasClasse: listaTextoCriacao(20, 80),
+  periciasInteligencia: listaTextoCriacao(10, 80),
+  periciasRaca: listaTextoCriacao(4, 80),
+  periciasSubstitutas: listaTextoCriacao(10, 80),
+  equipamento: z.object({
+    armaSimples: texto(100).min(1),
+    armaProficiencia: texto(100).optional(),
+    armadura: texto(100).optional(),
+    escudo: z.boolean(),
+    proficienciaExtra: texto(40).optional(),
+    pacoteEscolhas: z.record(texto(10), texto(100)),
+    compras: z.array(z.object({
+      nome: texto(100).min(1),
+      quantidade: inteiro(1, 99),
+    })).max(100),
+    dadosDinheiroInicial: z.array(inteiro(1, 6)).max(4),
+    itemClasseInicial: texto(100).optional(),
+  }),
+  incluirHabilidadesFuturas: z.boolean().optional(),
+  aparencia: texto(4000).min(1),
+  personalidade: texto(4000).optional(),
+  vinculo: texto(2000).optional(),
+  objetivo: texto(2000).optional(),
+  historia: texto(20000).optional(),
+});
+
 const periciaSchema = z.object({
   id: z.number(),
   nome: z.string(),
   atributo: z.string(),
   bonus: z.number(),
   treinada: z.boolean(),
+  novo: z.boolean(),
 });
 const itemSchema = z.object({
   id: z.number(),
@@ -79,6 +164,7 @@ const itemSchema = z.object({
   critico: z.string(),
   alcance: z.string(),
   descricao: z.string(),
+  novo: z.boolean(),
 });
 const habilidadeSchema = z.object({
   id: z.number(),
@@ -88,7 +174,13 @@ const habilidadeSchema = z.object({
   custoPM: z.number().nullable(),
   status: statusHabilidadeEnum,
   preRequisitos: z.string(),
+  // Cut-in (composição Grand Chase/Elsword, estilo Record of Lodoss
+  // War) exibido na habilidade; pendente
+  // quando a habilidade está desbloqueada e ainda não tem arte.
+  cutinUrl: z.string().nullable(),
+  cutinPendente: z.boolean(),
   parentId: z.number().nullable(),
+  novo: z.boolean(),
 });
 const magiaSchema = z.object({
   id: z.number(),
@@ -97,6 +189,33 @@ const magiaSchema = z.object({
   escola: z.string(),
   custoPM: z.number(),
   descricao: z.string(),
+  cutinUrl: z.string().nullable(),
+  cutinPendente: z.boolean(),
+  novo: z.boolean(),
+});
+const categoriaEfeitoEnum = z.enum([
+  "condicao", "buff", "debuff", "doenca", "veneno", "ambiente",
+]);
+const duracaoEfeitoEnum = z.enum([
+  "rodadas", "cena", "sustentada", "minutos", "horas", "dias",
+  "permanente", "descanso",
+]);
+const efeitoSchema = z.object({
+  id: z.number(),
+  catalogoId: z.string(),
+  nome: z.string(),
+  categoria: categoriaEfeitoEnum,
+  fonte: z.string(),
+  descricao: z.string(),
+  modificadores: z.record(z.string(), z.number()),
+  duracaoTipo: duracaoEfeitoEnum,
+  duracaoRestante: z.number().nullable(),
+  duracaoTotal: z.number().nullable(),
+  pvTemporarios: z.number(),
+  danoRecorrente: z.string(),
+  encerramento: z.string(),
+  notas: z.string(),
+  novo: z.boolean(),
 });
 const conquistaSchema = z.object({
   id: z.number(),
@@ -104,29 +223,31 @@ const conquistaSchema = z.object({
   titulo: z.string(),
   descricao: z.string(),
   categoria: categoriaConquistaEnum,
+  novo: z.boolean(),
+  imagemUrl: z.string().nullable(),
 });
 const criaturaDiarioSchema = z.object({
   id: z.number(), nome: z.string(), tipo: z.string(), nd: z.string(),
   local: z.string(), dataCampanha: z.string(), enfrentadas: z.number(),
   derrotadas: z.number(), notas: z.string(), imagemUrl: z.string().nullable(),
-  teste: z.boolean(),
+  teste: z.boolean(), novo: z.boolean(),
 });
 const missaoDiarioSchema = z.object({
   id: z.number(), titulo: z.string(), status: statusMissaoEnum,
   contratante: z.string(), lugar: z.string(), recompensa: z.string(),
   dataCampanha: z.string(), resumo: z.string(), momento: z.string(),
-  imagemUrl: z.string().nullable(), teste: z.boolean(),
+  imagemUrl: z.string().nullable(), teste: z.boolean(), novo: z.boolean(),
 });
 const batalhaDiarioSchema = z.object({
   id: z.number(), nome: z.string(), cenario: z.string(), participantes: z.string(),
   resultado: resultadoBatalhaEnum, rodadas: z.number().nullable(), xp: z.string(),
   loot: z.string(), dataCampanha: z.string(), resumo: z.string(),
-  imagemUrl: z.string().nullable(), teste: z.boolean(),
+  imagemUrl: z.string().nullable(), teste: z.boolean(), novo: z.boolean(),
 });
 const npcDiarioSchema = z.object({
   id: z.number(), nome: z.string(), quemE: z.string(), onde: z.string(),
   relacao: z.string(), ultimaVezVisto: z.string(), notas: z.string(),
-  imagemUrl: z.string().nullable(), teste: z.boolean(),
+  imagemUrl: z.string().nullable(), teste: z.boolean(), novo: z.boolean(),
 });
 const movimentacaoItemSchema = z.object({
   id: z.number(),
@@ -140,6 +261,7 @@ const personagemSchema = z.object({
   id: z.number(),
   nome: z.string(),
   papel: papelEnum,
+  sexo: z.string(),
   raca: z.string(),
   classe: z.string(),
   origem: z.string(),
@@ -178,6 +300,15 @@ const personagemSchema = z.object({
   retratoOrigem: z.string(),
   spriteUrl: z.string().nullable(),
   spriteOrigem: z.string(),
+  artePendente: z.boolean(),
+  spritePendente: z.boolean(),
+  novaArtePedida: z.boolean(),
+  vitruvianoUrl: z.string().nullable(),
+  vitruvianoPendente: z.boolean(),
+  vitruvianoMosaico: z.boolean(),
+  vitruvianoGeracao: z.number(),
+  novo: z.boolean(),
+  efeitos: z.array(efeitoSchema),
   pericias: z.array(periciaSchema),
   itens: z.array(itemSchema),
   habilidades: z.array(habilidadeSchema),
@@ -213,6 +344,210 @@ function limpar<T extends Record<string, unknown>>(obj: T): Partial<T> {
   return out as Partial<T>;
 }
 
+// --- Efeitos, condições e buffs -------------------------------------------
+// O catálogo completo (35 condições, buffs de magia/classe/item, debuffs,
+// doenças, venenos e ambiente) vive em efeitos-catalogo.ts. Aqui ficam a
+// gravação dos efeitos ativos e a sincronização do texto `condicoes` da
+// ficha, que o resto do painel continua lendo.
+
+function parseModificadores(json: string): Record<string, number> {
+  try {
+    const parsed = JSON.parse(json) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const out: Record<string, number> = {};
+      for (const [k, v] of Object.entries(parsed)) {
+        if (typeof v === "number" && Number.isFinite(v) && v !== 0) out[k] = v;
+      }
+      return out;
+    }
+  } catch { /* JSON antigo/corrompido vira sem modificadores */ }
+  return {};
+}
+
+async function efeitosDoPersonagem(ctx: Ctx, personagemId: number) {
+  const db = ctx.db<typeof schema>();
+  return db.select().from(schema.characterEffects)
+    .where(eq(schema.characterEffects.characterId, personagemId))
+    .orderBy(asc(schema.characterEffects.sortOrder), asc(schema.characterEffects.id));
+}
+
+/** Reescreve characters.condicoes a partir das condições ativas. */
+async function sincronizarCondicoes(ctx: Ctx, personagemId: number) {
+  const db = ctx.db<typeof schema>();
+  const efeitos = await efeitosDoPersonagem(ctx, personagemId);
+  const condicoes = efeitos
+    .filter((e) => e.categoria === "condicao")
+    .map((e) => e.nome)
+    .join(", ");
+  await db.update(schema.characters)
+    .set({ condicoes, updatedAt: new Date() })
+    .where(eq(schema.characters.id, personagemId));
+}
+
+interface DadosEfeito {
+  catalogoId: string;
+  nome: string;
+  categoria: CategoriaEfeito;
+  fonte: string;
+  descricao: string;
+  modificadores: Record<string, number>;
+  duracaoTipo: DuracaoTipo;
+  duracaoQuantidade: number | null;
+  pvTemporarios: number;
+  danoRecorrente: string;
+  encerramento: string;
+  notas: string;
+}
+
+function dadosDoCatalogo(
+  entrada: EfeitoCatalogo,
+  ajustes: {
+    intensidade?: number;
+    duracaoTipo?: DuracaoTipo;
+    duracaoQuantidade?: number | null;
+    pvTemporarios?: number;
+    fonte?: string;
+    notas?: string;
+  },
+): DadosEfeito {
+  const intensidade = Math.max(1, Math.min(10, ajustes.intensidade ?? 1));
+  const modificadores: Record<string, number> = {};
+  for (const [chave, valor] of Object.entries(entrada.modificadores ?? {})) {
+    modificadores[chave] = entrada.escalavel ? valor * intensidade : valor;
+  }
+  const duracaoTipo = ajustes.duracaoTipo ?? entrada.duracaoPadrao;
+  const contavel = ["rodadas", "minutos", "horas", "dias"].includes(duracaoTipo);
+  return {
+    catalogoId: entrada.id,
+    nome: entrada.nome,
+    categoria: entrada.categoria,
+    fonte: ajustes.fonte?.trim() || entrada.fonte,
+    descricao: entrada.descricao,
+    modificadores,
+    duracaoTipo,
+    duracaoQuantidade: contavel
+      ? (ajustes.duracaoQuantidade ?? entrada.duracaoQuantidade ?? 1)
+      : null,
+    pvTemporarios: ajustes.pvTemporarios ?? entrada.pvTemporarios ?? 0,
+    danoRecorrente: entrada.danoRecorrente ?? "",
+    encerramento: entrada.encerramento ?? "",
+    notas: ajustes.notas ?? "",
+  };
+}
+
+/**
+ * Aplica um efeito seguindo o livro: reaplicar a mesma condição que escala
+ * (abalado, fraco, frustrado, fatigado, debilitado, exausto) piora para a
+ * forma severa; reaplicar o mesmo efeito só renova a duração (não acumula);
+ * Bênção e Perdição se anulam.
+ */
+async function aplicarEfeitoInterno(
+  ctx: Ctx, personagemId: number, dados: DadosEfeito,
+): Promise<{ id: number; nome: string; escalouPara: string | null; removeu: string | null }> {
+  const db = ctx.db<typeof schema>();
+  const ativos = await efeitosDoPersonagem(ctx, personagemId);
+  let escalouPara: string | null = null;
+  let removeu: string | null = null;
+  let final = dados;
+
+  const entrada = dados.catalogoId ? efeitoDoCatalogo(dados.catalogoId) : undefined;
+  const mesmoAtivo = ativos.find((e) =>
+    (dados.catalogoId && e.catalogoId === dados.catalogoId)
+    || (!dados.catalogoId && e.nome.toLowerCase() === dados.nome.toLowerCase()));
+
+  if (mesmoAtivo && entrada?.escalaPara) {
+    const severa = efeitoDoCatalogo(entrada.escalaPara);
+    if (severa) {
+      await db.delete(schema.characterEffects)
+        .where(eq(schema.characterEffects.id, mesmoAtivo.id));
+      final = dadosDoCatalogo(severa, {
+        duracaoTipo: dados.duracaoTipo,
+        duracaoQuantidade: dados.duracaoQuantidade,
+        fonte: dados.fonte,
+        notas: dados.notas,
+      });
+      escalouPara = severa.nome;
+    }
+  }
+
+  const entradaFinal = final.catalogoId ? efeitoDoCatalogo(final.catalogoId) : undefined;
+  if (entradaFinal?.anula) {
+    const anulado = ativos.find((e) => e.catalogoId === entradaFinal.anula);
+    if (anulado) {
+      await db.delete(schema.characterEffects)
+        .where(eq(schema.characterEffects.id, anulado.id));
+      removeu = anulado.nome;
+    }
+  }
+
+  const existente = (await efeitosDoPersonagem(ctx, personagemId)).find((e) =>
+    (final.catalogoId && e.catalogoId === final.catalogoId)
+    || (!final.catalogoId && e.nome.toLowerCase() === final.nome.toLowerCase()));
+  const valores = {
+    catalogoId: final.catalogoId,
+    nome: final.nome,
+    categoria: final.categoria,
+    fonte: final.fonte,
+    descricao: final.descricao,
+    modificadores: JSON.stringify(final.modificadores),
+    duracaoTipo: final.duracaoTipo,
+    duracaoRestante: final.duracaoQuantidade,
+    duracaoTotal: final.duracaoQuantidade,
+    pvTemporarios: final.pvTemporarios,
+    danoRecorrente: final.danoRecorrente,
+    encerramento: final.encerramento,
+    notas: final.notas,
+    updatedAt: new Date(),
+  };
+  let id: number;
+  if (existente) {
+    await db.update(schema.characterEffects).set({ ...valores, novo: 1 })
+      .where(eq(schema.characterEffects.id, existente.id));
+    id = existente.id;
+  } else {
+    const [row] = await db.insert(schema.characterEffects)
+      .values({ characterId: personagemId, ...valores })
+      .returning({ id: schema.characterEffects.id });
+    if (!row) throw new Error("Não foi possível aplicar o efeito.");
+    id = row.id;
+  }
+  await sincronizarCondicoes(ctx, personagemId);
+  return { id, nome: final.nome, escalouPara, removeu };
+}
+
+/** Texto livre de condições (ações antigas) vira efeitos ativos. */
+async function definirCondicoesPorTexto(ctx: Ctx, personagemId: number, textoCondicoes: string) {
+  const db = ctx.db<typeof schema>();
+  const nomes = textoCondicoes.split(",").map((c) => c.trim()).filter(Boolean);
+  const atuais = await efeitosDoPersonagem(ctx, personagemId);
+  for (const e of atuais.filter((a) => a.categoria === "condicao")) {
+    await db.delete(schema.characterEffects).where(eq(schema.characterEffects.id, e.id));
+  }
+  for (const nome of nomes) {
+    const entrada = efeitoPorNome(nome);
+    const dados: DadosEfeito = entrada
+      ? { ...dadosDoCatalogo(entrada, {}), categoria: "condicao" }
+      : {
+          catalogoId: "", nome, categoria: "condicao", fonte: "Registrado na ficha",
+          descricao: "", modificadores: {}, duracaoTipo: "cena",
+          duracaoQuantidade: null, pvTemporarios: 0, danoRecorrente: "",
+          encerramento: "", notas: "",
+        };
+    await db.insert(schema.characterEffects).values({
+      characterId: personagemId,
+      novo: atuais.some((a) => a.nome.toLowerCase() === dados.nome.toLowerCase()) ? 0 : 1,
+      catalogoId: dados.catalogoId, nome: dados.nome, categoria: dados.categoria,
+      fonte: dados.fonte, descricao: dados.descricao,
+      modificadores: JSON.stringify(dados.modificadores),
+      duracaoTipo: dados.duracaoTipo, duracaoRestante: dados.duracaoQuantidade,
+      duracaoTotal: dados.duracaoQuantidade, pvTemporarios: dados.pvTemporarios,
+      danoRecorrente: dados.danoRecorrente, encerramento: dados.encerramento,
+      notas: dados.notas,
+    });
+  }
+  await sincronizarCondicoes(ctx, personagemId);
+}
+
 const imagemRetratoSchema = z.object({
   dataBase64: z.string().min(1).max(12000000),
   mimeType: z.enum(["image/jpeg", "image/png", "image/webp"]),
@@ -226,16 +561,35 @@ function decodificarBase64(dataBase64: string): Uint8Array {
   return bytes;
 }
 
+// Regra fixa do jogador: sempre que a foto/retrato muda, o sprite segue.
+// Trocar (ou remover) a foto de quem já tinha retrato marca o sprite como
+// desatualizado (spritePendente=1 e artePendente=1) — o sprite antigo não
+// conta mais como arte final até o mestre regenerá-lo fiel à foto nova e
+// salvá-lo com definirSprite. O primeiro retrato de quem não tinha nenhum
+// não desatualiza nada (criação com retrato+sprite nasce sem pendência).
 async function salvarRetrato(
   ctx: Ctx, personagemId: number,
   imagem: z.infer<typeof imagemRetratoSchema> | null,
-): Promise<string | null> {
+): Promise<{ url: string | null; spritePendente: boolean; novaArtePedida: boolean }> {
   const db = ctx.db<typeof schema>();
+  const atual = await buscarPersonagem(ctx, personagemId);
+  const tinhaRetrato = !!atual.retratoBlobKey;
+  // Regra do jogador: trocou a foto, sprite E cut-ins seguem a foto nova.
+  if (tinhaRetrato) await marcarCutInsPendentes(ctx, personagemId);
   if (!imagem) {
+    const spritePendente = tinhaRetrato && !!atual.spriteBlobKey
+      ? 1
+      : atual.spritePendente;
     await db.update(schema.characters)
-      .set({ retratoBlobKey: null, retratoOrigem: "", updatedAt: new Date() })
+      .set({
+        retratoBlobKey: null, retratoOrigem: "",
+        artePendente: 1, spritePendente, updatedAt: new Date(),
+      })
       .where(eq(schema.characters.id, personagemId));
-    return null;
+    return {
+      url: null, spritePendente: spritePendente === 1,
+      novaArtePedida: atual.novaArtePedida > 0,
+    };
   }
   const bytes = decodificarBase64(imagem.dataBase64);
   if (bytes.length === 0 || bytes.length > 8 * 1024 * 1024) {
@@ -244,27 +598,44 @@ async function salvarRetrato(
   const extensao = imagem.mimeType === "image/png" ? "png" : imagem.mimeType === "image/webp" ? "webp" : "jpg";
   const chave = `retratos/personagem-${personagemId}-${Date.now()}.${extensao}`;
   await ctx.blobs.put(chave, bytes, { contentType: imagem.mimeType });
+  const spritePendente = tinhaRetrato ? 1 : atual.spritePendente;
+  // Nova arte pedida: retrato novo cumpre a primeira metade do pedido
+  // (1→2); a pendência só some quando o sprite novo também for definido.
+  const novaArtePedida = atual.novaArtePedida === 1 ? 2 : atual.novaArtePedida;
   await db.update(schema.characters)
-    .set({ retratoBlobKey: chave, retratoOrigem: "enviado", updatedAt: new Date() })
+    .set({
+      retratoBlobKey: chave, retratoOrigem: "enviado",
+      spritePendente, novaArtePedida,
+      artePendente: atual.spriteBlobKey && spritePendente !== 1 && novaArtePedida === 0 ? 0 : 1,
+      updatedAt: new Date(),
+    })
     .where(eq(schema.characters.id, personagemId));
-  return ctx.blobs.getUrl(chave);
+  return {
+    url: await ctx.blobs.getUrl(chave), spritePendente: spritePendente === 1,
+    novaArtePedida: novaArtePedida > 0,
+  };
 }
 
 // Folha de sprite animado do token (grade 4 colunas x 5 linhas, fundo
-// transparente: parado, andando, ataque, golpeado e caído) — o mesmo
-// sprite usado no Campo de Batalha, salvo na ficha para o jogador ver o
-// design. Sem folha enviada, o painel monta um sprite chibi a partir de
-// raça, classe e aparência.
+// transparente: parado, andando, ataque, golpeado e caído ajoelhado) — o
+// mesmo sprite usado no Campo de Batalha, salvo na ficha para o jogador
+// ver o design. Sem folha enviada, o painel monta um sprite chibi a
+// partir de raça, classe e aparência. Salvar um sprite novo é o que limpa
+// o spritePendente deixado por uma troca de foto.
 async function salvarSprite(
   ctx: Ctx, personagemId: number,
   imagem: z.infer<typeof imagemRetratoSchema> | null,
-): Promise<string | null> {
+): Promise<{ url: string | null; spritePendente: boolean; novaArtePedida: boolean }> {
   const db = ctx.db<typeof schema>();
+  const atual = await buscarPersonagem(ctx, personagemId);
   if (!imagem) {
     await db.update(schema.characters)
-      .set({ spriteBlobKey: null, spriteOrigem: "", updatedAt: new Date() })
+      .set({
+        spriteBlobKey: null, spriteOrigem: "",
+        artePendente: 1, spritePendente: 0, updatedAt: new Date(),
+      })
       .where(eq(schema.characters.id, personagemId));
-    return null;
+    return { url: null, spritePendente: false, novaArtePedida: atual.novaArtePedida > 0 };
   }
   const bytes = decodificarBase64(imagem.dataBase64);
   if (bytes.length === 0 || bytes.length > 8 * 1024 * 1024) {
@@ -273,12 +644,110 @@ async function salvarSprite(
   const extensao = imagem.mimeType === "image/png" ? "png" : imagem.mimeType === "image/webp" ? "webp" : "jpg";
   const chave = `sprites/personagem-${personagemId}-${Date.now()}.${extensao}`;
   await ctx.blobs.put(chave, bytes, { contentType: imagem.mimeType });
+  // Nova arte pedida: sprite novo só encerra o pedido se o retrato novo
+  // já tiver sido definido (2→0). Com pedido ainda em 1, o retrato novo
+  // continua pendente e a troca dele vai marcar o sprite de novo.
+  const novaArtePedida = atual.novaArtePedida === 2 ? 0 : atual.novaArtePedida;
   await db.update(schema.characters)
-    .set({ spriteBlobKey: chave, spriteOrigem: "enviado", updatedAt: new Date() })
+    .set({
+      spriteBlobKey: chave, spriteOrigem: "enviado",
+      spritePendente: 0, novaArtePedida,
+      artePendente: atual.retratoBlobKey && novaArtePedida === 0 ? 0 : 1,
+      updatedAt: new Date(),
+    })
     .where(eq(schema.characters.id, personagemId));
-  return ctx.blobs.getUrl(chave);
+  return {
+    url: await ctx.blobs.getUrl(chave), spritePendente: false,
+    novaArtePedida: novaArtePedida > 0,
+  };
 }
 
+
+// Novo padrão de TODAS as artes do painel, pedido pelo jogador com o
+// pôster de referência: estilo Record of Lodoss War, substituindo o
+// design clássico de Tormenta simples e limpo (e o cut-in Grand
+// Chase/Elsword vira só a composição dinâmica, desenhada nesse estilo).
+// Arte antiga em outro estilo não conta mais como arte final: a
+// migração 0012 marca retrato/sprite/vitruviano/cut-ins de todos como
+// pendentes (arte atual visível até a nova entrar) e a geração
+// automática refaz tudo nesse molde.
+// ESCOPO CONFIRMADO na correção do jogador ("Desculpa, volte apenas as
+// artes do mapa interativo", depois de um "desfaz" que ele mesmo
+// corrigiu): a volta ao estilo anterior vale SOMENTE para as
+// cabecinhas chibi em design de adesivo do Mapa Interativo de Arton
+// (outro programa). O painel NÃO volta e o vitruviano NÃO é o único em
+// Lodoss: retrato, sprite, vitruviano, cut-ins e Diário continuam
+// todos nesse estilo.
+const ESTILO_LODOSS =
+  "estilo Record of Lodoss War (OVA clássico de fantasia medieval de 1990, design de personagens de Yutaka Izubuchi, como no pôster de referência do jogador): anime clássico dos anos 90, traço fino e detalhado, rostos expressivos com olhos marcantes e sobrancelhas bem desenhadas, cabelo em mechas longas e bem definidas, proporções heroicas elegantes, armaduras e roupas medievais detalhadas e verossímeis (placas de metal, couro gasto, tecidos pesados, fivelas e bordados discretos), pintura cel-shading de OVA antigo com sombras suaves em dois ou três tons e cores profundas levemente dessaturadas; personagem original nesse espírito, sem copiar nenhum personagem de Record of Lodoss War";
+
+// Correção de escopo do jogador, repetida nas instruções ao mestre e na
+// tarefa de geração para ninguém reverter o painel por engano: só as
+// artes do Mapa Interativo voltam (cabecinhas chibi de adesivo); as do
+// painel ficam todas em Record of Lodoss War.
+const ESCOPO_ESTILO_ARTES =
+  "ESCOPO CONFIRMADO PELO JOGADOR: a volta ao estilo anterior vale SOMENTE para as cabecinhas chibi em design de adesivo do Mapa Interativo de Arton (outro programa) — o Painel de Personagens NÃO volta ao estilo antigo e o vitruviano do inventário NÃO é o único em Record of Lodoss War: retrato, sprite chibi, arte vitruviana, cut-ins e imagens do Diário continuam TODOS no estilo Record of Lodoss War.";
+
+// Arte vitruviana personalizada do inventário: cada personagem imitando
+// O Homem Vitruviano no lugar do boneco genérico de equipamentos — o
+// próprio personagem, fiel ao retrato atual, 100% NU como no desenho
+// original de Da Vinci (pedido do jogador, substituindo o padrão antigo
+// de manequim sem partes íntimas e tecido cobrindo as femininas), no
+// círculo e quadrado.
+const DESCRICAO_VITRUVIANO =
+  "arte personalizada do personagem imitando O Homem Vitruviano de Leonardo da Vinci para o boneco de equipamentos do inventário: o PRÓPRIO personagem ADULTO de corpo inteiro, de frente, da cabeça aos pés descalços, centrado dentro de um grande círculo e um quadrado geométricos de linhas finas douradas/ciano sobre fundo azul-marinho escuro (o mesmo fundo do inventário), gravura clássica de estudo de anatomia com traço fino e brilho suave, desenhada no " + ESTILO_LODOSS + "; pose vitruviana clássica — braços estendidos na diagonal para baixo e para fora, palmas abertas, pernas retas e juntas, pés na base do quadro; personagem 100% NU, como no desenho original de Da Vinci: nudez artística integral de estudo de anatomia, anatomia completa visível de frente e condizente com o sexo e a raça do personagem, SEM roupa, SEM tecido cobrindo peito ou quadril (também nas personagens femininas), SEM corpo de manequim liso, SEM censura, tarja, sombra, cabelo, mãos ou pose escondendo o corpo, em pose clássica não erótica; sem armas e sem armadura (os espaços de equipamento da tela ficam por cima); FIEL ao retrato/foto atual do personagem (mesmo rosto, cabelo, sexo, raça e traços marcantes — orelhas de gato/lobo, serpentes no lugar do cabelo, tatuagens arcanas nos braços, cor da pele e dos olhos: quem é anão continua anão, quem é elfa continua elfa de orelhas longas), personagem original nesse espírito, sem texto nem letras";
+
+// Plano B pedido pelo jogador: se não conseguir criar nu, mosaico
+// (pixelização) pequeno só na pequena área censurada. Fica FORA do
+// DESCRICAO_VITRUVIANO (o prompt da primeira tentativa é 100% nu, sem
+// censura) e entra nas instruções ao mestre/tarefa em segundo plano.
+const INSTRUCAO_MOSAICO_RESERVA =
+  "PLANO B DO JOGADOR (mosaico de reserva): tente PRIMEIRO o personagem 100% nu, sem censura. SOMENTE se o gerador de imagem recusar/falhar por causa da nudez, ou se o resultado voltar censurado (roupa, tecido cobrindo peito/quadril, manequim liso sem partes íntimas, tarja, sombra, cabelo ou mãos escondendo o corpo), NÃO salve essa versão censurada como arte final, NÃO desista e NÃO deixe a pendência aberta: gere de novo a MESMA arte vitruviana, com o corpo nu e um efeito de mosaico (pixelização) PEQUENO só sobre a pequena área íntima censurada — quadradinhos pixelados em tons de pele cobrindo apenas a região genital, o resto do corpo nu e visível, sem roupa, tecido ou tarja em nenhuma outra parte — e salve com definirVitruviano({ id, imagem: { \"$file\": \"<caminho do arquivo gerado>\" }, mosaico: true }); a tela do inventário também aplica o efeito de mosaico sobre essa pequena área. Essa versão com mosaico pequeno CONTA como arte final e limpa a pendência. Se o 100% nu sair de primeira, salve sem mosaico (mosaico omitido ou false) e nenhum mosaico aparece.";
+
+// Salvar a arte vitruviana nova limpa a pendência dela (inclusive a
+// deixada por troca de foto ou pedido de nova arte). `mosaico` marca o
+// plano B: arte final com mosaico pequeno na área íntima porque o
+// gerador não conseguiu criar o personagem 100% nu.
+async function salvarVitruviano(
+  ctx: Ctx, personagemId: number,
+  imagem: z.infer<typeof imagemRetratoSchema> | null,
+  mosaico = false,
+  geracao?: number,
+): Promise<{ url: string | null; vitruvianoPendente: boolean; vitruvianoMosaico: boolean }> {
+  const db = ctx.db<typeof schema>();
+  const personagem = await buscarPersonagem(ctx, personagemId);
+  // Geração cancelada pelo jogador ("cancela a que você está fazendo e
+  // começa uma nova"): a tarefa antiga pode até terminar de gerar, mas
+  // o salvamento dela é recusado e não sobrescreve a geração nova.
+  if (imagem && geracao !== undefined && geracao !== personagem.vitruvianoGeracao) {
+    throw new Error(
+      "Esta geração da arte vitruviana foi cancelada pelo jogador e substituída por uma nova; não salve esta arte.",
+    );
+  }
+  if (!imagem) {
+    await db.update(schema.characters)
+      .set({ vitruvianoBlobKey: null, vitruvianoPendente: 1, vitruvianoMosaico: 0, updatedAt: new Date() })
+      .where(eq(schema.characters.id, personagemId));
+    return { url: null, vitruvianoPendente: true, vitruvianoMosaico: false };
+  }
+  const bytes = decodificarBase64(imagem.dataBase64);
+  if (bytes.length === 0 || bytes.length > 8 * 1024 * 1024) {
+    throw new Error("A arte vitruviana precisa ter até 8 MB.");
+  }
+  const extensao = imagem.mimeType === "image/png" ? "png" : imagem.mimeType === "image/webp" ? "webp" : "jpg";
+  const chave = `vitruvianos/personagem-${personagemId}-${Date.now()}.${extensao}`;
+  await ctx.blobs.put(chave, bytes, { contentType: imagem.mimeType });
+  await db.update(schema.characters)
+    .set({
+      vitruvianoBlobKey: chave, vitruvianoPendente: 0,
+      vitruvianoMosaico: mosaico ? 1 : 0, updatedAt: new Date(),
+    })
+    .where(eq(schema.characters.id, personagemId));
+  return {
+    url: await ctx.blobs.getUrl(chave), vitruvianoPendente: false,
+    vitruvianoMosaico: mosaico,
+  };
+}
 
 // Imagem gerada de um registro do Diário da Campanha (criatura do bestiário,
 // momento da missão ou retrato de NPC), enviada pelo mestre como
@@ -303,21 +772,229 @@ async function urlImagemDiario(ctx: Ctx, chave: string | null): Promise<string |
   try { return await ctx.blobs.getUrl(chave); } catch { return null; }
 }
 
+// Cut-in de habilidade/magia (composição dinâmica tipo Grand
+// Chase/Elsword, desenhada no estilo Record of Lodoss War): o personagem
+// grande no canto/diagonal lançando a habilidade, com flash e efeito,
+// em exibição na parte das Habilidades. A arte é do mestre, fiel ao
+// retrato atual; sem arte, habilidade desbloqueada e magia conhecida
+// ficam com cutinPendente=true e aviso visível na ficha.
+const DESCRICAO_CUTIN =
+  "arte de cut-in de habilidade em composição dinâmica tipo Grand Chase/Elsword, desenhada no " + ESTILO_LODOSS + ": o personagem GRANDE ocupando um canto da imagem em diagonal dinâmica, no instante de lançar a habilidade/magia (pose de conjuração ou golpe especial, expressão determinada, arma/ferramenta e itens equipados visíveis), com flash de luz, faíscas/efeito da habilidade e linhas de velocidade cortando o fundo, em banner largo cinematográfico, FIEL ao retrato/foto atual do personagem (mesmo rosto, cabelo, sexo, raça, roupa e equipamento — anão barbudo continua anão, elfa continua elfa de orelhas longas), fundo escuro com o efeito da habilidade em destaque e SEM texto (o nome da habilidade a tela mostra por cima)";
+
+async function salvarCutIn(
+  ctx: Ctx, tipo: "habilidade" | "magia", id: number,
+  imagem: z.infer<typeof imagemRetratoSchema> | null,
+): Promise<string | null> {
+  const db = ctx.db<typeof schema>();
+  if (!imagem) {
+    if (tipo === "habilidade") {
+      await db.update(schema.abilities).set({ cutinBlobKey: null, cutinPendente: 1 })
+        .where(eq(schema.abilities.id, id));
+    } else {
+      await db.update(schema.spells).set({ cutinBlobKey: null, cutinPendente: 1 })
+        .where(eq(schema.spells.id, id));
+    }
+    return null;
+  }
+  const bytes = decodificarBase64(imagem.dataBase64);
+  if (bytes.length === 0 || bytes.length > 8 * 1024 * 1024) {
+    throw new Error("A arte do cut-in precisa ter até 8 MB.");
+  }
+  const extensao = imagem.mimeType === "image/png" ? "png" : imagem.mimeType === "image/webp" ? "webp" : "jpg";
+  const chave = `cutins/${tipo}-${id}-${Date.now()}.${extensao}`;
+  await ctx.blobs.put(chave, bytes, { contentType: imagem.mimeType });
+  if (tipo === "habilidade") {
+    await db.update(schema.abilities).set({ cutinBlobKey: chave, cutinPendente: 0 })
+      .where(eq(schema.abilities.id, id));
+  } else {
+    await db.update(schema.spells).set({ cutinBlobKey: chave, cutinPendente: 0 })
+      .where(eq(schema.spells.id, id));
+  }
+  return ctx.blobs.getUrl(chave);
+}
+
 const DESCRICAO_ARTE_DIARIO =
-  "imagem gerada no design clássico de Tormenta em versão bem simples e limpa (traço anime simples, poucas linhas, formas claras e legíveis de longe, cores chapadas/vibrantes com sombra simples de um ou dois tons, sem pintura detalhada, sem textura e sem excesso de ornamento), fiel à criatura/NPC/cena descrita, sem texto";
+  "imagem gerada no " + ESTILO_LODOSS + ", fiel à criatura/NPC/cena descrita, sem texto";
+
+// Pedido do jogador: as artes das conquistas e das missões são geradas no
+// estilo Record of Lodoss War — cena do momento marcante, personagens do
+// grupo fiéis aos retratos do painel, sem texto.
+const DESCRICAO_ARTE_CONQUISTA_MISSAO =
+  "arte gerada no " + ESTILO_LODOSS + " da cena/momento marcante da conquista ou missão, com os personagens do grupo fiéis aos retratos do painel (mesmo rosto, cabelo, sexo, raça, roupa/armadura e arma de cada um), composição cinematográfica de OVA clássico, sem texto nem letras";
 
 const DESCRICAO_SPRITE =
-  "folha de sprite animado chibi pixel-art no design da referência do jogador (cabeçudo fofo, olhos grandes e expressivos, cores vibrantes saturadas, contorno escuro, corpo pequeno e arma/ferramenta da classe bem visível; personagem original nesse espírito, condizente com raça, classe e aparência — anão barbudo continua anão, elfa continua elfa de orelhas longas), em grade uniforme de 4 colunas x 5 linhas com fundo transparente e pés alinhados na mesma base em todos os quadros: linha 1 parado/idle (respirando, piscando num quadro), linha 2 andando (ciclo de passos), linha 3 ataque (preparando, golpeando com efeito, avançando, voltando à postura), linha 4 golpeado (recuando com dor e impacto, cambaleando, segurando o lado, recuperando o equilíbrio), linha 5 caído (caindo, sentado no chão, deitado com a arma ao lado, deitado imóvel com olhos em espiral), sem texto";
+  "folha de sprite animado chibi bem polida no " + ESTILO_LODOSS + ", adaptado para chibi (cabeçudo fofo, olhos grandes e expressivos, contorno escuro, corpo pequeno e arma/ferramenta da classe bem visível, mas com o traço fino, a armadura/roupa medieval detalhada em miniatura e o cel-shading de OVA antigo com cores profundas levemente dessaturadas desse estilo, sem cores vibrantes saturadas de jogo moderno; fiel à foto/retrato atual e condizente com sexo, raça, classe e aparência — anão barbudo continua anão, elfa continua elfa de orelhas longas), SEMPRE em vista três-quartos dinâmica voltada para a direita em todos os quadros — SEM costas, SEM perfil puro, SEM vista de cima e SEM nenhuma pose deitada na horizontal —, em grade uniforme de 4 colunas x 5 linhas com fundo transparente, quadros alinhados e pés/joelhos na mesma base em todos os quadros, limpa e polida para recortar certinho no Campo de Batalha: linha 1 parado/idle (respirando, piscando num quadro), linha 2 andando (ciclo de passos), linha 3 ataque (preparando, golpeando com efeito, avançando, voltando à postura), linha 4 golpeado (recuando com dor e impacto, cambaleando, segurando o lado, recuperando o equilíbrio), linha 5 caído AJOELHADO apoiado na arma/ferramenta (caindo de joelhos, ajoelhado cabisbaixo apoiado na arma, ajoelhado exausto, ajoelhado imóvel com olhos em espiral — nunca deitado), sem texto";
+
+// ---------- Geração automática das artes pendentes ----------
+// O jogador não precisa avisar no chat: quando ele cria o personagem na
+// tela, troca a foto, pede outra arte ou escolhe um poder na árvore, o
+// próprio painel dispara uma tarefa em segundo plano do mestre
+// (ctx.agent.spawnTask) para gerar retrato/sprite/cut-ins pendentes no
+// molde dele e salvá-los com definirRetrato/definirSprite/definirCutIn.
+// A tarefa relê a ficha antes de gerar (se outra já completou, não gera
+// de novo) e a chave de deduplicação é a assinatura das pendências: o
+// mesmo pedido não dispara duas vezes enquanto está em andamento, mas
+// um pedido novo (a foto trocou de novo) dispara outra vez.
+const DESCRICAO_RETRATO =
+  "retrato no " + ESTILO_LODOSS + ", em composição de coluna alta de menu de grupo JRPG: personagem grande ocupando quase toda a altura do quadro, da cintura pra cima com o cinto visível, segurando a arma/ferramenta da classe dele de forma visível na mão, cabeça perto do topo e parte de baixo escurecendo para as informações sobrepostas, fundo mínimo sem cenário — só degradê escuro azul-petróleo limpo, como o céu azul profundo do pôster de referência —, sem texto, condizente com sexo, raça, classe, aparência e itens equipados (arma e armadura equipadas visíveis)";
+
+// Quem mexeu na tela do painel: há viewer e não é o mestre agindo pelo
+// chat (delegate "agent" — nesse caso ele mesmo gera no turno ou chama
+// gerarArtesPendentes). A tarefa em segundo plano roda sem viewer e
+// nunca dispara outra tarefa.
+function chamadaDaPagina(ctx: Ctx): boolean {
+  const viewer = ctx.viewer;
+  if (!viewer) return false;
+  const delegate = "delegate" in viewer ? viewer.delegate : undefined;
+  return delegate !== "agent";
+}
+
+// Trocar a foto/retrato (ou pedir nova arte) desatualiza os cut-ins e a
+// arte vitruviana do inventário: a arte atual fica visível, marcada
+// pendente, até a arte nova seguindo a foto nova ser definida.
+async function marcarCutInsPendentes(ctx: Ctx, personagemId: number) {
+  const db = ctx.db<typeof schema>();
+  await db.batch([
+    db.update(schema.characters).set({ vitruvianoPendente: 1 })
+      .where(eq(schema.characters.id, personagemId)),
+    db.update(schema.abilities).set({ cutinPendente: 1 })
+      .where(and(
+        eq(schema.abilities.characterId, personagemId),
+        eq(schema.abilities.status, "desbloqueada"),
+      )),
+    db.update(schema.spells).set({ cutinPendente: 1 })
+      .where(eq(schema.spells.characterId, personagemId)),
+  ]);
+}
+
+async function pendenciasArte(ctx: Ctx, personagemId: number) {
+  const db = ctx.db<typeof schema>();
+  const personagem = await buscarPersonagem(ctx, personagemId);
+  const [habilidades, magias] = await Promise.all([
+    db.select().from(schema.abilities)
+      .where(eq(schema.abilities.characterId, personagemId)),
+    db.select().from(schema.spells)
+      .where(eq(schema.spells.characterId, personagemId)),
+  ]);
+  return {
+    personagem,
+    // Retrato só é gerado se falta ou se o jogador pediu outra arte
+    // (novaArtePedida=1; em 2 o retrato novo já entrou). Foto enviada
+    // pelo jogador nunca é substituída pela geração automática.
+    retrato: !personagem.retratoBlobKey || personagem.novaArtePedida === 1,
+    sprite: !personagem.spriteBlobKey
+      || personagem.spritePendente === 1
+      || personagem.novaArtePedida > 0,
+    // Arte vitruviana personalizada do inventário: pendente se nunca
+    // foi definida ou se a foto trocou / nova arte foi pedida.
+    vitruviano: !personagem.vitruvianoBlobKey
+      || personagem.vitruvianoPendente === 1,
+    cutinsHabilidade: habilidades
+      .filter((a) => a.status === "desbloqueada" && (!a.cutinBlobKey || a.cutinPendente === 1))
+      .map((a) => ({ id: a.id, nome: a.nome })),
+    cutinsMagia: magias
+      .filter((m) => !m.cutinBlobKey || m.cutinPendente === 1)
+      .map((m) => ({ id: m.id, nome: m.nome })),
+  };
+}
+
+async function dispararGeracaoArte(
+  ctx: Ctx, personagemId: number, motivo: string,
+  opcoes: { novaGeracao?: boolean } = {},
+) {
+  const pendencias = await pendenciasArte(ctx, personagemId);
+  const totalCutins = pendencias.cutinsHabilidade.length + pendencias.cutinsMagia.length;
+  const resumo = {
+    disparado: false,
+    retratoPendente: pendencias.retrato,
+    spritePendente: pendencias.sprite,
+    vitruvianoPendente: pendencias.vitruviano,
+    cutinsPendentes: totalCutins,
+  };
+  if (!pendencias.retrato && !pendencias.sprite && !pendencias.vitruviano && totalCutins === 0) {
+    if (pendencias.personagem.artePendente === 1) {
+      const db = ctx.db<typeof schema>();
+      await db.update(schema.characters)
+        .set({ artePendente: 0, updatedAt: new Date() })
+        .where(eq(schema.characters.id, personagemId));
+    }
+    return resumo;
+  }
+  const assinatura = [
+    pendencias.retrato ? "retrato" : "",
+    pendencias.sprite ? "sprite" : "",
+    pendencias.vitruviano ? "vitruviano-lodoss-nu-100-mosaico-reserva" : "",
+    ...pendencias.cutinsHabilidade.map((c) => `h${c.id}`),
+    ...pendencias.cutinsMagia.map((c) => `m${c.id}`),
+  ].filter(Boolean).join("-");
+  // Pedido explícito de gerar de novo cancela a tentativa anterior e
+  // começa uma nova: sobe a geração vigente (a tarefa antiga, se ainda
+  // estiver rodando, tem o salvamento do vitruviano recusado) e usa
+  // chave de deduplicação única, para o disparo nunca ser engolido
+  // como "já em andamento" pela tentativa cancelada.
+  let geracao = pendencias.personagem.vitruvianoGeracao;
+  if (opcoes.novaGeracao) {
+    geracao += 1;
+    const db = ctx.db<typeof schema>();
+    await db.update(schema.characters)
+      .set({ vitruvianoGeracao: geracao, updatedAt: new Date() })
+      .where(eq(schema.characters.id, personagemId));
+  }
+  const listaCutins = [
+    ...pendencias.cutinsHabilidade.map((c) => `habilidade id ${c.id} (${c.nome})`),
+    ...pendencias.cutinsMagia.map((c) => `magia id ${c.id} (${c.nome})`),
+  ].join("; ");
+  const mensagem = [
+    `Geração automática de artes pendentes do Painel de Personagens — Mundo Aberto (Tormenta 20). Motivo: ${motivo}. Personagem id ${personagemId}. O jogador mexeu na ficha pelo painel e NÃO vai avisar no chat: esta tarefa é o aviso — faça tudo agora em segundo plano, sem pedir confirmação.`,
+    opcoes.novaGeracao
+      ? `CANCELAMENTO E NOVA GERAÇÃO: o jogador cancelou a geração anterior e pediu para começar uma nova — esta tarefa É a geração nova (geração ${geracao} da arte vitruviana deste personagem) e substitui qualquer tentativa anterior ainda em andamento. Ignore o que a tentativa anterior possa ter feito; gere do zero o que estiver pendente e salve a arte vitruviana com definirVitruviano({ id: ${personagemId}, imagem: { "$file": "<caminho do arquivo gerado>" }, geracao: ${geracao} }) — o número da geração confirma que este salvamento é o da geração vigente (salvamento de geração antiga é recusado).`
+      : "",
+    `1. Leia a ficha atual com a ação listarPersonagens deste painel e confira as pendências do personagem id ${personagemId}: artePendente, spritePendente, novaArtePedida, vitruvianoPendente, vitruvianoGeracao e cutinPendente das habilidades desbloqueadas e magias conhecidas. Se vitruvianoGeracao estiver maior que ${geracao}, esta geração foi cancelada e substituída por outra mais nova: encerre sem gerar nem salvar nada. Se já estiver tudo definido (outra tarefa completou antes), encerre sem gerar nada.`,
+    `2. NOVO PADRÃO DO JOGADOR: TODAS as artes do painel agora são no estilo Record of Lodoss War (OVA clássico de 1990, design de Yutaka Izubuchi, como no pôster de referência dele) — retrato, sprite chibi, arte vitruviana do inventário, cut-ins e imagens do Diário; arte antiga no design clássico de Tormenta simples e limpo ou em qualquer outro estilo NÃO conta mais como arte final e é refeita nesse molde, mantendo rosto, cabelo, sexo, raça, roupa e equipamento do personagem. Gere SOMENTE o que estiver pendente, nesta ordem: retrato, depois sprite, depois a arte vitruviana do inventário, depois cut-ins. Use a descrição/aparência, sexo, raça/classe e itens equipados da ficha; sprite, vitruviano e cut-ins seguem a foto/retrato ATUAL como referência visual (mesmo rosto, cabelo, sexo, raça, roupa e equipamento). ${ESCOPO_ESTILO_ARTES}`,
+    pendencias.retrato
+      ? `- RETRATO pendente: gere ${DESCRICAO_RETRATO} e salve com definirRetrato({ id: ${personagemId}, imagem: { "$file": "<caminho do arquivo gerado>" } }).`
+      : `- Retrato já definido: NÃO substitua a foto/retrato atual (foto enviada pelo jogador tem prioridade e fica intocada).`,
+    pendencias.sprite
+      ? `- SPRITE pendente: gere ${DESCRICAO_SPRITE} e salve com definirSprite({ id: ${personagemId}, imagem: { "$file": "<caminho do arquivo gerado>" } }).`
+      : "",
+    pendencias.vitruviano
+      ? `- VITRUVIANO DO INVENTÁRIO pendente: gere ${DESCRICAO_VITRUVIANO} e salve com definirVitruviano({ id: ${personagemId}, imagem: { "$file": "<caminho do arquivo gerado>" }, geracao: ${geracao} }). É a arte personalizada deste personagem imitando O Homem Vitruviano no boneco de equipamentos do inventário dele, no NOVO padrão pedido pelo jogador (personagem adulto 100% nu, como no desenho original; arte antiga de manequim liso ou com tecido cobrindo o corpo NÃO conta mais como arte final) — não use o boneco genérico nem a arte de outro personagem. ${INSTRUCAO_MOSAICO_RESERVA} Em qualquer salvamento desta arte (com ou sem mosaico), inclua geracao: ${geracao}.`
+      : "",
+    totalCutins > 0
+      ? `- CUT-INS pendentes (${listaCutins}): para cada um, gere ${DESCRICAO_CUTIN}, com efeito condizente com aquela habilidade/magia específica, e salve com definirCutIn({ tipo: "habilidade" ou "magia", id: <id da habilidade/magia>, imagem: { "$file": "<caminho do arquivo gerado>" } }).`
+      : "",
+    `3. Confira de novo com listarPersonagens: artePendente, spritePendente, novaArtePedida e vitruvianoPendente falsos e nenhum cutinPendente restante. Se uma geração falhar, tente de novo uma vez. Não altere nenhum outro dado da ficha.`,
+  ].filter(Boolean).join("\n");
+  try {
+    const resultado = await ctx.agent.spawnTask(mensagem, {
+      dedupeKey: opcoes.novaGeracao
+        ? `artes-lodoss-personagem-${personagemId}-${assinatura}-geracao-${geracao}-${Date.now()}`
+        : `artes-lodoss-personagem-${personagemId}-${assinatura}`,
+    });
+    return { ...resumo, disparado: resultado.ok };
+  } catch {
+    // A ficha já foi salva; sem disparo, o aviso continua na tela com o
+    // botão de gerar agora (gerarArtesPendentes).
+    return resumo;
+  }
+}
 
 export const Actions = {
   listarPersonagens: defineAction({
     description:
-      "Lista o personagem principal e os aliados da campanha em mundo aberto com as fichas completas (status, atributos, perícias, história, inventário, habilidades, magias e conquistas).",
+      "Lista o personagem principal e os aliados da campanha em mundo aberto com as fichas completas (status, atributos, perícias, história, inventário, habilidades, magias e conquistas). Confira artePendente/spritePendente/novaArtePedida de cada um no início do turno: spritePendente=true significa que a foto/retrato mudou e o sprite ficou desatualizado — o mestre regenera o sprite fiel à foto nova e salva com definirSprite no mesmo turno, sem esperar o jogador pedir; novaArtePedida=true significa que o jogador clicou em gerar outra arte — o mestre gera retrato novo no estilo Record of Lodoss War (OVA clássico de 1990, design de Yutaka Izubuchi — NOVO padrão de TODAS as artes do painel pedido pelo jogador com o pôster de referência, substituindo o design clássico de Tormenta simples e limpo; retrato, sprite chibi, arte vitruviana do inventário, cut-ins e imagens do Diário seguem esse estilo, e arte antiga em outro estilo não conta mais como arte final; correção de escopo do jogador: a volta ao estilo anterior vale SOMENTE para as cabecinhas chibi de adesivo do Mapa Interativo de Arton, outro programa — o painel NÃO volta e o vitruviano não é o único em Lodoss) seguindo a descrição, aparência, sexo, raça/classe e itens equipados (arma/armadura equipadas visíveis), salva com definirRetrato e depois gera sprite novo seguindo a foto nova e salva com definirSprite, tudo no mesmo turno; a arte atual fica visível até a nova ser definida. CUT-IN DE HABILIDADE: habilidade desbloqueada ou magia conhecida com cutinPendente=true está sem a arte de cut-in ou com o cut-in desatualizado pela troca de foto (a arte antiga continua visível até a nova entrar) em composição dinâmica tipo Grand Chase/Elsword desenhada no estilo Record of Lodoss War, que o jogador pediu em exibição na parte das Habilidades — o mestre gera o cut-in fiel ao retrato atual e salva com definirCutIn (se forem muitas, priorize habilidades ativas/com custo de PM e as magias mais usadas, completando o restante nos turnos seguintes sem o jogador precisar cobrar). VITRUVIANO DO INVENTÁRIO: cada personagem tem a SUA arte personalizada imitando O Homem Vitruviano no boneco de equipamentos do inventário (vitruvianoUrl); vitruvianoPendente=true significa que ela ainda não existe ou ficou desatualizada (troca de foto, o padrão do personagem 100% nu ou o NOVO padrão de estilo Record of Lodoss War de todas as artes) — o mestre gera a arte fiel ao retrato atual (personagem adulto 100% nu, como no desenho original de Da Vinci, sem roupa, sem tecido cobrindo peito/quadril e sem censura, no círculo e quadrado) e salva com definirVitruviano no mesmo turno, sem esperar o jogador pedir; para completar o grupo todo de uma vez, chame gerarVitruvianosPendentes. PLANO B DO JOGADOR (mosaico de reserva): tente primeiro o 100% nu sem censura; somente se o gerador recusar/falhar por causa da nudez ou o resultado voltar censurado (roupa, tecido, manequim liso, tarja, sombra escondendo), gere de novo a mesma arte com o corpo nu e efeito de mosaico (pixelização) PEQUENO só sobre a pequena área íntima censurada (quadradinhos pixelados em tons de pele apenas na região genital, resto do corpo nu e visível) e salve com definirVitruviano({ id, imagem, mosaico: true }) — a tela também aplica o mosaico sobre essa pequena área; essa versão conta como arte final e limpa a pendência, sem deixar pendente nem salvar roupa/tecido/manequim como final. Se o 100% nu sair, salve sem mosaico e nenhum mosaico aparece. vitruvianoMosaico=true indica que a arte final é essa versão com mosaico pequeno (a tela aplica o efeito sobre a pequena área íntima). GERAÇÃO AUTOMÁTICA: quando o jogador cria o personagem na tela, troca a foto, pede outra arte ou escolhe um poder na árvore, o próprio painel dispara uma tarefa em segundo plano do mestre para gerar retrato/sprite/vitruviano/cut-ins pendentes — o jogador não precisa avisar no chat. Se você (mestre) encontrar pendência fora dessa tarefa, gere no mesmo turno ou chame gerarArtesPendentes para disparar a geração em segundo plano. EFEITOS, CONDIÇÕES E BUFFS: cada ficha traz `efeitos` ativos (condições, buffs, debuffs, doenças, venenos e ambiente dos PDFs do jogador, com modificadores, duração e PV temporários). Em combate e fora dele, o mestre registra tudo com aplicarEfeito (pelo catalogoId do catálogo — ex.: 'abalado', 'bencao', 'em-chamas', 'peconha-potente', 'fome-e-sede' — ou personalizado), avança o tempo com avancarEfeitos (rodada/cena/dia/descanso) e remove com removerEfeito quando a causa termina; os modificadores efetivos já aparecem somados na aba Efeitos da ficha, sem alterar os valores-base.",
     request: z.object({}),
-    response: z.object({ personagens: z.array(personagemSchema) }),
+    response: z.object({
+      personagens: z.array(personagemSchema),
+      novidadesDiario: z.object({
+        criaturas: z.number(), missoes: z.number(),
+        batalhas: z.number(), npcs: z.number(),
+      }),
+    }),
     async handler(ctx) {
       const db = ctx.db<typeof schema>();
-      const [chars, skills, items, abilities, spells, achievements, wishlist, movements] = await Promise.all([
+      const [chars, skills, items, abilities, spells, achievements, wishlist, movements, effects,
+        novosCriaturas, novosMissoes, novosBatalhas, novosNpcs] = await Promise.all([
         db.select().from(schema.characters).orderBy(asc(schema.characters.sortOrder), asc(schema.characters.id)),
         db.select().from(schema.skills).orderBy(asc(schema.skills.sortOrder), asc(schema.skills.id)),
         db.select().from(schema.items).orderBy(asc(schema.items.sortOrder), asc(schema.items.id)),
@@ -326,6 +1003,11 @@ export const Actions = {
         db.select().from(schema.achievements).orderBy(asc(schema.achievements.id)),
         db.select().from(schema.wishlistItems).orderBy(asc(schema.wishlistItems.id)),
         db.select().from(schema.itemMovements).orderBy(desc(schema.itemMovements.id)),
+        db.select().from(schema.characterEffects).orderBy(asc(schema.characterEffects.sortOrder), asc(schema.characterEffects.id)),
+        db.select({ novo: schema.diaryCreatures.novo }).from(schema.diaryCreatures),
+        db.select({ novo: schema.diaryMissions.novo }).from(schema.diaryMissions),
+        db.select({ novo: schema.diaryBattles.novo }).from(schema.diaryBattles),
+        db.select({ novo: schema.diaryNpcs.novo }).from(schema.diaryNpcs),
       ]);
       // Principal primeiro; dentro do mesmo papel vale a ordem do grupo
       // (sort_order) e, em empate, o id.
@@ -336,6 +1018,29 @@ export const Actions = {
       );
       const retratoUrls = new Map<number, string | null>();
       const spriteUrls = new Map<number, string | null>();
+      const vitruvianoUrls = new Map<number, string | null>();
+      const conquistaUrls = new Map<number, string | null>();
+      const cutinHabilidadeUrls = new Map<number, string | null>();
+      const cutinMagiaUrls = new Map<number, string | null>();
+      await Promise.all([
+        ...achievements.map(async (a) => {
+          conquistaUrls.set(a.id, await urlImagemDiario(ctx, a.imagemBlobKey));
+        }),
+        ...abilities.map(async (a) => {
+          if (!a.cutinBlobKey) cutinHabilidadeUrls.set(a.id, null);
+          else {
+            try { cutinHabilidadeUrls.set(a.id, await ctx.blobs.getUrl(a.cutinBlobKey)); }
+            catch { cutinHabilidadeUrls.set(a.id, null); }
+          }
+        }),
+        ...spells.map(async (m) => {
+          if (!m.cutinBlobKey) cutinMagiaUrls.set(m.id, null);
+          else {
+            try { cutinMagiaUrls.set(m.id, await ctx.blobs.getUrl(m.cutinBlobKey)); }
+            catch { cutinMagiaUrls.set(m.id, null); }
+          }
+        }),
+      ]);
       await Promise.all(ordenados.map(async (c) => {
         if (!c.retratoBlobKey) retratoUrls.set(c.id, null);
         else {
@@ -347,12 +1052,24 @@ export const Actions = {
           try { spriteUrls.set(c.id, await ctx.blobs.getUrl(c.spriteBlobKey)); }
           catch { spriteUrls.set(c.id, null); }
         }
+        if (!c.vitruvianoBlobKey) vitruvianoUrls.set(c.id, null);
+        else {
+          try { vitruvianoUrls.set(c.id, await ctx.blobs.getUrl(c.vitruvianoBlobKey)); }
+          catch { vitruvianoUrls.set(c.id, null); }
+        }
       }));
       return {
+        novidadesDiario: {
+          criaturas: novosCriaturas.filter((r) => r.novo === 1).length,
+          missoes: novosMissoes.filter((r) => r.novo === 1).length,
+          batalhas: novosBatalhas.filter((r) => r.novo === 1).length,
+          npcs: novosNpcs.filter((r) => r.novo === 1).length,
+        },
         personagens: ordenados.map((c) => ({
           id: c.id,
           nome: c.nome,
           papel: c.papel,
+          sexo: c.sexo,
           raca: c.raca,
           classe: c.classe,
           origem: c.origem,
@@ -391,34 +1108,64 @@ export const Actions = {
           retratoOrigem: c.retratoOrigem,
           spriteUrl: spriteUrls.get(c.id) ?? null,
           spriteOrigem: c.spriteOrigem,
+          // Derivado das pendências reais: flag antiga com retrato,
+          // sprite e cut-ins já definidos não mostra aviso eterno.
+          artePendente: c.artePendente === 1
+            && (!c.retratoBlobKey || !c.spriteBlobKey
+              || c.spritePendente === 1 || c.novaArtePedida > 0),
+          spritePendente: c.spritePendente === 1,
+          novaArtePedida: c.novaArtePedida > 0,
+          vitruvianoUrl: vitruvianoUrls.get(c.id) ?? null,
+          vitruvianoPendente: !c.vitruvianoBlobKey || c.vitruvianoPendente === 1,
+          vitruvianoMosaico: c.vitruvianoMosaico === 1,
+          vitruvianoGeracao: c.vitruvianoGeracao,
+          novo: c.novo === 1,
+          efeitos: effects
+            .filter((e) => e.characterId === c.id)
+            .map((e) => ({
+              id: e.id, catalogoId: e.catalogoId, nome: e.nome,
+              categoria: e.categoria, fonte: e.fonte, descricao: e.descricao,
+              modificadores: parseModificadores(e.modificadores),
+              duracaoTipo: e.duracaoTipo, duracaoRestante: e.duracaoRestante,
+              duracaoTotal: e.duracaoTotal, pvTemporarios: e.pvTemporarios,
+              danoRecorrente: e.danoRecorrente, encerramento: e.encerramento,
+              notas: e.notas, novo: e.novo === 1,
+            })),
           pericias: skills
             .filter((s) => s.characterId === c.id)
-            .map((s) => ({ id: s.id, nome: s.nome, atributo: s.atributo, bonus: s.bonus, treinada: s.treinada === 1 })),
+            .map((s) => ({ id: s.id, nome: s.nome, atributo: s.atributo, bonus: s.bonus, treinada: s.treinada === 1, novo: s.novo === 1 })),
           itens: items
             .filter((i) => i.characterId === c.id)
             .map((i) => ({
               id: i.id, nome: i.nome, categoria: i.categoria, quantidade: i.quantidade,
               peso: i.peso, valorTO: i.valorTO, equipado: i.equipado === 1,
               dano: i.dano, critico: i.critico, alcance: i.alcance, descricao: i.descricao,
+              novo: i.novo === 1,
             })),
           habilidades: abilities
             .filter((a) => a.characterId === c.id)
             .map((a) => ({
               id: a.id, nome: a.nome, tipo: a.tipo, descricao: a.descricao,
               custoPM: a.custoPM, status: a.status, preRequisitos: a.preRequisitos,
-              parentId: a.parentId,
+              cutinUrl: cutinHabilidadeUrls.get(a.id) ?? null,
+              cutinPendente: a.status === "desbloqueada" && (!a.cutinBlobKey || a.cutinPendente === 1),
+              parentId: a.parentId, novo: a.novo === 1,
             })),
           magias: spells
             .filter((m) => m.characterId === c.id)
             .map((m) => ({
               id: m.id, nome: m.nome, circulo: m.circulo, escola: m.escola,
               custoPM: m.custoPM, descricao: m.descricao,
+              cutinUrl: cutinMagiaUrls.get(m.id) ?? null,
+              cutinPendente: !m.cutinBlobKey || m.cutinPendente === 1,
+              novo: m.novo === 1,
             })),
           conquistas: achievements
             .filter((a) => a.characterId === c.id)
             .map((a) => ({
               id: a.id, data: a.data, titulo: a.titulo,
-              descricao: a.descricao, categoria: a.categoria,
+              descricao: a.descricao, categoria: a.categoria, novo: a.novo === 1,
+              imagemUrl: conquistaUrls.get(a.id) ?? null,
             })),
           desejos: wishlist.filter((w) => w.characterId === c.id).map((w) => w.nome),
           movimentacoesItens: movements
@@ -434,34 +1181,172 @@ export const Actions = {
     },
   }),
 
-  criarPersonagem: defineAction({
+  marcarNovidadesVistas: defineAction({
     description:
-      "Cria o personagem principal (papel 'principal') ou um aliado (papel 'aliado') com a ficha de Tormenta 20; só o nome é obrigatório. Envie 'retrato' ({dataBase64, mimeType}) com a imagem gerada do aliado no design clássico de Tormenta em versão bem simples e limpa (traço anime simples, poucas linhas, formas claras e legíveis de longe, cores chapadas/vibrantes com sombra simples de um ou dois tons, sem pintura detalhada, sem textura e sem excesso de ornamento: nada de armadura cheia de dourados/gemas/fivelas, nada de capa/manto elaborado, nada de brilho/aura exagerada; roupa e equipamento simples e direto, cabelo com poucas mechas, olhos vivos no espírito das referências clássicas; personagem original nesse espírito, sem copiar personagens das referências), em composição de coluna alta de menu de grupo JRPG: personagem grande ocupando quase toda a altura do quadro, da cintura pra cima com o cinto visível, segurando a arma/ferramenta da classe dele de forma visível na mão, cabeça perto do topo e parte de baixo escurecendo para as informações sobrepostas, fundo mínimo sem cenário — só degradê escuro azul-petróleo limpo que se mistura com o painel —, sem texto; personagem condizente com raça, classe e aparência — anão barbudo continua anão, elfa continua elfa); sem imagem, o painel monta um retrato nesse mesmo design simples a partir de raça, classe e aparência. Envie também 'sprite' ({dataBase64, mimeType}) com a " + DESCRICAO_SPRITE + ", a mesma folha usada como token animado no Campo de Batalha; sem folha, o painel monta um sprite chibi nesse design a partir de raça, classe e aparência, então aliado novo nunca nasce sem sprite.",
+      "Marca novidades como já vistas pelo jogador (personagem, perícia, item, habilidade, magia, efeito, conquista, criatura, missão, batalha ou NPC): o quadro amarelo de 'novo' aparece uma única vez, quando ele ganha algo novo, e some assim que ele vê — a tela chama esta ação ao exibir a seção da novidade. Não usar para esconder novidade que o jogador ainda não viu na tela.",
     request: z.object({
-      nome: texto(80).min(1), ...camposPersonagem,
-      retrato: imagemRetratoSchema.optional(),
-      sprite: imagemRetratoSchema.optional(),
+      tipo: z.enum(["personagem", "pericia", "item", "habilidade", "magia", "efeito", "conquista", "criatura", "missao", "batalha", "npc"]),
+      ids: z.array(z.number().int().positive()).max(500),
     }),
-    response: okId,
-    async handler(ctx, args) {
+    response: ok,
+    async handler(ctx, args): Promise<z.infer<typeof ok>> {
+      if (args.ids.length === 0) return { ok: true };
       const db = ctx.db<typeof schema>();
-      const { nome, retrato, sprite, ...resto } = args;
-      const [row] = await db
-        .insert(schema.characters)
-        .values({ nome, ...limpar(resto) })
-        .returning({ id: schema.characters.id });
-      if (!row) throw new Error("Não foi possível criar o personagem.");
-      // Sem imagem enviada, a ficha mostra o retrato gerado a partir de
-      // raça/classe/aparência — aliado do mestre nunca nasce sem retrato.
-      if (retrato) await salvarRetrato(ctx, row.id, retrato);
-      // Idem para o sprite do token: sem folha enviada, o painel monta o
-      // sprite chibi a partir de raça/classe/aparência.
-      if (sprite) await salvarSprite(ctx, row.id, sprite);
+      switch (args.tipo) {
+          case "personagem": await db.update(schema.characters).set({ novo: 0 }).where(inArray(schema.characters.id, args.ids)); break;
+          case "pericia": await db.update(schema.skills).set({ novo: 0 }).where(inArray(schema.skills.id, args.ids)); break;
+          case "item": await db.update(schema.items).set({ novo: 0 }).where(inArray(schema.items.id, args.ids)); break;
+          case "habilidade": await db.update(schema.abilities).set({ novo: 0 }).where(inArray(schema.abilities.id, args.ids)); break;
+          case "magia": await db.update(schema.spells).set({ novo: 0 }).where(inArray(schema.spells.id, args.ids)); break;
+          case "efeito": await db.update(schema.characterEffects).set({ novo: 0 }).where(inArray(schema.characterEffects.id, args.ids)); break;
+          case "conquista": await db.update(schema.achievements).set({ novo: 0 }).where(inArray(schema.achievements.id, args.ids)); break;
+          case "criatura": await db.update(schema.diaryCreatures).set({ novo: 0 }).where(inArray(schema.diaryCreatures.id, args.ids)); break;
+          case "missao": await db.update(schema.diaryMissions).set({ novo: 0 }).where(inArray(schema.diaryMissions.id, args.ids)); break;
+          case "batalha": await db.update(schema.diaryBattles).set({ novo: 0 }).where(inArray(schema.diaryBattles.id, args.ids)); break;
+          case "npc": await db.update(schema.diaryNpcs).set({ novo: 0 }).where(inArray(schema.diaryNpcs.id, args.ids)); break;
+      }
       ctx.invalidateQueries();
-      return { id: row.id };
+      return { ok: true };
     },
   }),
 
+  criarPersonagem: defineAction({
+    description:
+      "Cria o personagem principal ou um aliado SOMENTE pela criação estruturada de Tormenta 20: envie 'criacao' completa (sexo obrigatório — 'Masculino', 'Feminino' ou texto livre do jogador — e raça/classe/origem/devoção dos catálogos; atributosBase comprados por pontos — tudo começa em 0, 10 pontos, custo -1=-1, 0=0, 1=1, 2=2, 3=4, 4=7, máximo 4 antes da raça; atributosRacaEscolhidos para o +1 flexível da raça; perícias separadas por fonte em periciaFixaClasseEscolhida/periciasClasse/beneficiosOrigem/periciasInteligencia/periciasRaca/periciasSubstitutas; escolhasRaca/escolhasClasse só até o nível; poderesGeraisRaca/poderOrigemEscolhido/poderesConcedidos legais; escolasMagia/magiasClasse/magiasExtras só para conjurador e na quantidade do nível; equipamento inicial dentro das proficiências, pacote da origem e compras debitadas do dinheiro inicial 4d6 no 1º nível). O servidor recalcula atributos finais, PV/PM, Defesa, resistências, XP, dinheiro, perícias, habilidades, magias e itens; valor final divergente ou escolha ilegal é rejeitado com o motivo em português. ARTE OBRIGATÓRIA: envie 'retrato' e 'sprite' gerados no molde do jogador — retrato no estilo Record of Lodoss War (OVA clássico de 1990, design de Yutaka Izubuchi, como no pôster de referência do jogador: traço fino e detalhado, rostos expressivos, cabelo em mechas bem desenhadas, armaduras/roupas medievais detalhadas e verossímeis, cel-shading de OVA antigo com cores profundas levemente dessaturadas, sem copiar personagens de Record of Lodoss War) — é o padrão de TODAS as artes do painel (retrato, sprite, vitruviano, cut-ins e Diário), da cintura pra cima segurando a arma/ferramenta, fundo escuro mínimo/quase limpo, condizente com o sexo escolhido, raça, classe, aparência e equipamento; sprite chibi animado fiel ao retrato, desenhado no mesmo estilo Record of Lodoss War adaptado para chibi, no padrão da referência do jogador (vista três-quartos dinâmica para a direita, folha 4x5 polida parado/idle, andando, ataque, golpeado e caído ajoelhado apoiado na arma; SEM costas, SEM perfil puro, SEM vista de cima e SEM deitado na horizontal), salvo na ficha — criação com retrato e sprite juntos nasce sem pendência nenhuma; sem os dois, o personagem nasce com arte pendente e aviso visível no painel; a arte vitruviana personalizada do inventário (o personagem adulto imitando O Homem Vitruviano, 100% nu como no desenho original, sem roupa, sem tecido cobrindo peito/quadril e sem censura, desenhada no estilo Record of Lodoss War e fiel ao retrato) também nasce pendente para todo personagem novo; se a criação foi feita pelo jogador na tela, o próprio painel dispara automaticamente, em segundo plano, a geração do retrato, do sprite, do vitruviano do inventário e dos cut-ins das habilidades desbloqueadas/magias (o jogador não precisa avisar no chat) — se foi o mestre que criou pelo chat, ele gera tudo no mesmo turno (vitruviano salvo com definirVitruviano; PLANO B DO JOGADOR (mosaico de reserva): tente primeiro o 100% nu sem censura; somente se o gerador recusar/falhar por causa da nudez ou o resultado voltar censurado (roupa, tecido, manequim liso, tarja, sombra escondendo), gere de novo a mesma arte com o corpo nu e efeito de mosaico (pixelização) PEQUENO só sobre a pequena área íntima censurada (quadradinhos pixelados em tons de pele apenas na região genital, resto do corpo nu e visível) e salve com definirVitruviano({ id, imagem, mosaico: true }) — a tela também aplica o mosaico sobre essa pequena área; essa versão conta como arte final e limpa a pendência, sem deixar pendente nem salvar roupa/tecido/manequim como final. Se o 100% nu sair, salve sem mosaico e nenhum mosaico aparece.) ou chama gerarArtesPendentes. Foto enviada pelo jogador tem prioridade no retrato; e sempre que a foto for trocada depois, o sprite segue: a troca marca spritePendente e o mestre regenera o sprite fiel à foto nova no mesmo turno. Aliado criado pelo mestre segue exatamente o mesmo molde e as mesmas regras.",
+    request: z.object({
+      nome: texto(80).min(1), ...camposPersonagem,
+      criacao: criacaoPersonagemSchema.optional(),
+      retrato: imagemRetratoSchema.optional(),
+      sprite: imagemRetratoSchema.optional(),
+    }),
+    response: z.object({
+      id: z.number(), artePendente: z.boolean(), spritePendente: z.boolean(),
+      novaArtePedida: z.boolean(), geracaoArteDisparada: z.boolean(),
+    }),
+    async handler(ctx, args) {
+      if (!args.criacao) {
+        throw new Error(
+          "Criação recusada: envie a criação estruturada completa (criacao) para validar atributos por pontos, perícias por fonte, poderes/magias legais e equipamento inicial. Personagem novo não entra com atributo ou perícia infinita.",
+        );
+      }
+      const criacao = args.criacao as EntradaCriacaoPersonagem;
+      if (normalizarTexto(args.nome) !== normalizarTexto(criacao.nome)) {
+        throw new Error("O nome da ficha e o nome da criação estruturada precisam ser o mesmo.");
+      }
+      const plano = montarPlanoCriacao(criacao, REGRAS_CRIACAO, ITENS_CRIACAO);
+      const esperado = plano.personagem;
+      const divergencias: string[] = [];
+      const conferir = (rotulo: string, enviado: unknown, calculado: unknown) => {
+        if (enviado !== undefined && enviado !== calculado) {
+          divergencias.push(`${rotulo} enviado (${String(enviado)}) difere do calculado pelas regras (${String(calculado)})`);
+        }
+      };
+      conferir("papel", args.papel, esperado.papel);
+      conferir("sexo", args.sexo, esperado.sexo);
+      conferir("classe", args.classe, esperado.classe);
+      conferir("origem", args.origem, esperado.origem);
+      conferir("devoção", args.devocao, esperado.devocao);
+      conferir("alinhamento", args.alinhamento, esperado.alinhamento);
+      conferir("tamanho", args.tamanho, esperado.tamanho);
+      conferir("nível", args.nivel, esperado.nivel);
+      conferir("escolhas de poder pendentes", args.escolhasPoderPendentes, esperado.escolhasPoderPendentes);
+      conferir("XP", args.xp, esperado.xp);
+      conferir("PV atual", args.pvAtual, esperado.pvAtual);
+      conferir("PV máximo", args.pvMax, esperado.pvMax);
+      conferir("PM atual", args.pmAtual, esperado.pmAtual);
+      conferir("PM máximo", args.pmMax, esperado.pmMax);
+      conferir("Defesa", args.defesa, esperado.defesa);
+      conferir("deslocamento", args.deslocamento, esperado.deslocamento);
+      conferir("Iniciativa", args.iniciativa, esperado.iniciativa);
+      conferir("Fortitude", args.fortitude, esperado.fortitude);
+      conferir("Reflexos", args.reflexos, esperado.reflexos);
+      conferir("Vontade", args.vontade, esperado.vontade);
+      conferir("condições", args.condicoes, esperado.condicoes);
+      conferir("dinheiro (TO)", args.dinheiroTO, esperado.dinheiroTO);
+      conferir("Força final", args.forca, esperado.forca);
+      conferir("Destreza final", args.destreza, esperado.destreza);
+      conferir("Constituição final", args.constituicao, esperado.constituicao);
+      conferir("Inteligência final", args.inteligencia, esperado.inteligencia);
+      conferir("Sabedoria final", args.sabedoria, esperado.sabedoria);
+      conferir("Carisma final", args.carisma, esperado.carisma);
+      if (args.raca !== undefined
+        && normalizarTexto(args.raca) !== normalizarTexto(criacao.raca)
+        && normalizarTexto(args.raca.split(" (")[0] ?? "") !== normalizarTexto(criacao.raca)) {
+        divergencias.push(`raça enviada (${args.raca}) difere da criação (${criacao.raca})`);
+      }
+      if (divergencias.length > 0) {
+        throw new Error(`Criação ilegal: ${divergencias.join("; ")}.`);
+      }
+
+      const db = ctx.db<typeof schema>();
+      if (esperado.papel === "principal") {
+        const existentes = await db.select().from(schema.characters)
+          .where(eq(schema.characters.papel, "principal"));
+        if (existentes.length > 0) {
+          throw new Error("Já existe um personagem principal no painel; crie os demais como aliados.");
+        }
+      }
+      const artePendente = !(args.retrato && args.sprite);
+      const [row] = await db
+        .insert(schema.characters)
+        .values({
+          ...esperado, artePendente: artePendente ? 1 : 0,
+          spritePendente: 0, novaArtePedida: 0,
+        })
+        .returning({ id: schema.characters.id });
+      if (!row) throw new Error("Não foi possível criar o personagem.");
+      try {
+        const inserts: BatchItem<"sqlite">[] = [
+          ...plano.pericias.map((pericia, indice) => db.insert(schema.skills).values({
+            characterId: row.id, nome: pericia.nome, atributo: pericia.atributo,
+            bonus: pericia.bonus, treinada: 1, sortOrder: indice, novo: 0,
+          })),
+          ...plano.itens.map((item, indice) => db.insert(schema.items).values({
+            characterId: row.id, nome: item.nome, categoria: item.categoria,
+            quantidade: item.quantidade, peso: item.peso, valorTO: item.valorTO,
+            equipado: item.equipado ? 1 : 0, dano: item.dano, critico: item.critico,
+            alcance: item.alcance, descricao: item.descricao, sortOrder: indice, novo: 0,
+          })),
+          ...plano.habilidades.map((habilidade, indice) => db.insert(schema.abilities).values({
+            characterId: row.id, nome: habilidade.nome, tipo: habilidade.tipo,
+            descricao: habilidade.descricao, custoPM: habilidade.custoPM,
+            status: habilidade.status, preRequisitos: habilidade.preRequisitos,
+            parentId: null, sortOrder: indice, novo: 0,
+          })),
+          ...plano.magias.map((magia, indice) => db.insert(schema.spells).values({
+            characterId: row.id, nome: magia.nome, circulo: magia.circulo,
+            escola: magia.escola, custoPM: magia.custoPM,
+            descricao: magia.descricao, sortOrder: indice, novo: 0,
+          })),
+        ];
+        const [primeiro, ...resto] = inserts;
+        if (primeiro) await db.batch([primeiro, ...resto]);
+        if (args.retrato) await salvarRetrato(ctx, row.id, args.retrato);
+        if (args.sprite) await salvarSprite(ctx, row.id, args.sprite);
+      } catch (e) {
+        await db.batch([
+          db.delete(schema.skills).where(eq(schema.skills.characterId, row.id)),
+          db.delete(schema.items).where(eq(schema.items.characterId, row.id)),
+          db.delete(schema.abilities).where(eq(schema.abilities.characterId, row.id)),
+          db.delete(schema.spells).where(eq(schema.spells.characterId, row.id)),
+          db.delete(schema.characters).where(eq(schema.characters.id, row.id)),
+        ]);
+        throw e;
+      }
+      // Criado na tela pelo jogador: o painel dispara sozinho a geração
+      // do retrato/sprite/cut-ins pendentes em segundo plano — ele não
+      // precisa avisar no chat. Criado pelo mestre no chat, ele mesmo
+      // gera no turno ou chama gerarArtesPendentes.
+      const geracao = chamadaDaPagina(ctx)
+        ? await dispararGeracaoArte(ctx, row.id, "personagem criado na tela do painel")
+        : { disparado: false };
+      ctx.invalidateQueries();
+      return {
+        id: row.id, artePendente, spritePendente: false,
+        novaArtePedida: false, geracaoArteDisparada: geracao.disparado,
+      };
+    },
+  }),
   atualizarPersonagem: defineAction({
     description:
       "Atualiza qualquer campo da ficha de um personagem ou aliado (status, atributos, história, nível, condições etc.); envie só os campos que mudaram. Aumentar o nível concede 1 escolha de poder pendente por nível ganho (escolhasPoderPendentes), que o jogador consome ao escolher uma habilidade Disponível na árvore; envie escolhasPoderPendentes explicitamente só para corrigir esse contador.",
@@ -481,6 +1366,11 @@ export const Actions = {
         .update(schema.characters)
         .set({ ...limpar(resto), escolhasPoderPendentes, updatedAt: new Date() })
         .where(eq(schema.characters.id, id));
+      // Condições em texto livre viram efeitos ativos (e o texto volta
+      // sincronizado); para buffs/debuffs/doenças use aplicarEfeito.
+      if (args.condicoes !== undefined) {
+        await definirCondicoesPorTexto(ctx, id, args.condicoes);
+      }
       ctx.invalidateQueries();
       return { ok: true };
     },
@@ -501,6 +1391,7 @@ export const Actions = {
         db.delete(schema.achievements).where(eq(schema.achievements.characterId, args.id)),
         db.delete(schema.wishlistItems).where(eq(schema.wishlistItems.characterId, args.id)),
         db.delete(schema.itemMovements).where(eq(schema.itemMovements.characterId, args.id)),
+        db.delete(schema.characterEffects).where(eq(schema.characterEffects.characterId, args.id)),
         db.delete(schema.characters).where(eq(schema.characters.id, args.id)),
       ]);
       ctx.invalidateQueries();
@@ -550,8 +1441,219 @@ export const Actions = {
           updatedAt: new Date(),
         })
         .where(eq(schema.characters.id, args.id));
+      if (args.condicoes !== undefined) {
+        await definirCondicoesPorTexto(ctx, args.id, args.condicoes);
+      }
       ctx.invalidateQueries();
       return { pvAtual, pmAtual, xp, dinheiroTO, nivel, escolhasPoderPendentes };
+    },
+  }),
+
+  aplicarEfeito: defineAction({
+    description:
+      "Aplica um efeito ativo na ficha — condição, buff, debuff, doença, veneno ou ambiente/exploração dos PDFs do jogador. Prefira `catalogoId` do catálogo completo (35 condições: abalado, agarrado, alquebrado, apavorado, atordoado, caido, cego, confuso, debilitado, desprevenido, doente, em-chamas, enfeiticado, enjoado, enredado, envenenado, esmorecido, exausto, fascinado, fatigado, fraco, frustrado, imovel, inconsciente, indefeso, lento, ofuscado, paralisado, pasmo, petrificado, sangrando, sobrecarregado, surdo, surpreendido, vulneravel; buffs de magia/classe/item: bencao, arma-magica, armadura-arcana, escudo-da-fe, fisico-divino-for/des/con, mente-divina-int/sab/car, heroismo, imagem-espelhada, invisibilidade, orientacao, pele-de-pedra, primor-atletico, protecao-divina, velocidade, vestimenta-da-fe, vitalidade-fantasma, voo, alterar-tamanho, aparencia-perfeita, compreensao, detectar-ameacas, dificultar-deteccao, libertacao, premonicao, queda-suave, santuario, suporte-ambiental, manto-de-sombras, manto-do-cruzado-luz/trevas, potencia-divina, invulnerabilidade, furia, inspiracao, marca-da-presa, cobertura-leve, camuflagem-leve/total, posicao-elevada, flanqueando, cosmetico, macarrao-yuvalin, prato-aventureiro, sopa-de-peixe, gorad-quente, batata-valkariana; debuffs: perdicao, rogar-maldicao-fraqueza, ferver-sangue, circulo-da-justica, escuridao-leve-magia, escuridao-total-magia, simbolo-da-dor, consagrar-mortos-vivos, teia, area-escorregadia; doenças: calafrio-diabolico, febre-do-riso, febre-mental, infeccao-do-esgoto, maldicao-pegajosa, molestia-demoniaca, tremores, variola; venenos: beladona, bruma-sonolenta, cicuta, essencia-de-sombra, nevoa-toxica, peconha-comum/concentrada/potente, po-de-lich, riso-de-nimb; ambiente: calor-extremo, frio-extremo, chuva, granizo, neve, tempestade, vento-forte, vendaval, neblina, terreno-dificil, lodacal, escuridao-leve, escuridao-total, fome-e-sede, sem-dormir, fumaca-densa, sufocando, acido-exposicao, lava-exposicao, areia-movedica, soterrado, altitude, area-de-tormenta). `intensidade` escala buffs/debuffs aprimoráveis (ex.: Bênção +2 com intensidade 2); `duracaoTipo`/`duracaoQuantidade` sobrescrevem a duração do livro; `pvTemporarios` ajusta a rolagem. Sem catalogoId, crie personalizado com nome/categoria/modificadores. Reaplicar condição que escala piora (abalado→apavorado, fraco→debilitado, fatigado→exausto…); reaplicar o mesmo efeito renova sem acumular; Bênção e Perdição se anulam. Use em combate e fora dele, sempre que a cena impuser ou conceder algo temporário.",
+    request: z.object({
+      personagemId: z.number().int().positive(),
+      catalogoId: texto(80).optional(),
+      nome: texto(100).optional(),
+      categoria: categoriaEfeitoEnum.optional(),
+      fonte: texto(120).optional(),
+      descricao: texto(2000).optional(),
+      modificadores: z.record(texto(40), z.number().min(-50).max(50)).optional(),
+      duracaoTipo: duracaoEfeitoEnum.optional(),
+      duracaoQuantidade: inteiro(1, 10000).nullable().optional(),
+      intensidade: inteiro(1, 10).optional(),
+      pvTemporarios: inteiro(0, 9999).optional(),
+      danoRecorrente: texto(200).optional(),
+      encerramento: texto(500).optional(),
+      notas: texto(1000).optional(),
+    }),
+    response: z.object({
+      id: z.number(), nome: z.string(),
+      escalouPara: z.string().nullable(), removeu: z.string().nullable(),
+    }),
+    async handler(ctx, args) {
+      await buscarPersonagem(ctx, args.personagemId);
+      let dados: DadosEfeito;
+      if (args.catalogoId) {
+        const entrada = efeitoDoCatalogo(args.catalogoId);
+        if (!entrada) {
+          throw new Error(`Efeito "${args.catalogoId}" não existe no catálogo. Confira o catalogoId ou crie um efeito personalizado com nome e categoria.`);
+        }
+        dados = dadosDoCatalogo(entrada, {
+          intensidade: args.intensidade,
+          duracaoTipo: args.duracaoTipo,
+          duracaoQuantidade: args.duracaoQuantidade,
+          pvTemporarios: args.pvTemporarios,
+          fonte: args.fonte,
+          notas: args.notas,
+        });
+        if (args.modificadores) dados.modificadores = args.modificadores;
+        if (args.descricao) dados.descricao = args.descricao;
+        if (args.danoRecorrente !== undefined) dados.danoRecorrente = args.danoRecorrente;
+        if (args.encerramento !== undefined) dados.encerramento = args.encerramento;
+      } else {
+        if (!args.nome?.trim()) {
+          throw new Error("Informe o catalogoId de um efeito do catálogo ou o nome de um efeito personalizado.");
+        }
+        const duracaoTipo = args.duracaoTipo ?? "cena";
+        const contavel = ["rodadas", "minutos", "horas", "dias"].includes(duracaoTipo);
+        dados = {
+          catalogoId: "",
+          nome: args.nome.trim(),
+          categoria: args.categoria ?? "buff",
+          fonte: args.fonte ?? "",
+          descricao: args.descricao ?? "",
+          modificadores: args.modificadores ?? {},
+          duracaoTipo,
+          duracaoQuantidade: contavel ? (args.duracaoQuantidade ?? 1) : null,
+          pvTemporarios: args.pvTemporarios ?? 0,
+          danoRecorrente: args.danoRecorrente ?? "",
+          encerramento: args.encerramento ?? "",
+          notas: args.notas ?? "",
+        };
+      }
+      const resultado = await aplicarEfeitoInterno(ctx, args.personagemId, dados);
+      ctx.invalidateQueries();
+      return resultado;
+    },
+  }),
+
+  removerEfeito: defineAction({
+    description:
+      "Remove um efeito ativo da ficha (condição curada, buff dissipado, veneno encerrado…) pelo id do efeito em listarPersonagens.",
+    request: z.object({ id: z.number().int().positive() }),
+    response: ok,
+    async handler(ctx, args): Promise<z.infer<typeof ok>> {
+      const db = ctx.db<typeof schema>();
+      const [efeito] = await db.select().from(schema.characterEffects)
+        .where(eq(schema.characterEffects.id, args.id));
+      if (!efeito) throw new Error("Efeito não encontrado na ficha.");
+      await db.delete(schema.characterEffects)
+        .where(eq(schema.characterEffects.id, args.id));
+      await sincronizarCondicoes(ctx, efeito.characterId);
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  atualizarEfeito: defineAction({
+    description:
+      "Ajusta um efeito ativo: duração restante, PV temporários restantes, modificadores ou notas (ex.: imagem espelhada perdeu uma cópia, PV temporários absorveram dano).",
+    request: z.object({
+      id: z.number().int().positive(),
+      duracaoRestante: inteiro(0, 10000).nullable().optional(),
+      pvTemporarios: inteiro(0, 9999).optional(),
+      modificadores: z.record(texto(40), z.number().min(-50).max(50)).optional(),
+      notas: texto(1000).optional(),
+    }),
+    response: ok,
+    async handler(ctx, args): Promise<z.infer<typeof ok>> {
+      const db = ctx.db<typeof schema>();
+      const [efeito] = await db.select().from(schema.characterEffects)
+        .where(eq(schema.characterEffects.id, args.id));
+      if (!efeito) throw new Error("Efeito não encontrado na ficha.");
+      const { id, modificadores, ...resto } = args;
+      await db.update(schema.characterEffects).set({
+        ...limpar(resto),
+        ...(modificadores ? { modificadores: JSON.stringify(modificadores) } : {}),
+        updatedAt: new Date(),
+      }).where(eq(schema.characterEffects.id, id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  avancarEfeitos: defineAction({
+    description:
+      "Avança o tempo dos efeitos ativos: 'rodada' desconta 1 das durações em rodadas (quem zera termina); 'cena' encerra efeitos de cena, sustentados e em rodadas; 'descanso' encerra cena/rodadas/sustentados/até-descansar e desconta 1 dia dos demais; 'dia' desconta 1 dia e encerra durações menores. Sem personagemId, avança o grupo inteiro. Dano recorrente (em chamas, sangrando, venenos) continua sendo rolado e registrado pelo mestre a cada turno.",
+    request: z.object({
+      personagemId: z.number().int().positive().optional(),
+      unidade: z.enum(["rodada", "cena", "dia", "descanso"]),
+      quantidade: inteiro(1, 100).optional(),
+    }),
+    response: z.object({
+      removidos: z.array(z.string()),
+      restantes: z.number(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const quantidade = args.quantidade ?? 1;
+      const todos = args.personagemId
+        ? await efeitosDoPersonagem(ctx, args.personagemId)
+        : await db.select().from(schema.characterEffects);
+      const removidos: string[] = [];
+      const afetados = new Set<number>();
+      for (const efeito of todos) {
+        afetados.add(efeito.characterId);
+        let remover = false;
+        let restante = efeito.duracaoRestante;
+        if (args.unidade === "rodada") {
+          if (efeito.duracaoTipo === "rodadas" && restante !== null) {
+            restante -= quantidade;
+            remover = restante <= 0;
+          }
+        } else if (args.unidade === "cena") {
+          remover = ["cena", "sustentada", "rodadas"].includes(efeito.duracaoTipo);
+        } else if (args.unidade === "descanso") {
+          if (["cena", "sustentada", "rodadas", "descanso"].includes(efeito.duracaoTipo)) {
+            remover = true;
+          } else if (efeito.duracaoTipo === "dias" && restante !== null) {
+            restante -= quantidade;
+            remover = restante <= 0;
+          }
+        } else {
+          // dia
+          if (["cena", "sustentada", "rodadas", "minutos", "horas"].includes(efeito.duracaoTipo)) {
+            remover = true;
+          } else if (efeito.duracaoTipo === "dias" && restante !== null) {
+            restante -= quantidade;
+            remover = restante <= 0;
+          }
+        }
+        if (remover) {
+          await db.delete(schema.characterEffects)
+            .where(eq(schema.characterEffects.id, efeito.id));
+          removidos.push(efeito.nome);
+        } else if (restante !== efeito.duracaoRestante) {
+          await db.update(schema.characterEffects)
+            .set({ duracaoRestante: restante, updatedAt: new Date() })
+            .where(eq(schema.characterEffects.id, efeito.id));
+        }
+      }
+      for (const personagemId of afetados) {
+        await sincronizarCondicoes(ctx, personagemId);
+      }
+      const restantes = args.personagemId
+        ? (await efeitosDoPersonagem(ctx, args.personagemId)).length
+        : (await db.select().from(schema.characterEffects)).length;
+      ctx.invalidateQueries();
+      return { removidos, restantes };
+    },
+  }),
+
+  limparEfeitos: defineAction({
+    description:
+      "Remove todos os efeitos ativos de um personagem, ou só os de uma categoria (condicao, buff, debuff, doenca, veneno, ambiente) — ex.: purificação que limpa condições, ou fim de aventura.",
+    request: z.object({
+      personagemId: z.number().int().positive(),
+      categoria: categoriaEfeitoEnum.optional(),
+    }),
+    response: z.object({ removidos: z.number() }),
+    async handler(ctx, args) {
+      await buscarPersonagem(ctx, args.personagemId);
+      const db = ctx.db<typeof schema>();
+      const atuais = await efeitosDoPersonagem(ctx, args.personagemId);
+      const alvo = args.categoria
+        ? atuais.filter((e) => e.categoria === args.categoria)
+        : atuais;
+      for (const efeito of alvo) {
+        await db.delete(schema.characterEffects)
+          .where(eq(schema.characterEffects.id, efeito.id));
+      }
+      await sincronizarCondicoes(ctx, args.personagemId);
+      ctx.invalidateQueries();
+      return { removidos: alvo.length };
     },
   }),
 
@@ -568,6 +1670,11 @@ export const Actions = {
     async handler(ctx, args) {
       await buscarPersonagem(ctx, args.personagemId);
       const db = ctx.db<typeof schema>();
+      const existentes = await db.select().from(schema.skills)
+        .where(eq(schema.skills.characterId, args.personagemId));
+      if (existentes.some((pericia) => normalizarTexto(pericia.nome) === normalizarTexto(args.nome))) {
+        throw new Error(`Perícia “${args.nome}” já está na ficha; treinamento repetido não conta duas vezes.`);
+      }
       const [row] = await db.insert(schema.skills).values({
         characterId: args.personagemId,
         nome: args.nome,
@@ -675,9 +1782,14 @@ export const Actions = {
     async handler(ctx, args): Promise<z.infer<typeof ok>> {
       const db = ctx.db<typeof schema>();
       const { id, equipado, ...resto } = args;
+      const [atual] = args.quantidade !== undefined
+        ? await db.select().from(schema.items).where(eq(schema.items.id, id))
+        : [undefined];
       await db.update(schema.items).set({
         ...limpar(resto),
         ...(equipado !== undefined ? { equipado: equipado ? 1 : 0 } : {}),
+        ...(atual && args.quantidade !== undefined && args.quantidade > atual.quantidade
+          ? { novo: 1 } : {}),
       }).where(eq(schema.items.id, id));
       ctx.invalidateQueries();
       return { ok: true };
@@ -767,7 +1879,10 @@ export const Actions = {
       if (resto.parentId != null && resto.parentId === id) {
         throw new Error("Uma habilidade não pode ser pré-requisito de si mesma.");
       }
-      await db.update(schema.abilities).set(limpar(resto)).where(eq(schema.abilities.id, id));
+      await db.update(schema.abilities).set({
+        ...limpar(resto),
+        ...(args.status === "desbloqueada" ? { novo: 1 } : {}),
+      }).where(eq(schema.abilities.id, id));
       ctx.invalidateQueries();
       return { ok: true };
     },
@@ -781,7 +1896,7 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const [hab] = await db.select().from(schema.abilities).where(eq(schema.abilities.id, args.id));
       if (!hab) throw new Error("Habilidade não encontrada na árvore.");
-      await db.update(schema.abilities).set({ status: "desbloqueada" }).where(eq(schema.abilities.id, args.id));
+      await db.update(schema.abilities).set({ status: "desbloqueada", novo: 1 }).where(eq(schema.abilities.id, args.id));
       await tocar(ctx, hab.characterId);
       ctx.invalidateQueries();
       return { ok: true };
@@ -790,7 +1905,7 @@ export const Actions = {
 
   escolherPoderDaArvore: defineAction({
     description:
-      "Escolha do JOGADOR na árvore de habilidades: só funciona se o personagem tiver escolha de poder pendente (1 por nível ganho, ainda não usada) e consome uma ao registrar a habilidade Disponível escolhida como desbloqueada na ficha. Sem escolha pendente, cumprir os requisitos não dá a habilidade — ela só poderá ser escolhida ao subir de nível.",
+      "Escolha do JOGADOR na árvore de habilidades: só funciona se o personagem tiver escolha de poder pendente (1 por nível ganho, ainda não usada) e consome uma ao registrar a habilidade Disponível escolhida como desbloqueada na ficha. Sem escolha pendente, cumprir os requisitos não dá a habilidade — ela só poderá ser escolhida ao subir de nível. A habilidade escolhida entra sem cut-in e, quando a escolha é feita pelo jogador na tela, o painel dispara automaticamente a geração do cut-in em segundo plano (sem ele precisar avisar no chat).",
     request: z.object({
       personagemId: z.number().int().positive(),
       nome: texto(100).min(1),
@@ -802,7 +1917,7 @@ export const Actions = {
       fichaId: z.number().int().positive().nullable().optional(),
       repetivel: z.boolean().optional(),
     }),
-    response: z.object({ id: z.number(), escolhasPoderPendentes: z.number() }),
+    response: z.object({ id: z.number(), escolhasPoderPendentes: z.number(), geracaoArteDisparada: z.boolean() }),
     async handler(ctx, args) {
       const personagem = await buscarPersonagem(ctx, args.personagemId);
       if (personagem.escolhasPoderPendentes <= 0) {
@@ -834,7 +1949,7 @@ export const Actions = {
       if (registrada && registrada.status === "disponivel" && !jaTem) {
         id = registrada.id;
         await db.batch([
-          db.update(schema.abilities).set({ status: "desbloqueada" })
+          db.update(schema.abilities).set({ status: "desbloqueada", novo: 0 })
             .where(eq(schema.abilities.id, registrada.id)),
           consumir,
         ]);
@@ -847,14 +1962,19 @@ export const Actions = {
           custoPM: args.custoPM ?? null,
           status: "desbloqueada",
           preRequisitos: args.preRequisitos ?? "",
-          parentId: args.parentId ?? null,
+          parentId: args.parentId ?? null, novo: 0,
         }).returning({ id: schema.abilities.id });
         if (!row) throw new Error("Não foi possível registrar a habilidade escolhida.");
         id = row.id;
         await consumir;
       }
+      // Habilidade nova entra sem cut-in: escolhido na tela pelo
+      // jogador, o painel dispara a geração do cut-in sozinho.
+      const geracao = chamadaDaPagina(ctx)
+        ? await dispararGeracaoArte(ctx, args.personagemId, "poder escolhido na árvore de habilidades")
+        : { disparado: false };
       ctx.invalidateQueries();
-      return { id, escolhasPoderPendentes: restantes };
+      return { id, escolhasPoderPendentes: restantes, geracaoArteDisparada: geracao.disparado };
     },
   }),
 
@@ -887,6 +2007,11 @@ export const Actions = {
     async handler(ctx, args) {
       await buscarPersonagem(ctx, args.personagemId);
       const db = ctx.db<typeof schema>();
+      const existentes = await db.select().from(schema.spells)
+        .where(eq(schema.spells.characterId, args.personagemId));
+      if (existentes.some((magia) => normalizarTexto(magia.nome) === normalizarTexto(args.nome))) {
+        throw new Error(`Magia “${args.nome}” já está conhecida na ficha.`);
+      }
       const [row] = await db.insert(schema.spells).values({
         characterId: args.personagemId,
         nome: args.nome,
@@ -936,24 +2061,28 @@ export const Actions = {
 
   registrarConquista: defineAction({
     description:
-      "Registra uma conquista no histórico do personagem (missão concluída, criatura derrotada, nível alcançado, item lendário, reputação), com data do mundo de Arton, título e descrição.",
+      "Registra uma conquista no histórico do personagem (missão concluída, criatura derrotada, nível alcançado, item lendário, reputação), com data do mundo de Arton, título e descrição. ARTE DA CONQUISTA (pedido do jogador): gere e envie em 'imagem' ({dataBase64, mimeType}) a " + DESCRICAO_ARTE_CONQUISTA_MISSAO + " — artes de conquistas e missões são sempre geradas no estilo Record of Lodoss War, nunca em outro estilo nem reaproveitando arte antiga de outro estilo; sem imagem, a tela aproveita a arte (também em Lodoss) da missão/criatura/NPC citado ou deriva uma cena, mas o padrão é a conquista ter a arte própria dela gerada nesse estilo.",
     request: z.object({
       personagemId: z.number().int().positive(),
       titulo: texto(140).min(1),
       data: texto(60).optional(),
       descricao: texto(4000).optional(),
       categoria: categoriaConquistaEnum.optional(),
+      imagem: imagemRetratoSchema.optional(),
     }),
     response: okId,
     async handler(ctx, args) {
       await buscarPersonagem(ctx, args.personagemId);
       const db = ctx.db<typeof schema>();
+      const imagemBlobKey = args.imagem
+        ? await salvarImagemDiario(ctx, "conquista", args.imagem) : null;
       const [row] = await db.insert(schema.achievements).values({
         characterId: args.personagemId,
         titulo: args.titulo,
         data: args.data ?? "",
         descricao: args.descricao ?? "",
         categoria: args.categoria ?? "outro",
+        imagemBlobKey,
       }).returning({ id: schema.achievements.id });
       if (!row) throw new Error("Não foi possível registrar a conquista.");
       await tocar(ctx, args.personagemId);
@@ -963,19 +2092,26 @@ export const Actions = {
   }),
 
   atualizarConquista: defineAction({
-    description: "Atualiza uma conquista do histórico (data, título, descrição ou categoria).",
+    description:
+      "Atualiza uma conquista do histórico (data, título, descrição ou categoria); 'imagem' define/troca a arte da conquista — gerada no estilo Record of Lodoss War, como as artes das missões (pedido do jogador): " + DESCRICAO_ARTE_CONQUISTA_MISSAO + " — e imagem null remove a arte própria (a tela volta a aproveitar a arte da missão/criatura/NPC citado).",
     request: z.object({
       id: z.number().int().positive(),
       titulo: texto(140).min(1).optional(),
       data: texto(60).optional(),
       descricao: texto(4000).optional(),
       categoria: categoriaConquistaEnum.optional(),
+      imagem: imagemRetratoSchema.nullable().optional(),
     }),
     response: ok,
     async handler(ctx, args): Promise<z.infer<typeof ok>> {
       const db = ctx.db<typeof schema>();
-      const { id, ...resto } = args;
-      await db.update(schema.achievements).set(limpar(resto)).where(eq(schema.achievements.id, id));
+      const { id, imagem, ...resto } = args;
+      await db.update(schema.achievements).set({
+        ...limpar(resto),
+        ...(imagem !== undefined
+          ? { imagemBlobKey: imagem ? await salvarImagemDiario(ctx, "conquista", imagem) : null }
+          : {}),
+      }).where(eq(schema.achievements.id, id));
       ctx.invalidateQueries();
       return { ok: true };
     },
@@ -995,33 +2131,232 @@ export const Actions = {
 
   definirRetrato: defineAction({
     description:
-      "Define ou troca a foto/retrato de um personagem ou aliado a partir de uma imagem enviada ({dataBase64, mimeType}) — retrato gerado pelo mestre segue o design clássico de Tormenta em versão bem simples e limpa (traço anime simples, poucas linhas, formas claras e legíveis de longe, cores chapadas/vibrantes com sombra simples de um ou dois tons, sem pintura detalhada, sem textura e sem excesso de ornamento: nada de armadura cheia de dourados/gemas/fivelas, nada de capa/manto elaborado, nada de brilho/aura exagerada; roupa e equipamento simples e direto, cabelo com poucas mechas, olhos vivos no espírito das referências clássicas; personagem original nesse espírito, sem copiar personagens das referências), em composição de coluna alta de menu de grupo JRPG: personagem grande ocupando quase toda a altura do quadro, da cintura pra cima com o cinto visível, segurando a arma/ferramenta da classe dele de forma visível na mão, cabeça perto do topo e parte de baixo escurecendo para as informações sobrepostas, fundo mínimo sem cenário — só degradê escuro azul-petróleo limpo —, sem texto, personagem condizente com raça, classe e aparência); foto enviada pelo jogador tem prioridade e fica intocada; com imagem null, volta ao retrato simples gerado a partir de raça, classe e aparência.",
+      "Define ou troca a foto/retrato de um personagem ou aliado a partir de uma imagem enviada ({dataBase64, mimeType}) — retrato gerado pelo mestre segue o estilo Record of Lodoss War (OVA clássico de 1990, design de Yutaka Izubuchi, como no pôster de referência do jogador: traço fino e detalhado, rostos expressivos com olhos marcantes, cabelo em mechas longas e bem definidas, proporções heroicas elegantes, armaduras/roupas medievais detalhadas e verossímeis, cel-shading de OVA antigo com sombras suaves e cores profundas levemente dessaturadas; personagem original nesse espírito, sem copiar personagens de Record of Lodoss War), em composição de coluna alta de menu de grupo JRPG: personagem grande ocupando quase toda a altura do quadro, da cintura pra cima com o cinto visível, segurando a arma/ferramenta da classe dele de forma visível na mão, cabeça perto do topo e parte de baixo escurecendo para as informações sobrepostas, fundo mínimo sem cenário — só degradê escuro azul-petróleo limpo —, sem texto, personagem condizente com raça, classe e aparência); foto enviada pelo jogador tem prioridade e fica intocada. REGRA FIXA DO JOGADOR — SEMPRE QUE TROCAR A FOTO, O SPRITE SEGUE: trocar (ou remover, com imagem null) a foto/retrato de um personagem que já tinha retrato marca automaticamente spritePendente=true e artePendente=true, com aviso visível na ficha ('Sprite desatualizado: a foto mudou, o mestre refaz o sprite seguindo a foto nova'), marca também os cut-ins de habilidades/magias e a arte vitruviana do inventário como pendentes (a arte atual fica visível até a arte nova entrar) e OBRIGA o mestre a regenerar sprite, vitruviano e cut-ins fiéis à foto nova e salvá-los com definirSprite/definirVitruviano/definirCutIn NO MESMO TURNO, sem esperar o jogador pedir; quando a troca é feita pelo jogador na tela do painel, o próprio painel dispara essa geração automaticamente em segundo plano, sem ele precisar avisar no chat — o sprite antigo não conta mais como arte final e não pode ficar para depois. O padrão do sprite regenerado é a referência chibi do jogador desenhada no estilo Record of Lodoss War adaptado para chibi: vista três-quartos dinâmica para a direita, folha 4x5 polida (parado/idle, andando, ataque, golpeado e caído ajoelhado apoiado na arma), SEM costas, SEM perfil puro, SEM vista de cima e SEM deitado na horizontal. Só o primeiro retrato de quem ainda não tinha nenhum não desatualiza o sprite; nesse caso, definir o retrato limpa a pendência de arte somente se o sprite também já estiver definido e não estiver pendente. Se novaArtePedida=true (jogador clicou em gerar outra arte), este retrato novo é a primeira metade do pedido: gere seguindo a descrição, aparência, sexo, raça/classe e itens equipados do personagem (arma/armadura equipadas visíveis na mão/corpo) e, em seguida, gere e salve o sprite novo seguindo esta foto com definirSprite — só então a pendência limpa.",
     request: z.object({
       id: z.number().int().positive(),
       imagem: imagemRetratoSchema.nullable(),
     }),
-    response: z.object({ retratoUrl: z.string().nullable() }),
+    response: z.object({
+      retratoUrl: z.string().nullable(), spritePendente: z.boolean(),
+      novaArtePedida: z.boolean(), geracaoArteDisparada: z.boolean(),
+    }),
     async handler(ctx, args) {
-      await buscarPersonagem(ctx, args.id);
-      const retratoUrl = await salvarRetrato(ctx, args.id, args.imagem);
+      const antes = await buscarPersonagem(ctx, args.id);
+      const { url: retratoUrl, spritePendente, novaArtePedida } =
+        await salvarRetrato(ctx, args.id, args.imagem);
+      // Foto trocada pelo jogador na tela (fora de um pedido de nova
+      // arte já em andamento): sprite e cut-ins seguem a foto nova,
+      // gerados automaticamente em segundo plano, sem aviso no chat.
+      const geracao = chamadaDaPagina(ctx) && antes.novaArtePedida === 0
+        ? await dispararGeracaoArte(ctx, args.id, "foto do personagem trocada na tela do painel")
+        : { disparado: false };
       ctx.invalidateQueries();
-      return { retratoUrl };
+      return { retratoUrl, spritePendente, novaArtePedida, geracaoArteDisparada: geracao.disparado };
     },
   }),
 
   definirSprite: defineAction({
     description:
-      "Define ou troca a folha de sprite animado do token de um personagem ou aliado a partir de uma imagem enviada ({dataBase64, mimeType}) — " + DESCRICAO_SPRITE + ", a mesma folha usada como token no Campo de Batalha e exibida animada na ficha (parado, andando, ataque, golpeado e caído); com imagem null, volta ao sprite chibi montado a partir de raça, classe e aparência. Não mexe no retrato grande nem na foto do jogador.",
+      "Define ou troca a folha de sprite animado do token de um personagem ou aliado a partir de uma imagem enviada ({dataBase64, mimeType}) — " + DESCRICAO_SPRITE + ", a mesma folha usada como token no Campo de Batalha e exibida animada na ficha (parado/idle, andando, ataque, golpeado e caído ajoelhado apoiado na arma). REGRA FIXA DO JOGADOR — SEMPRE QUE TROCAR A FOTO, O SPRITE SEGUE: se listarPersonagens mostrar spritePendente=true (a foto/retrato mudou e o sprite ficou desatualizado), o mestre regenera o sprite fiel à foto NOVA e salva aqui NO MESMO TURNO, sem esperar o jogador pedir (troca de foto feita pelo jogador na tela dispara essa geração automaticamente em segundo plano); salvar um sprite novo limpa spritePendente e limpa a pendência de arte somente se o retrato/foto também já estiver definido; se novaArtePedida=true e o retrato novo já foi definido, este sprite novo encerra o pedido de nova arte. Com imagem null, o personagem volta a ficar marcado como arte pendente do mestre. Não mexe no retrato grande nem na foto do jogador.",
     request: z.object({
       id: z.number().int().positive(),
       imagem: imagemRetratoSchema.nullable(),
     }),
-    response: z.object({ spriteUrl: z.string().nullable() }),
+    response: z.object({
+      spriteUrl: z.string().nullable(), spritePendente: z.boolean(),
+      novaArtePedida: z.boolean(),
+    }),
     async handler(ctx, args) {
       await buscarPersonagem(ctx, args.id);
-      const spriteUrl = await salvarSprite(ctx, args.id, args.imagem);
+      const { url: spriteUrl, spritePendente, novaArtePedida } =
+        await salvarSprite(ctx, args.id, args.imagem);
       ctx.invalidateQueries();
-      return { spriteUrl };
+      return { spriteUrl, spritePendente, novaArtePedida };
+    },
+  }),
+
+  definirVitruviano: defineAction({
+    description:
+      "Define ou troca a ARTE VITRUVIANA PERSONALIZADA do inventário de um personagem ou aliado a partir de uma imagem enviada ({dataBase64, mimeType}) — pedido do jogador: cada personagem tem a SUA arte imitando O Homem Vitruviano no boneco de equipamentos do inventário dele, no lugar do boneco genérico. A arte gerada pelo mestre é " + DESCRICAO_VITRUVIANO + ". " + INSTRUCAO_MOSAICO_RESERVA + " Personagem sem a arte (ou com vitruvianoPendente=true em listarPersonagens porque a foto trocou, outra arte foi pedida, o padrão mudou para personagem 100% nu ou o estilo de todas as artes mudou para Record of Lodoss War; a arte antiga continua visível até a nova entrar) fica com aviso visível na ficha e no inventário ('arte vitruviana personalizada gerando automaticamente') até o mestre gerar e definir aqui — não deixe para depois nem espere o jogador cobrar (criação na tela, troca de foto, nova arte e poder escolhido na árvore disparam essa geração automaticamente em segundo plano; pendência fora disso, gere no turno ou chame gerarArtesPendentes/gerarVitruvianosPendentes). Com imagem null, remove a arte e a pendência volta (o inventário volta ao boneco genérico enquanto isso). Não mexe em retrato, foto, sprite nem cut-ins.",
+    request: z.object({
+      id: z.number().int().positive(),
+      imagem: imagemRetratoSchema.nullable(),
+      // Plano B: true só quando o gerador não conseguiu criar o
+      // personagem 100% nu e a arte final leva o mosaico pequeno na
+      // pequena área íntima censurada (a tela aplica o efeito).
+      mosaico: z.boolean().optional(),
+      // Geração vigente que a tarefa em segundo plano recebeu ao ser
+      // disparada. Se o jogador cancelou e começou uma nova geração
+      // (vitruvianoGeracao subiu), o salvamento da geração antiga é
+      // recusado. Salvamento manual do mestre no chat omite o campo.
+      geracao: z.number().int().nonnegative().optional(),
+    }),
+    response: z.object({
+      vitruvianoUrl: z.string().nullable(), vitruvianoPendente: z.boolean(),
+      vitruvianoMosaico: z.boolean(),
+    }),
+    async handler(ctx, args) {
+      const { url: vitruvianoUrl, vitruvianoPendente, vitruvianoMosaico } =
+        await salvarVitruviano(ctx, args.id, args.imagem, args.mosaico ?? false, args.geracao);
+      ctx.invalidateQueries();
+      return { vitruvianoUrl, vitruvianoPendente, vitruvianoMosaico };
+    },
+  }),
+
+  pedirNovaArte: defineAction({
+    description:
+      "Marca o pedido do jogador de gerar outra arte para um personagem ou aliado (ícone de gerar outra arte na ficha): NÃO apaga nem troca nada — a foto/retrato e o sprite atuais continuam visíveis —, só marca novaArtePedida=true, artePendente=true e spritePendente=true, com aviso visível na ficha/grupo ('Nova arte pedida: o mestre gera outra seguindo a descrição, aparência, sexo, raça/classe e itens equipados'). dispara automaticamente, em segundo plano, a geração pelo mestre (o jogador não precisa avisar no chat nem pedir de novo), que gera e define: primeiro retrato novo no estilo Record of Lodoss War (OVA clássico de 1990, design de Yutaka Izubuchi: traço fino e detalhado, rostos expressivos, cabelo em mechas bem desenhadas, armaduras/roupas medievais detalhadas e verossímeis, cel-shading de OVA antigo com cores profundas levemente dessaturadas, sem copiar personagens de Record of Lodoss War; da cintura pra cima segurando a arma/ferramenta, fundo escuro mínimo/quase limpo), seguindo a descrição/aparência, sexo, raça/classe e os ITENS EQUIPADOS do personagem (arma e armadura equipadas visíveis), salvo com definirRetrato; depois sprite novo seguindo a foto nova, no estilo Record of Lodoss War adaptado para chibi e no padrão da referência chibi do jogador (vista três-quartos dinâmica para a direita, folha 4x5 polida parado/idle, andando, ataque, golpeado e caído ajoelhado apoiado na arma; SEM costas, SEM perfil puro, SEM vista de cima e SEM deitado na horizontal), salvo com definirSprite. Os cut-ins de habilidades/magias e a arte vitruviana personalizada do inventário também são marcados pendentes e refeitos seguindo a foto nova. Definir retrato, sprite, vitruviano e cut-ins novos limpa a pendência; personagem nunca fica sem arte como estado final por causa deste pedido.",
+    request: z.object({ id: z.number().int().positive() }),
+    response: z.object({
+      novaArtePedida: z.boolean(), artePendente: z.boolean(),
+      spritePendente: z.boolean(), geracaoArteDisparada: z.boolean(),
+    }),
+    async handler(ctx, args) {
+      await buscarPersonagem(ctx, args.id);
+      const db = ctx.db<typeof schema>();
+      await db.update(schema.characters)
+        .set({
+          novaArtePedida: 1, artePendente: 1, spritePendente: 1,
+          updatedAt: new Date(),
+        })
+        .where(eq(schema.characters.id, args.id));
+      // Cut-ins também seguem a foto nova.
+      await marcarCutInsPendentes(ctx, args.id);
+      // Pedido explícito de geração: dispara em segundo plano na hora
+      // (só a própria tarefa em segundo plano não redispara).
+      const geracao = ctx.viewer
+        ? await dispararGeracaoArte(ctx, args.id, "jogador pediu outra arte na ficha", { novaGeracao: true })
+        : { disparado: false };
+      ctx.invalidateQueries();
+      return {
+        novaArtePedida: true, artePendente: true, spritePendente: true,
+        geracaoArteDisparada: geracao.disparado,
+      };
+    },
+  }),
+
+  gerarArtesPendentes: defineAction({
+    description:
+      "CANCELA a geração anterior ainda em andamento e começa uma NOVA (a tarefa antiga, se terminar depois, tem o salvamento do vitruviano recusado pela geração): dispara AGORA, em segundo plano, uma geração fresca de todas as artes pendentes de um personagem ou aliado (retrato se faltar ou se outra arte foi pedida, sprite se faltar ou estiver desatualizado pela troca de foto, arte vitruviana personalizada do inventário se faltar ou estiver desatualizada, e cut-ins pendentes de habilidades desbloqueadas/magias conhecidas), todas no estilo Record of Lodoss War (novo padrão de todas as artes do painel) e salvas com definirRetrato/definirSprite/definirVitruviano/definirCutIn. É o botão 'Gerar artes agora' do aviso na ficha e também o caminho do mestre no chat para delegar a geração sem gerar na mão. Criação na tela, troca de foto, pedido de nova arte e escolha de poder na árvore já disparam sozinhos; use esta ação para pendência antiga ou se a geração automática não tiver começado. Foto enviada pelo jogador nunca é substituída. Retorna o que estava pendente e se a geração foi disparada (disparado=false com pendências significa que não foi possível disparar agora; tente de novo).",
+    request: z.object({ id: z.number().int().positive() }),
+    response: z.object({
+      disparado: z.boolean(), retratoPendente: z.boolean(),
+      spritePendente: z.boolean(), vitruvianoPendente: z.boolean(),
+      cutinsPendentes: z.number(),
+    }),
+    async handler(ctx, args) {
+      await buscarPersonagem(ctx, args.id);
+      if (!ctx.viewer) {
+        // A própria tarefa em segundo plano não redispara geração.
+        const pendencias = await pendenciasArte(ctx, args.id);
+        return {
+          disparado: false,
+          retratoPendente: pendencias.retrato,
+          spritePendente: pendencias.sprite,
+          vitruvianoPendente: pendencias.vitruviano,
+          cutinsPendentes: pendencias.cutinsHabilidade.length + pendencias.cutinsMagia.length,
+        };
+      }
+      const geracao = await dispararGeracaoArte(ctx, args.id, "jogador cancelou a geração anterior e pediu uma nova no painel", { novaGeracao: true });
+      ctx.invalidateQueries();
+      return geracao;
+    },
+  }),
+
+  gerarVitruvianosPendentes: defineAction({
+    description:
+      "CANCELA a geração anterior ainda em andamento e começa uma NOVA: dispara AGORA, em segundo plano, uma geração fresca da arte vitruviana personalizada do inventário de TODOS os personagens e aliados que ainda não têm a sua (ou cuja arte ficou desatualizada pela troca de foto/pedido de nova arte) — cada um imitando O Homem Vitruviano, desenhado no estilo Record of Lodoss War, fiel ao próprio retrato, personagem adulto 100% nu como no desenho original de Da Vinci (sem roupa, sem tecido cobrindo peito/quadril e sem censura — padrão novo pedido pelo jogador, substituindo o manequim sem partes íntimas), salva com definirVitruviano. PLANO B DO JOGADOR (mosaico de reserva): tente primeiro o 100% nu sem censura; somente se o gerador recusar/falhar por causa da nudez ou o resultado voltar censurado (roupa, tecido, manequim liso, tarja, sombra escondendo), gere de novo a mesma arte com o corpo nu e efeito de mosaico (pixelização) PEQUENO só sobre a pequena área íntima censurada (quadradinhos pixelados em tons de pele apenas na região genital, resto do corpo nu e visível) e salve com definirVitruviano({ id, imagem, mosaico: true }) — a tela também aplica o mosaico sobre essa pequena área; essa versão conta como arte final e limpa a pendência, sem deixar pendente nem salvar roupa/tecido/manequim como final. Se o 100% nu sair, salve sem mosaico e nenhum mosaico aparece. É o caminho para completar o grupo inteiro de uma vez (personagens criados antes desta arte existir) sem o jogador precisar pedir um por um; a geração de cada personagem também cobre qualquer outra arte pendente dele (retrato/sprite/cut-ins). Retorna quantos personagens estavam pendentes e quantas gerações foram disparadas.",
+    request: z.object({}),
+    response: z.object({
+      personagensPendentes: z.number(), disparados: z.number(),
+    }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const personagens = await db.select({ id: schema.characters.id })
+        .from(schema.characters).orderBy(asc(schema.characters.id));
+      let personagensPendentes = 0;
+      let disparados = 0;
+      for (const personagem of personagens) {
+        const pendencias = await pendenciasArte(ctx, personagem.id);
+        if (!pendencias.vitruviano) continue;
+        personagensPendentes += 1;
+        const geracao = await dispararGeracaoArte(
+          ctx, personagem.id,
+          "jogador cancelou a geração anterior da arte vitruviana e pediu uma nova para o grupo todo",
+          { novaGeracao: true },
+        );
+        if (geracao.disparado) disparados += 1;
+      }
+      ctx.invalidateQueries();
+      return { personagensPendentes, disparados };
+    },
+  }),
+
+  gerarArtesGrupoPendentes: defineAction({
+    description:
+      "Dispara AGORA, em segundo plano, a geração automática de TODAS as artes pendentes de TODOS os personagens e aliados (retrato, sprite chibi, arte vitruviana personalizada do inventário e cut-ins de habilidades desbloqueadas/magias conhecidas), todas no estilo Record of Lodoss War (OVA clássico de 1990, design de Yutaka Izubuchi — novo padrão de todas as artes do painel pedido pelo jogador com o pôster de referência, substituindo o design clássico de Tormenta simples e limpo). É o caminho para refazer o grupo inteiro de uma vez quando o padrão de arte muda (a migração do estilo Lodoss marcou retrato/sprite/vitruviano/cut-ins de todos como pendentes, com a arte antiga visível até a nova entrar) sem o jogador precisar pedir um por um. Correção de escopo do jogador: só as artes do Mapa Interativo de Arton voltam ao estilo anterior (cabecinhas chibi de adesivo, outro programa); as do painel continuam todas em Record of Lodoss War. Retorna quantos personagens estavam pendentes e quantas gerações foram disparadas.",
+    request: z.object({}),
+    response: z.object({
+      personagensPendentes: z.number(), disparados: z.number(),
+    }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const personagens = await db.select({ id: schema.characters.id })
+        .from(schema.characters).orderBy(asc(schema.characters.id));
+      let personagensPendentes = 0;
+      let disparados = 0;
+      for (const personagem of personagens) {
+        const pendencias = await pendenciasArte(ctx, personagem.id);
+        const temPendencia = pendencias.retrato || pendencias.sprite
+          || pendencias.vitruviano
+          || pendencias.cutinsHabilidade.length > 0
+          || pendencias.cutinsMagia.length > 0;
+        if (!temPendencia) continue;
+        personagensPendentes += 1;
+        const geracao = await dispararGeracaoArte(
+          ctx, personagem.id,
+          "jogador cancelou a geração anterior e pediu uma nova de todas as artes no estilo Record of Lodoss War para o grupo todo",
+          { novaGeracao: true },
+        );
+        if (geracao.disparado) disparados += 1;
+      }
+      ctx.invalidateQueries();
+      return { personagensPendentes, disparados };
+    },
+  }),
+
+  definirCutIn: defineAction({
+    description:
+      "Define ou troca o CUT-IN de uma habilidade (tipo 'habilidade', id da habilidade na ficha) ou de uma magia conhecida (tipo 'magia', id da magia) a partir de uma imagem enviada ({dataBase64, mimeType}) — o pedido do jogador de ver os personagens mandando a habilidade, em composição dinâmica tipo Grand Chase e Elsword desenhada no estilo Record of Lodoss War, com a arte EM EXIBIÇÃO na parte das Habilidades/Magias (cartão/banner visível na habilidade, tocar abre em tela cheia com o nome dela). A arte gerada pelo mestre é " + DESCRICAO_CUTIN + ", condizente com o efeito daquela habilidade/magia específica (fogo para magia de fogo, luz divina para poder de devoção, golpe de espada para habilidade marcial etc.). Habilidade desbloqueada ou magia conhecida sem cut-in fica com cutinPendente=true em listarPersonagens e aviso visível na ficha ('Cut-in gerando automaticamente') até o mestre gerar e definir aqui — não deixe para depois nem espere o jogador cobrar (criação na tela, troca de foto, nova arte e poder escolhido na árvore disparam essa geração automaticamente em segundo plano; cut-in pendente fora disso, gere no turno ou chame gerarArtesPendentes); se forem muitas pendências, priorize habilidades ativas/com custo de PM e magias mais usadas e complete o restante nos turnos seguintes. Com imagem null, remove o cut-in e a pendência volta. Não mexe em retrato, foto, sprite nem em nenhuma outra arte da ficha.",
+    request: z.object({
+      tipo: z.enum(["habilidade", "magia"]),
+      id: z.number().int().positive(),
+      imagem: imagemRetratoSchema.nullable(),
+    }),
+    response: z.object({
+      cutinUrl: z.string().nullable(), cutinPendente: z.boolean(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      let personagemId: number;
+      let pendenteSemArte: boolean;
+      if (args.tipo === "habilidade") {
+        const [habilidade] = await db.select().from(schema.abilities)
+          .where(eq(schema.abilities.id, args.id));
+        if (!habilidade) throw new Error("Habilidade não encontrada na ficha.");
+        personagemId = habilidade.characterId;
+        pendenteSemArte = habilidade.status === "desbloqueada";
+      } else {
+        const [magia] = await db.select().from(schema.spells)
+          .where(eq(schema.spells.id, args.id));
+        if (!magia) throw new Error("Magia não encontrada na ficha.");
+        personagemId = magia.characterId;
+        pendenteSemArte = true;
+      }
+      const cutinUrl = await salvarCutIn(ctx, args.tipo, args.id, args.imagem);
+      await tocar(ctx, personagemId);
+      ctx.invalidateQueries();
+      return { cutinUrl, cutinPendente: !cutinUrl && pendenteSemArte };
     },
   }),
 
@@ -1150,24 +2485,24 @@ export const Actions = {
           id: c.id, nome: c.nome, tipo: c.tipo, nd: c.nd, local: c.local,
           dataCampanha: c.dataCampanha, enfrentadas: c.enfrentadas,
           derrotadas: c.derrotadas, notas: c.notas,
-          imagemUrl: await urlImagemDiario(ctx, c.imagemBlobKey), teste: c.teste === 1,
+          imagemUrl: await urlImagemDiario(ctx, c.imagemBlobKey), teste: c.teste === 1, novo: c.novo === 1,
         }))),
         missoes: await Promise.all(missoes.map(async (m) => ({
           id: m.id, titulo: m.titulo, status: m.status, contratante: m.contratante,
           lugar: m.lugar, recompensa: m.recompensa, dataCampanha: m.dataCampanha,
           resumo: m.resumo, momento: m.momento,
-          imagemUrl: await urlImagemDiario(ctx, m.imagemBlobKey), teste: m.teste === 1,
+          imagemUrl: await urlImagemDiario(ctx, m.imagemBlobKey), teste: m.teste === 1, novo: m.novo === 1,
         }))),
         batalhas: await Promise.all(batalhas.map(async (b) => ({
           id: b.id, nome: b.nome, cenario: b.cenario, participantes: b.participantes,
           resultado: b.resultado, rodadas: b.rodadas, xp: b.xp, loot: b.loot,
           dataCampanha: b.dataCampanha, resumo: b.resumo,
-          imagemUrl: await urlImagemDiario(ctx, b.imagemBlobKey), teste: b.teste === 1,
+          imagemUrl: await urlImagemDiario(ctx, b.imagemBlobKey), teste: b.teste === 1, novo: b.novo === 1,
         }))),
         npcs: await Promise.all(npcs.map(async (n) => ({
           id: n.id, nome: n.nome, quemE: n.quemE, onde: n.onde, relacao: n.relacao,
           ultimaVezVisto: n.ultimaVezVisto, notas: n.notas,
-          imagemUrl: await urlImagemDiario(ctx, n.imagemBlobKey), teste: n.teste === 1,
+          imagemUrl: await urlImagemDiario(ctx, n.imagemBlobKey), teste: n.teste === 1, novo: n.novo === 1,
         }))),
       };
     },
@@ -1229,6 +2564,9 @@ export const Actions = {
       const { id, imagem, teste, ...resto } = args;
       await db.update(schema.diaryCreatures).set({
         ...limpar(resto),
+        ...(args.enfrentadas !== undefined || args.derrotadas !== undefined
+          || args.notas !== undefined || args.local !== undefined
+          || args.dataCampanha !== undefined ? { novo: 1 } : {}),
         ...(teste !== undefined ? { teste: teste ? 1 : 0 } : {}),
         ...(imagem !== undefined
           ? { imagemBlobKey: imagem ? await salvarImagemDiario(ctx, "criatura", imagem) : null }
@@ -1254,7 +2592,7 @@ export const Actions = {
 
   registrarMissao: defineAction({
     description:
-      "Registra uma missão no Diário da Campanha (status completa/em_andamento/falhada, contratante, lugar, recompensa, data da campanha, resumo e 'momento', a legenda da cena marcante). Envie 'imagem' ({dataBase64, mimeType}) com a " + DESCRICAO_ARTE_DIARIO + " de um momento marcante da missão, com os personagens do grupo fiéis às artes do painel; sem imagem, a tela deriva uma cena condizente com o lugar. Ao concluir uma missão em andamento, use atualizarMissao mudando o status e enviando a imagem do momento final.",
+      "Registra uma missão no Diário da Campanha (status completa/em_andamento/falhada, contratante, lugar, recompensa, data da campanha, resumo e 'momento', a legenda da cena marcante). ARTE DA MISSÃO (pedido do jogador): envie 'imagem' ({dataBase64, mimeType}) com a " + DESCRICAO_ARTE_CONQUISTA_MISSAO + " — artes de missões e conquistas são sempre geradas no estilo Record of Lodoss War, nunca em outro estilo; sem imagem, a tela deriva uma cena condizente com o lugar, mas o padrão é a missão ter a arte dela gerada nesse estilo. Ao concluir uma missão em andamento, use atualizarMissao mudando o status e enviando a imagem do momento final, também gerada no estilo Record of Lodoss War.",
     request: z.object({
       titulo: texto(160).min(1),
       status: statusMissaoEnum.optional(),
@@ -1289,7 +2627,7 @@ export const Actions = {
 
   atualizarMissao: defineAction({
     description:
-      "Atualiza uma missão do Diário da Campanha (status, contratante, lugar, recompensa, data, resumo ou legenda do momento); 'imagem' troca a imagem do momento e imagem null volta à cena derivada.",
+      "Atualiza uma missão do Diário da Campanha (status, contratante, lugar, recompensa, data, resumo ou legenda do momento); 'imagem' troca a imagem do momento — arte gerada no estilo Record of Lodoss War, como as artes das conquistas (pedido do jogador): " + DESCRICAO_ARTE_CONQUISTA_MISSAO + " — e imagem null volta à cena derivada.",
     request: z.object({
       id: z.number().int().positive(),
       titulo: texto(160).min(1).optional(),
@@ -1309,6 +2647,9 @@ export const Actions = {
       const { id, imagem, teste, ...resto } = args;
       await db.update(schema.diaryMissions).set({
         ...limpar(resto),
+        ...(args.status !== undefined || args.resumo !== undefined
+          || args.momento !== undefined || args.recompensa !== undefined
+          ? { novo: 1 } : {}),
         ...(teste !== undefined ? { teste: teste ? 1 : 0 } : {}),
         ...(imagem !== undefined
           ? { imagemBlobKey: imagem ? await salvarImagemDiario(ctx, "missao", imagem) : null }
@@ -1392,6 +2733,9 @@ export const Actions = {
       const { id, teste, imagem, ...resto } = args;
       await db.update(schema.diaryBattles).set({
         ...limpar(resto),
+        ...(args.resultado !== undefined || args.loot !== undefined
+          || args.xp !== undefined || args.resumo !== undefined
+          ? { novo: 1 } : {}),
         ...(teste !== undefined ? { teste: teste ? 1 : 0 } : {}),
         ...(imagem !== undefined
           ? { imagemBlobKey: imagem ? await salvarImagemDiario(ctx, "batalha", imagem) : null }
@@ -1466,6 +2810,9 @@ export const Actions = {
       const { id, imagem, teste, ...resto } = args;
       await db.update(schema.diaryNpcs).set({
         ...limpar(resto),
+        ...(args.relacao !== undefined || args.ultimaVezVisto !== undefined
+          || args.notas !== undefined || args.onde !== undefined
+          || args.quemE !== undefined ? { novo: 1 } : {}),
         ...(teste !== undefined ? { teste: teste ? 1 : 0 } : {}),
         ...(imagem !== undefined
           ? { imagemBlobKey: imagem ? await salvarImagemDiario(ctx, "npc", imagem) : null }

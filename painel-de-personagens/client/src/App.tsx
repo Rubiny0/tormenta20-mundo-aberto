@@ -5,19 +5,18 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SafeAreaTopScrim, bytesToBase64 } from "@hatch/space-sdk/client";
 import {
-  Camera, ChevronDown, Lock, Maximize, Minus, Pencil, Plus, RotateCcw,
+  Camera, ChevronDown, Lock, Maximize, Minus, Pencil, Plus, Sparkles,
   Scale, Search, Trash2, X, ZoomIn, ZoomOut,
 } from "lucide-react";
 import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
 import type { Actions } from "../../server/src/actions";
 import { api, type ApiResponse } from "./api";
 import {
-  ALINHAMENTOS, DESLOCAMENTOS, PERICIAS, TAMANHOS,
+  ALINHAMENTOS,
 } from "./opcoes";
 import {
   useItensCatalogo, useRegras,
-  type ClasseCatalogo, type DadosItens, type DadosRegras,
-  type ItemCatalogo as ItemSuplemento, type RacaCatalogo,
+  type ClasseCatalogo, type DadosItens, type DadosRegras, type RacaCatalogo
 } from "./catalogo";
 import {
   buscarItemLivro, descricaoItemLivro, formatarPrecoT,
@@ -28,11 +27,29 @@ import {
 } from "./icones-pixel";
 import { RetratoPersonagem } from "./retrato";
 import { DiarioTab } from "./diario";
+import { ContadorNovidades, SeloNovo, useNovidadesVistas } from "./novidades";
+import { EfeitosTab } from "./efeitos";
+import bonecoVitruvianoUrl from "./assets/boneco-vitruviano.webp";
+import {
+  calcularModificadores, efeitoDoCatalogo,
+} from "../../server/src/efeitos-catalogo";
 import { ANIMACOES_SPRITE, SpritePersonagem, temFolhaSprite, type AnimacaoSprite } from "./sprite";
+import { randomizarPersonagem } from "./randomizar";
 import {
   montarNosArvore,
   type GalhoId, type Natureza, type NoHabilidade, type StatusNo,
 } from "./habilidades";
+import {
+  ATRIBUTOS_CRIACAO, ESCOLAS_MAGIA_CRIACAO, OFICIOS_CRIACAO, PERICIAS_CRIACAO,
+  ROTULO_PROFICIENCIA_CRIACAO, classePorNomeCriacao, custoAtributoBase,
+  itemComumInicialCriacao, limiteBeneficiosOrigem, limitePericiasRaca,
+  limitePoderesGeraisRaca, magiaElegivelClasse, magiaElegivelSlot,
+  modosPericiaRacaPermitidos, montarItensCatalogoCriacao, montarPlanoCriacao,
+  opcoesItemPacoteOrigemCriacao,
+  racaPorNomeCriacao, resumirCriacao, slotsMagiasExtras,
+  type AtributosCriacao, type EntradaCriacaoPersonagem,
+  type ItemCatalogoCriacao, type ModoPericiaRaca, type ProficienciaCriacao,
+} from "../../server/src/criacao-regras";
 
 const FIELDS = actionFields<typeof Actions>();
 
@@ -42,7 +59,7 @@ type Item = Personagem["itens"][number];
 type Habilidade = Personagem["habilidades"][number];
 
 type Acao = (fn: () => Promise<unknown>) => void;
-type Aba = "status" | "atributos" | "historia" | "inventario" | "wiki" | "habilidades" | "conquistas";
+type Aba = "status" | "atributos" | "efeitos" | "historia" | "inventario" | "wiki" | "habilidades" | "conquistas";
 
 type Modal =
   | { kind: "personagem"; papel: "principal" | "aliado"; personagem?: Personagem }
@@ -52,6 +69,7 @@ type Modal =
 const ABAS: { id: Aba; rotulo: string; icone: string }[] = [
   { id: "status", rotulo: "Status", icone: "hud-status" },
   { id: "atributos", rotulo: "Atributos", icone: "hud-atributos" },
+  { id: "efeitos", rotulo: "Efeitos", icone: "hab-magia" },
   { id: "historia", rotulo: "História", icone: "hud-historia" },
   { id: "inventario", rotulo: "Inventário", icone: "hud-inventario" },
   { id: "habilidades", rotulo: "Habilidades", icone: "hud-habilidades" },
@@ -88,6 +106,17 @@ function xpInicioDoNivel(nivel: number): number {
 function xpProximoNivel(p: Personagem): number {
   return p.xpProximoNivel ?? 500 * (p.nivel + 1) * p.nivel;
 }
+// Novidades ainda não vistas (quadro amarelo): contagem por seção para o
+// selo do menu guiar o jogador até onde está o que ele ganhou de novo.
+function contarNovos(itens: readonly { novo: boolean }[]): number {
+  return itens.filter((i) => i.novo).length;
+}
+function totalNovidades(p: Personagem): number {
+  return contarNovos(p.pericias) + contarNovos(p.itens)
+    + contarNovos(p.habilidades) + contarNovos(p.magias)
+    + contarNovos(p.efeitos) + contarNovos(p.conquistas);
+}
+
 function num(s: string, fb = 0): number {
   const n = Number(s.replace(",", "."));
   return Number.isFinite(n) ? n : fb;
@@ -104,7 +133,7 @@ const btnPrimario =
 const btnSecundario =
   "btn-flat inline-flex items-center justify-center gap-1.5 rounded-lg border-2 border-[#07131c] bg-[#fff3d6] px-3 py-2 font-semibold text-[#24313a] shadow-[inset_0_-3px_0_rgba(254,166,30,0.55),0_3px_0_rgba(0,0,0,0.55)] transition hover:bg-[#ffedbe] active:translate-y-[2px] active:shadow-[inset_0_-3px_0_rgba(254,166,30,0.55),0_1px_0_rgba(0,0,0,0.55)] disabled:opacity-50";
 const btnIcone =
-  "btn-flat inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-2 border-[#07131c] bg-[#14303f] text-[var(--text)] shadow-[inset_0_1px_0_rgba(255,243,214,0.25),0_2px_0_rgba(0,0,0,0.55)] transition hover:bg-[#1b4256] active:translate-y-[1px] disabled:opacity-50";
+  "btn-flat inline-flex h-11 w-11 shrink-0 sm:h-9 sm:w-9 items-center justify-center rounded-lg border-2 border-[#07131c] bg-[#14303f] text-[var(--text)] shadow-[inset_0_1px_0_rgba(255,243,214,0.25),0_2px_0_rgba(0,0,0,0.55)] transition hover:bg-[#1b4256] active:translate-y-[1px] disabled:opacity-50";
 
 function BarraBase({ rotulo, atual, max, cor, icone, inicio = 0, selo, critico = false }: {
   rotulo: string; atual: number; max: number; cor: string; icone: ReactNode; inicio?: number;
@@ -160,7 +189,10 @@ function estadoPM(p: Personagem): { rotulo: string; cor: string } {
 
 // Enviar/trocar a foto do personagem ou aliado: recorte quadrado no aparelho,
 // salvo na ficha. Sem foto, vale o retrato gerado por raça/classe/aparência.
+// O ícone ao lado NÃO remove a arte: ele pede outra arte ao mestre — a atual
+// fica visível até a nova (retrato + sprite seguindo a foto nova) ser definida.
 function BotaoFoto({ p, acao }: { p: Personagem; acao: Acao }) {
+  const [confirmandoNovaArte, setConfirmandoNovaArte] = useState(false);
   const enviar = (arquivo: File) => {
     acao(async () => {
       const url = URL.createObjectURL(arquivo);
@@ -194,7 +226,7 @@ function BotaoFoto({ p, acao }: { p: Personagem; acao: Acao }) {
   return (
     <>
       <label
-        className="absolute right-2.5 top-2.5 inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[#35d0e6] bg-black/65 text-[#eafcff] shadow"
+        className="absolute right-2.5 top-2.5 z-10 inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[#35d0e6] bg-black/65 text-[#eafcff] shadow"
         aria-label={p.retratoUrl ? `Trocar foto de ${p.nome}` : `Enviar foto de ${p.nome}`}
         title={p.retratoUrl ? "Trocar foto" : "Enviar foto"}>
         <Camera size={18} aria-hidden />
@@ -208,12 +240,39 @@ function BotaoFoto({ p, acao }: { p: Personagem; acao: Acao }) {
       </label>
       {p.retratoUrl && (
         <button type="button"
-          className="absolute right-14 top-2.5 inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#35d0e6] bg-black/65 text-[#eafcff] shadow"
-          aria-label={`Voltar ao retrato gerado de ${p.nome}`}
-          title="Voltar ao retrato gerado"
-          onClick={() => acao(async () => { await api.definirRetrato({ id: p.id, imagem: null }); })}>
-          <RotateCcw size={16} aria-hidden />
+          className="absolute right-14 top-2.5 z-10 inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#35d0e6] bg-black/65 text-[#eafcff] shadow"
+          aria-label={`Gerar outra arte de ${p.nome}`}
+          aria-expanded={confirmandoNovaArte}
+          title={p.novaArtePedida ? "Nova arte já gerando automaticamente" : "Gerar outra arte"}
+          onClick={() => setConfirmandoNovaArte((v) => !v)}>
+          <Sparkles size={16} aria-hidden />
         </button>
+      )}
+      {confirmandoNovaArte && p.retratoUrl && (
+        <div role="dialog" aria-label={`Confirmar nova arte de ${p.nome}`}
+          className="painel-jrpg absolute right-2.5 top-14 z-20 w-72 max-w-[calc(100%-1.25rem)] p-3 text-left">
+          <p className="text-sm leading-relaxed">
+            <strong>Gerar outra arte de {p.nome}?</strong> Nada é apagado: a arte atual
+            fica visível até a nova ficar pronta. A geração começa automaticamente,
+            sem precisar avisar no chat: outro retrato seguindo a descrição,
+            aparência, sexo, raça/classe e os itens equipados (arma e armadura
+            equipadas visíveis) — e sprite e cut-ins novos seguindo a foto nova.
+            {p.novaArtePedida ? " Uma nova arte já está gerando; confirmar dispara de novo." : ""}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" className={btnPrimario}
+              onClick={() => {
+                setConfirmandoNovaArte(false);
+                acao(async () => { await api.pedirNovaArte({ id: p.id }); });
+              }}>
+              <Sparkles size={16} aria-hidden /> Gerar outra arte
+            </button>
+            <button type="button" className={btnSecundario}
+              onClick={() => setConfirmandoNovaArte(false)}>
+              Cancelar
+            </button>
+          </div>
+        </div>
       )}
     </>
   );
@@ -222,7 +281,7 @@ function BotaoFoto({ p, acao }: { p: Personagem; acao: Acao }) {
 function ModalShell({ titulo, onClose, children }: { titulo: string; onClose: () => void; children: ReactNode }) {
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(3,10,16,0.72)] backdrop-blur-[2px] sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={titulo}>
-      <div className="painel-jrpg max-h-[94dvh] w-full max-w-2xl overflow-y-auto p-4 pb-safe sm:p-6">
+      <div className="painel-jrpg max-h-[94dvh] w-full max-w-2xl overflow-y-auto p-4 pb-safe sm:p-6 lg:max-w-4xl lg:p-8">
         <div className="mb-4 flex items-center justify-between gap-3">
           <h2 className="font-grimorio text-2xl font-bold">{titulo}</h2>
           <button type="button" className={btnIcone} aria-label="Fechar" onClick={onClose}>
@@ -258,12 +317,13 @@ function normalizar(s: string): string {
 
 // Lista suspensa pesquisável com as opções do catálogo; digitar livremente
 // continua valendo como opção "Outro" para casos especiais.
-function ComboBox({ rotulo, valor, opcoes, onChange, placeholder }: {
+function ComboBox({ rotulo, valor, opcoes, onChange, placeholder, permitirOutro = true }: {
   rotulo: string;
   valor: string;
   opcoes: OpcaoCombo[];
   onChange: (v: string) => void;
   placeholder?: string;
+  permitirOutro?: boolean;
 }) {
   const [aberto, setAberto] = useState(false);
   const filtradas = useMemo(() => {
@@ -306,7 +366,9 @@ function ComboBox({ rotulo, valor, opcoes, onChange, placeholder }: {
         >
           {visiveis.length === 0 && (
             <li className="px-3 py-2 text-sm text-[var(--dim)]">
-              Nenhuma opção do catálogo com esse nome — o texto digitado vale como “Outro”.
+              {permitirOutro
+                ? "Nenhuma opção do catálogo com esse nome — o texto digitado vale como “Outro”."
+                : "Nenhuma opção do catálogo com esse nome — escolha uma opção da lista."}
             </li>
           )}
           {filtradas.length > visiveis.length && (
@@ -348,9 +410,11 @@ function ComboBox({ rotulo, valor, opcoes, onChange, placeholder }: {
               </li>
             );
           })}
-          <li className="border-t border-[var(--border)] px-3 py-1.5 text-xs text-[var(--dim)]">
-            Outro: basta digitar livremente no campo.
-          </li>
+          {permitirOutro && (
+            <li className="border-t border-[var(--border)] px-3 py-1.5 text-xs text-[var(--dim)]">
+              Outro: basta digitar livremente no campo.
+            </li>
+          )}
         </ul>
       )}
     </div>
@@ -398,22 +462,22 @@ function useSalvar(onClose: () => void) {
 
 // ---- Catálogo lib_Completa (v1.5): helpers de resumo e sugestões ----
 
-const ATRIBUTO_CHAVE: Record<string, string> = {
-  "Força": "forca", "Destreza": "destreza", "Constituição": "constituicao",
-  "Inteligência": "inteligencia", "Sabedoria": "sabedoria", "Carisma": "carisma",
-};
 const ATRIBUTO_SIGLA: Record<string, string> = {
   "Força": "FOR", "Destreza": "DES", "Constituição": "CON",
   "Inteligência": "INT", "Sabedoria": "SAB", "Carisma": "CAR",
 };
 
+function regrasCriacaoDe(regras: DadosRegras) {
+  return {
+    ...regras,
+    poderes: regras.poderes.map((poder) => ({ ...poder, grupo: poder.tipo })),
+  };
+}
 function racaDoCatalogo(nome: string, regras: DadosRegras) {
-  const base = nome.split(" (")[0]?.trim() ?? nome;
-  if (!base) return undefined;
-  return regras.racas.find((r) => r.nome === base || (r.alias !== "" && r.alias === base));
+  return racaPorNomeCriacao(nome, regrasCriacaoDe(regras)) as RacaCatalogo | undefined;
 }
 function classeDoCatalogo(nome: string, regras: DadosRegras) {
-  return regras.classes.find((c) => c.nome === nome);
+  return classePorNomeCriacao(nome, regrasCriacaoDe(regras)) as ClasseCatalogo | undefined;
 }
 function modsRacaTexto(r: RacaCatalogo): string {
   const partes: string[] = [];
@@ -422,21 +486,17 @@ function modsRacaTexto(r: RacaCatalogo): string {
     if (m.atributo === "Definir") definir += 1;
     else partes.push(`${ATRIBUTO_SIGLA[m.atributo] ?? m.atributo} ${Number(m.valor) >= 0 ? "+" : ""}${m.valor}`);
   }
-  if (definir > 0) partes.push(`+1 em ${definir} atributo${definir > 1 ? "s" : ""} à escolha`);
+  if (definir > 0) {
+    const proibidos = r.modificadores
+      .filter((m) => m.atributo !== "Definir")
+      .map((m) => ATRIBUTO_SIGLA[m.atributo] ?? m.atributo);
+    partes.push(
+      `+1 em ${definir} atributo${definir > 1 ? "s" : ""} diferente${definir > 1 ? "s" : ""} à escolha`
+      + (proibidos.length ? ` (exceto ${proibidos.join(", ")})` : ""),
+    );
+  }
   return partes.join(", ");
 }
-function pvDaClasse(c: ClasseCatalogo, nivel: number, con: number): number {
-  return Math.max(1, c.vidaBase * 4 + con + (nivel - 1) * (c.vidaBase + con));
-}
-function pmDaClasse(c: ClasseCatalogo, nivel: number): number {
-  return c.manaBase * nivel;
-}
-function descricaoPoderCatalogo(p: { texto: string; modificadores: string[]; publicacao?: string }): string {
-  const partes = [p.texto, p.modificadores.length ? `Modificadores: ${p.modificadores.join("; ")}.` : "",
-    p.publicacao ? `Fonte: ${p.publicacao}.` : ""].filter(Boolean);
-  return partes.join("\n");
-}
-
 
 // ---- Wiki de Itens: consulta separada da posse ----
 // O catálogo abaixo é somente leitura na tela. Ele alimenta a Wiki, as
@@ -444,143 +504,18 @@ function descricaoPoderCatalogo(p: { texto: string; modificadores: string[]; pub
 // personagem existe, item novo só entra pelas ações do mestre no chat
 // (compra, saque, recompensa ou fabricação narrados na história).
 
-type ProficienciaInicial = "marcial" | "exotica" | "fogo" | "armadura-pesada" | "escudo";
-
-interface ItemCatalogo {
-  chave: string;
-  nome: string;
-  categoria: Item["categoria"];
-  grupo: string;
-  fonte: string;
-  proficiencia: string;
-  empunhadura: string;
-  dano: string;
-  critico: string;
-  alcance: string;
-  tipoDano: string;
-  defesa: number | null;
-  penalidade: number | null;
-  precoT: number | null;
-  espacos: number;
-  quantidadePadrao: number;
-  propriedades: string;
-  descricao: string;
+type ItemCatalogo = ItemCatalogoCriacao & {
   imagem: string | null;
   /** Nome/grupo/dano/descrição já normalizados p/ busca sem recalcular. */
   buscaTexto: string;
-}
-
-function categoriaDoItemCatalogo(item: ItemSuplemento): Item["categoria"] {
-  if (item.categoria === "Escudo") return "escudo";
-  if (item.categoria.startsWith("Armadura")) return "armadura";
-  if (item.tipo.toLowerCase().startsWith("arma")) return "arma";
-  if (item.grupo === "Consumivel") return "consumivel";
-  if (item.grupo === "Ferramentas" || item.grupo === "Empunhaveis") return "equipamento";
-  return "item";
-}
-
-// Correções do catálogo de suplementos conferidas no Livro Básico: variantes
-// que o livro traz como um item só (coleção de livros, instrumentos de
-// ofício) ficam com o preço do livro; duplicados e nomes antigos do
-// lib_Completa.json somem porque o item do livro já está na lista.
-const ALIASES_SUPLEMENTO = new Set([
-  "andrajos", "robe de mago", "veste da corte", "orbe cristalina",
-  "flechas - arco longo", "virotes - besta pesada", "balas - pistola",
-  "balas - mosquete", "balas", "bebida comum",
-]);
-function precoSuplementoCorrigido(nome: string, preco: number): number {
-  const n = normalizarNome(nome);
-  if (n.startsWith("colecao de livros")) return 75;
-  if (n.startsWith("instrumento de ")) return 30;
-  return preco;
-}
-
-function proficienciaSuplemento(item: ItemSuplemento): string {
-  const tipo = normalizar(item.tipo);
-  if (tipo.includes("arma simples")) return "Simples";
-  if (tipo.includes("arma marcial")) return "Marcial";
-  if (tipo.includes("arma exótica") || tipo.includes("arma exotica")) return "Exótica";
-  if (tipo.includes("arma de fogo")) return "Arma de fogo";
-  if (item.categoria === "Armadura Leve") return "Armadura leve";
-  if (item.categoria === "Armadura Pesada") return "Armadura pesada";
-  if (item.categoria === "Escudo") return "Escudo";
-  return "";
-}
-
-function modificadorNumerico(modificadores: string[], prefixo: string): number | null {
-  const achado = modificadores.find((m) => normalizar(m).startsWith(normalizar(prefixo)));
-  if (!achado) return null;
-  const numero = achado.match(/-?\d+(?:[.,]\d+)?/);
-  return numero ? Number(numero[0].replace(",", ".")) : null;
-}
+};
 
 let itensCatalogoCache: { fonte: DadosItens; itens: ItemCatalogo[] } | null = null;
 function montarItensCatalogo(dados: DadosItens): ItemCatalogo[] {
   if (itensCatalogoCache?.fonte === dados) return itensCatalogoCache.itens;
-  const doLivro: ItemCatalogo[] = dados.itensLivro.map((i) => ({
-    chave: i.nome,
-    nome: i.nome,
-    categoria: i.categoria,
-    grupo: i.grupo,
-    fonte: `Livro Básico, p. ${i.pagina}`,
-    proficiencia: i.proficiencia ?? "",
-    empunhadura: i.empunhadura ?? "",
-    dano: i.dano ?? "",
-    critico: i.critico ?? "",
-    alcance: i.alcance ?? "",
-    tipoDano: i.tipoDano ?? "",
-    defesa: i.defesa ?? null,
-    penalidade: i.penalidade ?? null,
-    precoT: i.precoT,
-    espacos: i.espacos,
-    quantidadePadrao: 1,
-    propriedades: i.propriedades ?? "",
-    descricao: descricaoItemLivro(i),
-    imagem: imagemDoItem(i.nome),
-    buscaTexto: "",
-  }));
-  const nomesLivro = new Set(dados.itensLivro.map((i) => normalizarNome(i.nome)));
-  const vistos = new Set<string>();
-  const suplementos: ItemCatalogo[] = [];
-  for (const i of dados.itens) {
-    const chaveNome = normalizarNome(i.nome);
-    if (nomesLivro.has(chaveNome) || ALIASES_SUPLEMENTO.has(chaveNome) || vistos.has(chaveNome)) continue;
-    vistos.add(chaveNome);
-    const ataque = i.ataques[0];
-    const alcanceTexto = ataque?.texto.match(/alcance\s+(curto|médio|medio|longo)/i)?.[1];
-    const penalidade = modificadorNumerico(i.modificadores, "Penalidade de armadura");
-    suplementos.push({
-      chave: i.nome,
-      nome: i.nome,
-      categoria: categoriaDoItemCatalogo(i),
-      grupo: i.categoria || i.grupo,
-      fonte: i.publicacao || "Suplementos",
-      proficiencia: proficienciaSuplemento(i),
-      empunhadura: "",
-      dano: [...new Set(i.ataques.map((a) => a.dano).filter(Boolean))].join(" / "),
-      critico: ataque?.critico ?? "",
-      alcance: alcanceTexto
-        ? `${alcanceTexto.charAt(0).toUpperCase()}${alcanceTexto.slice(1).toLowerCase()}`
-        : i.categoria === "Corpo a Corpo" ? "Corpo a corpo"
-        : i.categoria === "Ataque à Distância" ? "À distância" : "",
-      tipoDano: ataque?.texto.replace(/,?\s*alcance\s+(curto|médio|medio|longo)/i, "").trim() ?? "",
-      defesa: modificadorNumerico(i.modificadores, "Defesa"),
-      penalidade: penalidade == null ? null : -Math.abs(penalidade),
-      precoT: precoSuplementoCorrigido(i.nome, i.preco),
-      espacos: i.volume,
-      quantidadePadrao: Math.max(1, i.quantidade),
-      propriedades: i.modificadores.join("; "),
-      descricao: [
-        [i.tipo, i.categoria].filter(Boolean).join(" · "),
-        i.modificadores.length ? `Modificadores: ${i.modificadores.join("; ")}.` : "",
-        `CD para fabricar ${i.fabricarCD}.`,
-      ].filter(Boolean).join("\n"),
-      imagem: imagemDoItem(i.nome),
-      buscaTexto: "",
-    });
-  }
-  const itens = [...doLivro, ...suplementos].map((i) => ({
+  const itens = montarItensCatalogoCriacao(dados).map((i) => ({
     ...i,
+    imagem: imagemDoItem(i.nome),
     buscaTexto: normalizar(
       `${i.nome} ${i.grupo} ${i.categoria} ${i.proficiencia} ${i.dano} ${i.descricao}`),
   }));
@@ -591,7 +526,7 @@ function montarItensCatalogo(dados: DadosItens): ItemCatalogo[] {
 function itemCatalogoPorNome(
   nome: string, itensCatalogo: ItemCatalogo[],
 ): ItemCatalogo | undefined {
-  return itensCatalogo.find((i) => i.nome === nome);
+  return itensCatalogo.find((i) => normalizar(i.nome) === normalizar(nome));
 }
 
 function resumoItemCatalogo(item: ItemCatalogo): string {
@@ -608,124 +543,15 @@ function resumoItemCatalogo(item: ItemCatalogo): string {
   ].filter(Boolean).join(" · ");
 }
 
-function dadosItemCatalogo(item: ItemCatalogo, origem: string, equipado = false) {
-  return {
-    nome: item.nome,
-    categoria: item.categoria,
-    quantidade: item.quantidadePadrao,
-    peso: item.espacos,
-    valorTO: item.precoT != null ? item.precoT / 10 : 0,
-    equipado,
-    dano: item.dano,
-    critico: item.critico,
-    alcance: item.alcance,
-    descricao: [origem, item.descricao, `Fonte: ${item.fonte}.`].filter(Boolean).join("\n"),
-  };
-}
-
-// Proficiências além de armas simples e armaduras leves (que todos sabem
-// usar). Classes do Livro Básico conferidas no livro; as de suplemento vêm
-// das habilidades de 1º nível do arquivo de dados.
-const PROFICIENCIAS_CLASSE_LIVRO: Record<string, ProficienciaInicial[]> = {
-  "Arcanista": [],
-  "Bárbaro": ["marcial", "escudo"],
-  "Bardo": ["marcial"],
-  "Bucaneiro": ["marcial"],
-  "Caçador": ["marcial", "escudo"],
-  "Cavaleiro": ["marcial", "armadura-pesada", "escudo"],
-  "Clérigo": ["armadura-pesada", "escudo"],
-  "Druida": ["escudo"],
-  "Guerreiro": ["marcial", "armadura-pesada", "escudo"],
-  "Inventor": [],
-  "Ladino": [],
-  "Lutador": [],
-  "Nobre": ["marcial", "armadura-pesada", "escudo"],
-  "Paladino": ["marcial", "armadura-pesada", "escudo"],
-};
-const ROTULO_PROFICIENCIA_INICIAL: Record<ProficienciaInicial, string> = {
-  "marcial": "armas marciais",
-  "exotica": "armas exóticas",
-  "fogo": "armas de fogo",
-  "armadura-pesada": "armaduras pesadas",
-  "escudo": "escudos",
-};
-
-function proficienciasDaClasse(
-  nomeClasse: string, regras: DadosRegras,
-): Set<ProficienciaInicial> {
-  const doLivro = PROFICIENCIAS_CLASSE_LIVRO[nomeClasse];
-  if (doLivro) return new Set(doLivro);
-  const classe = classeDoCatalogo(nomeClasse, regras);
-  const profs = new Set<ProficienciaInicial>();
-  if (!classe) return profs;
-  for (const hab of classe.listaHabilidades.filter((h) => h.nivel === 1)) {
-    for (const poder of hab.poderes) {
-      const nome = normalizar(poder.nome);
-      if (nome.includes("armas marciais")) profs.add("marcial");
-      if (nome.includes("armas exoticas")) profs.add("exotica");
-      if (nome.includes("armas de fogo")) profs.add("fogo");
-      if (nome.includes("armaduras pesadas")) profs.add("armadura-pesada");
-      if (nome.includes("escudos")) profs.add("escudo");
-    }
-  }
-  return profs;
-}
-
-// Tabela 3-1 do Livro Básico (p. 140), em T$. No 1º nível são 4d6.
-const DINHEIRO_INICIAL_T_POR_NIVEL = [
-  0, 300, 600, 1000, 2000, 3000, 5000, 7000, 10000, 13000,
-  19000, 27000, 36000, 49000, 66000, 88000, 110000, 150000, 200000, 260000,
-];
-
-// Lojinha da criação: só itens comuns. Nada de melhoria/material de item
-// superior, serviço, veículo ou animal; arma/armadura/escudo só dentro das
-// proficiências do personagem (exótica e de fogo nunca na criação, salvo
-// proficiência concedida por poder escolhido).
-function itemComumInicial(item: ItemCatalogo, profs: Set<ProficienciaInicial>): boolean {
-  if (item.precoT == null) return false;
-  if (/^(Melhorias|Materiais|Serviços|Veículos|Animais)/.test(item.grupo)) return false;
-  if (item.proficiencia === "Marcial") return profs.has("marcial");
-  if (item.proficiencia === "Exótica") return profs.has("exotica");
-  if (item.proficiencia === "Arma de fogo") return profs.has("fogo");
-  if (item.proficiencia === "Armadura pesada") return profs.has("armadura-pesada");
-  if (item.proficiencia === "Escudo") return profs.has("escudo");
-  return true;
-}
-
+const ROTULO_PROFICIENCIA_INICIAL = ROTULO_PROFICIENCIA_CRIACAO;
 
 function opcoesItemPacoteOrigem(
   nome: string, itensCatalogo: ItemCatalogo[],
 ): ItemCatalogo[] | null {
-  const n = normalizar(nome);
-  const porNome = (nomes: string[]) =>
-    nomes.map((x) => itemCatalogoPorNome(x, itensCatalogo)).filter((x): x is ItemCatalogo => Boolean(x));
-  if (n.includes("instrumentos de oficio ou")) {
-    return [
-      ...porNome(["Instrumentos de ofício"]),
-      ...itensCatalogo.filter((i) => i.categoria === "arma" && i.proficiencia === "Simples"),
-    ];
-  }
-  if (n.includes("cota de malha ou escudo pesado")) return porNome(["Cota de malha", "Escudo pesado"]);
-  if (n.includes("escudo leve ou pesado")) return porNome(["Escudo leve", "Escudo pesado"]);
-  if (n === "armadura leve") {
-    return itensCatalogo.filter((i) => i.proficiencia === "Armadura leve" && i.fonte.startsWith("Livro"));
-  }
-  if (!n.includes("arma")) return null;
-  let opcoes = itensCatalogo.filter((i) => i.categoria === "arma");
-  if (n.includes("tradicional ana")) {
-    opcoes = opcoes.filter((i) => i.proficiencia === "Marcial" || i.nome === "Machado anão");
-  } else if (n.includes("simples") && n.includes("marcial")) {
-    opcoes = opcoes.filter((i) => i.proficiencia === "Simples" || i.proficiencia === "Marcial");
-  } else if (n.includes("simples")) {
-    opcoes = opcoes.filter((i) => i.proficiencia === "Simples");
-  } else if (n.includes("marcial")) {
-    opcoes = opcoes.filter((i) => i.proficiencia === "Marcial");
-  } else if (n.includes("exotica")) {
-    opcoes = opcoes.filter((i) => i.proficiencia === "Exótica");
-  }
-  if (n.includes("distancia")) opcoes = opcoes.filter((i) => i.alcance !== "Corpo a corpo");
-  if (n.includes("corpo a corpo")) opcoes = opcoes.filter((i) => i.grupo.includes("corpo a corpo") || i.alcance === "Corpo a corpo");
-  return opcoes.length ? opcoes : null;
+  const opcoes = opcoesItemPacoteOrigemCriacao(nome, itensCatalogo);
+  if (!opcoes) return null;
+  const nomes = new Set(opcoes.map((i) => i.nome));
+  return itensCatalogo.filter((i) => nomes.has(i.nome));
 }
 
 function PainelResumo({ titulo, children }: { titulo: string; children: ReactNode }) {
@@ -754,7 +580,10 @@ function EscolhasCatalogo({ titulo, opcoes, nEscolha, valores, onChange }: {
             novo[i] = v;
             onChange(novo);
           }}
-          opcoes={opcoes.map((o) => ({ valor: o }))} />
+          permitirOutro={false}
+          opcoes={opcoes
+            .filter((o) => o === (valores[i] ?? "") || !valores.includes(o))
+            .map((o) => ({ valor: o }))} />
       ))}
     </>
   );
@@ -842,6 +671,14 @@ function FormPersonagemInterno({ papelInicial, personagem, onClose, regras, dado
   const [f, setF] = useState<Record<string, string>>(() => ({
     nome: personagem?.nome ?? "",
     papel: personagem?.papel ?? papelInicial,
+    // Sexo: "Masculino"/"Feminino" direto no seletor; qualquer outro valor
+    // salvo volta como "Outro" com o texto livre. Ficha antiga sem sexo
+    // (ex.: Vumata) abre em branco, sem presumir nada.
+    sexo: !personagem?.sexo ? ""
+      : personagem.sexo === "Masculino" || personagem.sexo === "Feminino"
+        ? personagem.sexo : "__outro",
+    sexoOutro: personagem?.sexo && personagem.sexo !== "Masculino"
+      && personagem.sexo !== "Feminino" ? personagem.sexo : "",
     raca: racaInicial.raca,
     subtipo: racaInicial.subtipo,
     classe: personagem?.classe ?? "",
@@ -877,26 +714,47 @@ function FormPersonagemInterno({ papelInicial, personagem, onClose, regras, dado
     historia: personagem?.historia ?? "",
   }));
   const [erroNome, setErroNome] = useState("");
-  const [periciasSel, setPericiasSel] = useState<Set<string>>(new Set());
+  const [erroSexo, setErroSexo] = useState("");
   const [escolhasRaca, setEscolhasRaca] = useState<Record<string, string[]>>(() => parseEscolhas(racaInicial.subtipo));
   const [escolhasClasse, setEscolhasClasse] = useState<Record<string, string[]>>(() => parseEscolhas(personagem?.caminho ?? ""));
-  const [beneficiosOrigem, setBeneficiosOrigem] = useState<Set<string>>(new Set());
-  const [poderConcedidoSel, setPoderConcedidoSel] = useState("");
+  // Criação conforme o livro: atributos comprados por pontos e perícias
+  // separadas por fonte, com os mesmos limites validados no servidor.
+  const [atributosBase, setAtributosBase] = useState<AtributosCriacao>({
+    forca: 0, destreza: 0, constituicao: 0, inteligencia: 0, sabedoria: 0, carisma: 0,
+  });
+  const [atributosRacaEscolhidos, setAtributosRacaEscolhidos] = useState<string[]>([]);
+  const [periciaFixaClasseEscolhida, setPericiaFixaClasseEscolhida] = useState("");
+  const [periciasClasse, setPericiasClasse] = useState<string[]>([]);
+  const [beneficiosOrigem, setBeneficiosOrigem] = useState<string[]>([]);
+  const [periciasOrigemEspeciais, setPericiasOrigemEspeciais] = useState<Record<string, string>>({});
+  const [poderOrigemEscolhido, setPoderOrigemEscolhido] = useState("");
+  const [proficienciaOrigemEscolhida, setProficienciaOrigemEscolhida] = useState<ProficienciaCriacao | "">("");
+  const [periciasInteligencia, setPericiasInteligencia] = useState<string[]>([]);
+  const [modoPericiaRaca, setModoPericiaRaca] = useState<ModoPericiaRaca>("nenhuma");
+  const [periciasRaca, setPericiasRaca] = useState<string[]>([]);
+  const [periciasSubstitutas, setPericiasSubstitutas] = useState<string[]>([]);
+  const [poderesGeraisRaca, setPoderesGeraisRaca] = useState<string[]>([]);
+  const [poderTormentaRaca, setPoderTormentaRaca] = useState("");
+  const [poderesConcedidos, setPoderesConcedidos] = useState<string[]>([]);
+  const [escolasMagia, setEscolasMagia] = useState<string[]>([]);
+  const [magiasClasse, setMagiasClasse] = useState<string[]>([]);
+  const [magiasExtras, setMagiasExtras] = useState<string[]>([]);
+  const [buscaMagia, setBuscaMagia] = useState("");
+  const [itemClasseInicial, setItemClasseInicial] = useState("");
   const [armaSimplesInicial, setArmaSimplesInicial] = useState("");
   const [armaProficienciaInicial, setArmaProficienciaInicial] = useState("");
   const [armaduraInicial, setArmaduraInicial] = useState("");
   const [escudoInicial, setEscudoInicial] = useState(true);
-  const [proficienciaExtra, setProficienciaExtra] = useState<ProficienciaInicial | "">("");
   const [escolhasPacote, setEscolhasPacote] = useState<Record<number, string>>({});
   const [carrinhoInicial, setCarrinhoInicial] = useState<Record<string, number>>({});
   const [buscaLojaInicial, setBuscaLojaInicial] = useState("");
   const buscaLojaAdiada = normalizar(useDeferredValue(buscaLojaInicial).trim());
   const [categoriaLojaInicial, setCategoriaLojaInicial] = useState("todas");
-  const [dadosDinheiroInicial] = useState<number[]>(() =>
+  const [dadosDinheiroInicial, setDadosDinheiroInicial] = useState<number[]>(() =>
     Array.from({ length: 4 }, () => 1 + Math.floor(Math.random() * 6)));
+  const [avisoRandomizado, setAvisoRandomizado] = useState("");
   const [erroEquipamento, setErroEquipamento] = useState("");
-  const [habilidadesAutomaticas, setHabilidadesAutomaticas] = useState(true);
-  const [habilidadesFuturas, setHabilidadesFuturas] = useState(true);
+  const [erroCriacao, setErroCriacao] = useState("");
   const set = (k: string) => (e: { target: { value: string } }) =>
     setF((prev) => ({ ...prev, [k]: e.target.value }));
   const setValor = (k: string, v: string) => setF((prev) => ({ ...prev, [k]: v }));
@@ -908,21 +766,111 @@ function FormPersonagemInterno({ papelInicial, personagem, onClose, regras, dado
   const resumoLivroRaca = regras.racasResumo.find((r) => r.nome === racaSel?.alias || r.nome === racaSel?.nome)?.resumo;
   const resumoLivroClasse = regras.classesResumo.find((c) => c.nome === classeSel?.nome)?.resumo;
   const nivel = personagem ? personagem.nivel : Math.max(1, inteiro(f.nivel ?? "1", 1));
-  const con = inteiro(f.constituicao ?? "0");
-  const proficienciaEscolhivel = beneficiosOrigem.has("poder:Proficiência")
-    || normalizar(poderConcedidoSel).startsWith("proficiencia");
-  const proficienciasIniciais = proficienciasDaClasse(f.classe ?? "", regras);
-  if (proficienciaEscolhivel && proficienciaExtra) proficienciasIniciais.add(proficienciaExtra);
+  const sexoFinal = f.sexo === "__outro" ? (f.sexoOutro ?? "").trim() : (f.sexo ?? "");
+  const entradaCriacao: EntradaCriacaoPersonagem = {
+    nome: (f.nome ?? "").trim(),
+    papel: f.papel === "principal" ? "principal" : "aliado",
+    sexo: sexoFinal,
+    raca: f.raca ?? "",
+    classe: f.classe ?? "",
+    origem: f.origem ?? "",
+    devocao: f.devocao ?? "",
+    alinhamento: f.alinhamento ?? "",
+    nivel,
+    atributosBase,
+    atributosRacaEscolhidos,
+    escolhasRaca,
+    escolhasClasse,
+    periciaFixaClasseEscolhida: periciaFixaClasseEscolhida || undefined,
+    periciasClasse,
+    beneficiosOrigem: beneficiosOrigem.map((beneficio) => {
+      if (normalizar(beneficio) === "pericia:oficio" && periciasOrigemEspeciais[beneficio]) {
+        return `pericia:Ofício (${periciasOrigemEspeciais[beneficio]})`;
+      }
+      return beneficio;
+    }),
+    poderOrigemEscolhido: poderOrigemEscolhido || undefined,
+    periciasInteligencia,
+    modoPericiaRaca,
+    periciasRaca,
+    periciasSubstitutas,
+    poderesGeraisRaca,
+    poderTormentaRaca: poderTormentaRaca || undefined,
+    poderesConcedidos,
+    escolasMagia,
+    magiasClasse,
+    magiasExtras,
+    aparencia: f.aparencia ?? "",
+    personalidade: f.personalidade ?? "",
+    vinculo: f.vinculo ?? "",
+    objetivo: f.objetivo ?? "",
+    historia: f.historia ?? "",
+    equipamento: {
+      armaSimples: armaSimplesInicial,
+      armaProficiencia: armaProficienciaInicial || undefined,
+      armadura: armaduraInicial || undefined,
+      escudo: escudoInicial,
+      proficienciaExtra: proficienciaOrigemEscolhida || undefined,
+      pacoteEscolhas: Object.fromEntries(
+        Object.entries(escolhasPacote).map(([indice, nome]) => [String(indice), nome])),
+      compras: Object.entries(carrinhoInicial)
+        .filter(([, quantidade]) => quantidade > 0)
+        .map(([nome, quantidade]) => ({ nome, quantidade })),
+      dadosDinheiroInicial: nivel === 1 ? dadosDinheiroInicial : [],
+      itemClasseInicial: itemClasseInicial || undefined,
+    },
+  };
+  const regrasCriacao = regrasCriacaoDe(regras);
+  const resumoBase = resumirCriacao(entradaCriacao, regrasCriacao, itensCatalogo);
+  const resumoCriacao = {
+    ...resumoBase,
+    proficiencias: new Set(resumoBase.proficiencias as ProficienciaCriacao[]),
+    armasEspecificas: resumoBase.proficienciasEspecificas,
+    armasComoSimples: resumoBase.armasTratadasComoSimples,
+    semArmaduraInicial: ["Arcanista", "Feiticeiro"].includes(f.classe ?? ""),
+    dinheiroBaseT: resumoBase.dinheiroInicialT,
+    itemClasse: f.classe === "Inventor"
+      ? { rotulo: "Protótipo do inventor", limiteT: 500 }
+      : f.classe === "Nobre"
+        ? { rotulo: "Espólio do nobre", limiteT: 2000 }
+        : null,
+    periciasFixasClasse: resumoBase.pericias.fixasClasse,
+    escolhaFixaClasse: resumoBase.pericias.opcoesFixaClasse.length
+      ? resumoBase.pericias.opcoesFixaClasse : null,
+    listaPericiasClasse: resumoBase.pericias.listaClasse,
+    limitePericiasClasse: resumoBase.pericias.classeLimite,
+    periciasOrigem: [
+      ...resumoBase.pericias.origemPericias,
+      ...resumoBase.pericias.origemFixas,
+    ],
+    periciasFixasRaca: resumoBase.pericias.racaFixas,
+    limitePericiasInteligencia: resumoBase.pericias.inteligenciaLimite,
+    limitePericiasSubstitutas: resumoBase.pericias.substitutasLimite,
+    totalPericiasLegal: resumoBase.pericias.totalLimite,
+    limiteEscolasMagia: resumoBase.magias.escolasNecessarias,
+    circuloMaximoMagia: resumoBase.magias.circuloMaximo,
+    limiteMagiasClasse: resumoBase.magias.classeLimite,
+    limitePoderesConcedidos: resumoBase.poderesConcedidosLimite,
+  };
+  const atributosFinais = resumoCriacao.atributosFinais;
+  const con = atributosFinais.constituicao;
+  const proficienciasIniciais = resumoCriacao.proficiencias;
   const opcoesArmaSimples = itensCatalogo.filter(
-    (i) => i.categoria === "arma" && i.proficiencia === "Simples");
+    (i) => i.categoria === "arma" && (i.proficiencia === "Simples"
+      || resumoCriacao.armasComoSimples.some(
+        (nome) => normalizar(nome) === normalizar(i.nome))));
   const profsArmaExtra: string[] = [
     ...(proficienciasIniciais.has("marcial") ? ["Marcial"] : []),
     ...(proficienciasIniciais.has("exotica") ? ["Exótica"] : []),
     ...(proficienciasIniciais.has("fogo") ? ["Arma de fogo"] : []),
   ];
+  const armasEspecificasProficiencia = new Set(
+    resumoCriacao.armasEspecificas.map((nome) => normalizar(nome)));
   const opcoesArmaProficiencia = itensCatalogo.filter(
-    (i) => i.categoria === "arma" && profsArmaExtra.includes(i.proficiencia));
-  const semArmaduraInicial = (f.classe ?? "") === "Arcanista";
+    (i) => i.categoria === "arma"
+      && (profsArmaExtra.includes(i.proficiencia)
+        || armasEspecificasProficiencia.has(normalizar(i.nome))));
+  const semArmaduraInicial = resumoCriacao.semArmaduraInicial;
   const opcoesArmaduraInicial = semArmaduraInicial ? [] : [
     "Armadura de couro", "Couro batido", "Gibão de peles",
     ...(proficienciasIniciais.has("armadura-pesada") ? ["Brunea"] : []),
@@ -930,89 +878,177 @@ function FormPersonagemInterno({ papelInicial, personagem, onClose, regras, dado
   const itemArmaSimples = opcoesArmaSimples.find((i) => i.nome === armaSimplesInicial);
   const itemArmaProficiencia = opcoesArmaProficiencia.find((i) => i.nome === armaProficienciaInicial);
   const itemArmaduraInicial = opcoesArmaduraInicial.find((i) => i.nome === armaduraInicial);
-  const itemEscudoInicial = proficienciasIniciais.has("escudo") && escudoInicial
-    ? itemCatalogoPorNome("Escudo leve", itensCatalogo) : undefined;
   const pacoteOrigemResolvido = (origemSel?.pacote.itens ?? []).map((item, indice) => {
     const opcoes = opcoesItemPacoteOrigem(item.nome, itensCatalogo);
     const escolhido = opcoes?.find((i) => i.nome === escolhasPacote[indice]) ?? opcoes?.[0];
     return { item, indice, opcoes, escolhido };
   });
-  const dinheiroBaseT = nivel === 1
-    ? dadosDinheiroInicial.reduce((soma, d) => soma + d, 0)
-    : DINHEIRO_INICIAL_T_POR_NIVEL[nivel - 1] ?? 0;
-  const tibarPacoteOrigem = origemSel?.pacote.tibar ?? 0;
-  const itensLojaInicial = itensCatalogo.filter((i) => itemComumInicial(i, proficienciasIniciais));
+  const dinheiroBaseT = resumoCriacao.dinheiroBaseT;
+  const tibarPacoteOrigem = resumoCriacao.tibarPacoteOrigem;
+  const itensLojaInicial = itensCatalogo.filter(
+    (i) => itemComumInicialCriacao(i, proficienciasIniciais, resumoCriacao.armasEspecificas, resumoCriacao.armasComoSimples));
   const carrinhoEfetivo = Object.entries(carrinhoInicial)
     .map(([nome, quantidade]) => ({ item: itemCatalogoPorNome(nome, itensCatalogo), quantidade }))
     .filter((e): e is { item: ItemCatalogo; quantidade: number } =>
-      Boolean(e.item) && e.quantidade > 0 && itemComumInicial(e.item as ItemCatalogo, proficienciasIniciais));
+      Boolean(e.item) && e.quantidade > 0
+      && itemComumInicialCriacao(
+        e.item as ItemCatalogo, proficienciasIniciais,
+        resumoCriacao.armasEspecificas, resumoCriacao.armasComoSimples));
   const custoCarrinhoT = carrinhoEfetivo.reduce(
     (soma, e) => soma + (e.item.precoT ?? 0) * e.quantidade, 0);
-  const saldoInicialT = dinheiroBaseT + tibarPacoteOrigem - custoCarrinhoT;
-  const defesaSugeridaInicial = 10
-    + (itemArmaduraInicial?.proficiencia === "Armadura pesada" ? 0 : inteiro(f.destreza ?? "0"))
-    + (itemArmaduraInicial?.defesa ?? 0)
-    + (itemEscudoInicial?.defesa ?? 0);
-
-  const textoEscolhas = (escolhas: Record<string, string[]>) =>
-    Object.entries(escolhas)
-      .flatMap(([titulo, valores]) => valores.filter(Boolean).map((v) => `${titulo}: ${v}`))
-      .join("; ");
+  const saldoInicialT = resumoCriacao.saldoT;
+  const defesaSugeridaInicial = resumoCriacao.defesa;
+  const limiteOrigem = origemSel ? limiteBeneficiosOrigem(origemSel) : 0;
+  const limiteRaca = limitePericiasRaca(modoPericiaRaca);
+  const limitePoderRaca = limitePoderesGeraisRaca(modoPericiaRaca);
+  const modosRaca = modosPericiaRacaPermitidos(racaSel, escolhasRaca);
+  const slotsMagiasExtrasCriacao = slotsMagiasExtras(entradaCriacao, regrasCriacao);
+  const poderesGeraisCatalogo = [
+    ...regras.poderesGerais,
+    ...regras.poderes.map((poder) => ({
+      nome: poder.nome, grupo: poder.tipo, preRequisitos: poder.preRequisitos,
+    })),
+  ].filter((poder, indice, lista) => lista.findIndex(
+    (outro) => normalizar(outro.nome) === normalizar(poder.nome)
+      && normalizar(outro.grupo) === normalizar(poder.grupo)) === indice);
+  const opcoesItemClasse = resumoCriacao.itemClasse
+    ? itensCatalogo.filter(
+        (i) => i.precoT != null && i.precoT > 0
+          && i.precoT <= (resumoCriacao.itemClasse?.limiteT ?? 0)
+          && itemComumInicialCriacao(i, proficienciasIniciais, resumoCriacao.armasEspecificas, resumoCriacao.armasComoSimples))
+    : [];
+  const alternarListaLimitada = (
+    lista: string[], nome: string, limite: number, aplicar: (nova: string[]) => void,
+  ) => {
+    if (lista.includes(nome)) aplicar(lista.filter((x) => x !== nome));
+    else if (lista.length < limite) aplicar([...lista, nome]);
+  };
+  const periciasJaAlocadas = new Set([
+    ...resumoCriacao.periciasFixasClasse,
+    ...(resumoCriacao.escolhaFixaClasse && periciaFixaClasseEscolhida
+      ? [periciaFixaClasseEscolhida] : []),
+    ...resumoCriacao.periciasOrigem,
+    ...resumoCriacao.periciasFixasRaca,
+    ...periciasClasse,
+    ...periciasInteligencia,
+    ...periciasRaca,
+    ...periciasSubstitutas,
+  ].map((nome) => normalizar(nome)));
+  const periciaBloqueadaEmOutraFonte = (nome: string, fonte: string[]) =>
+    !fonte.includes(nome) && periciasJaAlocadas.has(normalizar(nome));
 
   const escolherRaca = (v: string) => {
-    const r = racaDoCatalogo(v, regras);
-    if (v !== f.raca) { setEscolhasRaca({}); }
+    if (v !== f.raca) {
+      setEscolhasRaca({});
+      setAtributosRacaEscolhidos([]);
+      setPericiasRaca([]);
+      setPericiasSubstitutas([]);
+      setPoderesGeraisRaca([]);
+      setPoderTormentaRaca("");
+      setMagiasExtras([]);
+      const novaRaca = racaDoCatalogo(v, regras);
+      setModoPericiaRaca(modosPericiaRacaPermitidos(novaRaca, {})[0] ?? "nenhuma");
+    }
     setF((prev) => ({
       ...prev, raca: v, subtipo: prev.raca === v ? (prev.subtipo ?? "") : "",
-      ...(r && criando ? { tamanho: r.tamanho, deslocamento: r.deslocamento } : {}),
     }));
   };
-  const aplicarModsRaca = () => {
-    if (!racaSel) return;
-    setF((prev) => {
-      const novo = { ...prev };
-      for (const a of ATRIBUTOS) novo[a.chave] = "0";
-      for (const m of racaSel.modificadores) {
-        const chave = ATRIBUTO_CHAVE[m.atributo];
-        if (chave) novo[chave] = String(inteiro(novo[chave] ?? "0") + inteiro(m.valor));
-      }
-      return novo;
-    });
-  };
   const escolherClasse = (v: string) => {
-    const c = classeDoCatalogo(v, regras);
-    if (v !== f.classe) setEscolhasClasse({});
-    if (c && criando) {
-      setPericiasSel((prev) => new Set([...prev, ...c.periciasTreinadas.filter((p) => PERICIAS.some((x) => x.nome === p))]));
+    if (v !== f.classe) {
+      setEscolhasClasse({});
+      setPericiaFixaClasseEscolhida("");
+      setPericiasClasse([]);
+      setPericiasSubstitutas([]);
+      setEscolasMagia([]);
+      setMagiasClasse([]);
+      setMagiasExtras([]);
+      setItemClasseInicial("");
+      setArmaProficienciaInicial("");
+      setArmaduraInicial("");
     }
-    setF((prev) => {
-      const proximo: Record<string, string> = { ...prev, classe: v, caminho: prev.classe === v ? (prev.caminho ?? "") : "" };
-      if (c && criando && inteiro(prev.pvMax ?? "0") === 0 && inteiro(prev.pmMax ?? "0") === 0) {
-        const nv = Math.max(1, inteiro(prev.nivel ?? "1", 1));
-        const pv = pvDaClasse(c, nv, inteiro(prev.constituicao ?? "0"));
-        const pm = pmDaClasse(c, nv);
-        proximo.pvMax = String(pv); proximo.pvAtual = String(pv);
-        proximo.pmMax = String(pm); proximo.pmAtual = String(pm);
-      }
-      return proximo;
-    });
+    setF((prev) => ({
+      ...prev, classe: v, caminho: prev.classe === v ? (prev.caminho ?? "") : "",
+    }));
   };
   const escolherOrigem = (v: string) => {
+    if (v !== f.origem) {
+      setBeneficiosOrigem([]);
+      setPericiasOrigemEspeciais({});
+      setPoderOrigemEscolhido("");
+      setProficienciaOrigemEscolhida("");
+      setPericiasSubstitutas([]);
+      setEscolhasPacote({});
+      setMagiasExtras([]);
+    }
     setValor("origem", v);
-    const o = regras.origens.find((x) => x.nome === v);
-    if (o && criando) {
-      // Origens do Atlas: o poder único é o benefício. Nas do Livro Básico,
-      // o jogador escolhe 2 benefícios entre perícias e poderes.
-      setBeneficiosOrigem(o.pericias.length === 0 && o.poderes.length === 0
-        ? new Set([`poder:${o.poderUnico}`]) : new Set());
+  };
+  const escolherDevocao = (v: string) => {
+    if (v !== f.devocao) setPoderesConcedidos([]);
+    setValor("devocao", v);
+  };
+
+  // 🎲 Randomizar: preenche TODOS os campos da criação de uma vez com um
+  // personagem válido pelas regras (o sorteio já passa pela mesma
+  // validação do servidor). Nada é criado/salvo aqui — só o formulário
+  // é preenchido, e o jogador edita o que quiser antes de concluir.
+  // Randomizar de novo sorteia outro personagem (reroll).
+  const aplicarRandomizado = () => {
+    try {
+      const sorteado = randomizarPersonagem(
+        regrasCriacao, itensCatalogo,
+        f.papel === "principal" ? "principal" : "aliado",
+      );
+      setF((prev) => ({ ...prev, ...sorteado.f }));
+      setEscolhasRaca(sorteado.escolhasRaca);
+      setEscolhasClasse(sorteado.escolhasClasse);
+      setAtributosBase(sorteado.atributosBase);
+      setAtributosRacaEscolhidos(sorteado.atributosRacaEscolhidos);
+      setPericiaFixaClasseEscolhida(sorteado.periciaFixaClasseEscolhida);
+      setPericiasClasse(sorteado.periciasClasse);
+      setBeneficiosOrigem(sorteado.beneficiosOrigem);
+      setPericiasOrigemEspeciais(sorteado.periciasOrigemEspeciais);
+      setPoderOrigemEscolhido(sorteado.poderOrigemEscolhido);
+      setProficienciaOrigemEscolhida(sorteado.proficienciaOrigemEscolhida);
+      setPericiasInteligencia(sorteado.periciasInteligencia);
+      setModoPericiaRaca(sorteado.modoPericiaRaca);
+      setPericiasRaca(sorteado.periciasRaca);
+      setPericiasSubstitutas(sorteado.periciasSubstitutas);
+      setPoderesGeraisRaca(sorteado.poderesGeraisRaca);
+      setPoderTormentaRaca(sorteado.poderTormentaRaca);
+      setPoderesConcedidos(sorteado.poderesConcedidos);
+      setEscolasMagia(sorteado.escolasMagia);
+      setMagiasClasse(sorteado.magiasClasse);
+      setMagiasExtras(sorteado.magiasExtras);
+      setItemClasseInicial(sorteado.itemClasseInicial);
+      setArmaSimplesInicial(sorteado.armaSimplesInicial);
+      setArmaProficienciaInicial(sorteado.armaProficienciaInicial);
+      setArmaduraInicial(sorteado.armaduraInicial);
+      setEscudoInicial(sorteado.escudoInicial);
+      setEscolhasPacote(Object.fromEntries(
+        Object.entries(sorteado.escolhasPacote).map(([indice, nome]) => [Number(indice), nome])));
+      setCarrinhoInicial(sorteado.carrinhoInicial);
+      setDadosDinheiroInicial(sorteado.dadosDinheiroInicial);
+      setBuscaMagia("");
+      setBuscaLojaInicial("");
+      setCategoriaLojaInicial("todas");
+      setErroNome("");
+      setErroSexo("");
+      setErroCriacao("");
+      setErroEquipamento("");
+      const e = sorteado.entrada;
+      setAvisoRandomizado(
+        `🎲 Sorteado: ${e.nome} — ${e.raca} ${e.classe} de nível ${e.nivel}`
+        + `${e.origem ? `, origem ${e.origem}` : ", sem origem (golem)"}`
+        + `${e.devocao ? `, devoto de ${e.devocao}` : ""}. `
+        + "Confira e edite o que quiser: nada foi salvo ainda. "
+        + "Randomizar de novo sorteia outro personagem.");
+    } catch (error) {
+      setErroCriacao(error instanceof Error
+        ? error.message
+        : "Não consegui sortear um personagem válido agora. Tente randomizar de novo.");
     }
   };
 
-  const numero = (k: string, rotulo: string) => (
-    <Campo rotulo={rotulo}>
-      <input className="campo" aria-label={rotulo} type="number" inputMode="numeric" value={f[k] ?? ""} onChange={set(k)} />
-    </Campo>
-  );
   const selecao = (k: string, rotulo: string, opcoes: string[], vazio?: string) => (
     <Campo rotulo={rotulo}>
       <select className="campo" aria-label={rotulo} value={f[k] ?? ""} onChange={set(k)}>
@@ -1032,10 +1068,36 @@ function FormPersonagemInterno({ papelInicial, personagem, onClose, regras, dado
     </div>
   );
 
-  const bonusPericia = (atributo: string) => {
-    const chave = ATRIBUTOS.find((a) => a.sigla === atributo)?.chave;
-    const valorAtributo = chave ? inteiro(f[chave] ?? "0") : 0;
+  // Escolha de sexo (criação e edição): Masculino, Feminino ou Outro com
+  // texto livre. Na criação é obrigatória; na edição pode ficar em branco
+  // (ficha antiga ainda sem sexo definido).
+  const campoSexo = (obrigatorio: boolean) => (
+    <>
+      <Campo rotulo={obrigatorio ? "Sexo *" : "Sexo"}>
+        <select className="campo" aria-label="Sexo" value={f.sexo ?? ""}
+          onChange={(e) => { setErroSexo(""); set("sexo")(e); }}>
+          <option value="">{obrigatorio ? "Escolha o sexo…" : "Não definido"}</option>
+          <option value="Masculino">Masculino</option>
+          <option value="Feminino">Feminino</option>
+          <option value="__outro">Outro (descrever)</option>
+        </select>
+        {erroSexo && <p role="alert" className="mt-1 text-sm font-medium text-[var(--accent)]">{erroSexo}</p>}
+      </Campo>
+      {f.sexo === "__outro" && (
+        <Campo rotulo="Sexo (descreva) *">
+          <input {...FIELDS.atualizarPersonagem.sexo} className="campo" aria-label="Sexo (descreva)"
+            value={f.sexoOutro ?? ""} onChange={set("sexoOutro")}
+            placeholder="Como o personagem se define" />
+        </Campo>
+      )}
+    </>
+  );
+
+  const bonusPericia = (nome: string, atributo: string) => {
+    const chave = ATRIBUTOS_CRIACAO.find((a) => a.sigla === atributo)?.chave;
+    const valorAtributo = chave ? atributosFinais[chave] : 0;
     const treinamento = nivel >= 15 ? 6 : nivel >= 7 ? 4 : 2;
+    void nome;
     return valorAtributo + Math.floor(nivel / 2) + treinamento;
   };
 
@@ -1045,25 +1107,14 @@ function FormPersonagemInterno({ papelInicial, personagem, onClose, regras, dado
       setErroNome("Dê um nome ao personagem para salvar a ficha.");
       return;
     }
-    if (criando) {
-      if (!itemArmaSimples) {
-        setErroEquipamento("Escolha a arma simples inicial na seção Equipamento inicial.");
-        return;
-      }
-      if (opcoesArmaProficiencia.length > 0 && !itemArmaProficiencia) {
-        setErroEquipamento("Escolha a arma inicial da sua proficiência (marcial, exótica ou de fogo).");
-        return;
-      }
-      if (!semArmaduraInicial && !itemArmaduraInicial) {
-        setErroEquipamento("Escolha a armadura inicial permitida para a classe.");
-        return;
-      }
-      if (saldoInicialT < 0) {
-        setErroEquipamento("A lojinha inicial passou do dinheiro disponível. Remova itens do carrinho.");
-        return;
-      }
-      setErroEquipamento("");
+    setErroNome("");
+    if (!personagem && !sexoFinal) {
+      setErroSexo(f.sexo === "__outro"
+        ? "Descreva o sexo do personagem para concluir a criação."
+        : "Escolha o sexo do personagem para concluir a criação.");
+      return;
     }
+    setErroSexo("");
     if (personagem) {
       // Ficha existente: o jogador edita só nome, história e aparência.
       // PV, PM, XP, nível, Defesa, condições e o resto do estado do mundo
@@ -1072,204 +1123,45 @@ function FormPersonagemInterno({ papelInicial, personagem, onClose, regras, dado
         await api.atualizarPersonagem({
           id: personagem.id,
           nome: (f.nome ?? "").trim(),
+          sexo: sexoFinal,
           aparencia: f.aparencia ?? "", personalidade: f.personalidade ?? "",
           vinculo: f.vinculo ?? "", objetivo: f.objetivo ?? "", historia: f.historia ?? "",
         });
       });
       return;
     }
-    const pvCalculado = classeSel ? pvDaClasse(classeSel, nivel, con) : Math.max(1, 10 + con);
-    const pmCalculado = classeSel ? pmDaClasse(classeSel, nivel) : 3 * nivel;
-    const subtipo = textoEscolhas(escolhasRaca) || (f.subtipo ?? "");
-    const caminho = textoEscolhas(escolhasClasse) || (f.caminho ?? "");
-    const dados = {
-      nome: (f.nome ?? "").trim(),
-      papel: (f.papel === "principal" ? "principal" : "aliado") as "principal" | "aliado",
-      raca: subtipo.trim() ? `${f.raca} (${subtipo.trim()})` : (f.raca ?? ""),
-      classe: f.classe ?? "", caminho,
-      origem: f.origem ?? "", devocao: f.devocao ?? "",
-      alinhamento: f.alinhamento ?? "", tamanho: f.tamanho ?? "",
-      nivel,
-      xp: xpInicioDoNivel(nivel),
-      xpProximoNivel: null,
-      pvAtual: pvCalculado, pvMax: pvCalculado,
-      pmAtual: pmCalculado, pmMax: pmCalculado,
-      defesa: defesaSugeridaInicial,
-      deslocamento: f.deslocamento ?? "9 m",
-      iniciativa: inteiro(f.iniciativa ?? "0"),
-      fortitude: inteiro(f.fortitude ?? "0"), reflexos: inteiro(f.reflexos ?? "0"),
-      vontade: inteiro(f.vontade ?? "0"),
-      // Dinheiro não é editável na tela: na criação é o saldo controlado
-      // do equipamento inicial; editando, o valor atual é preservado e só
-      // muda por venda registrada ou pelas ações do mestre no chat.
-      dinheiroTO: Math.max(0, saldoInicialT / 10),
-      condicoes: "",
-      forca: inteiro(f.forca ?? "0"), destreza: inteiro(f.destreza ?? "0"),
-      constituicao: con, inteligencia: inteiro(f.inteligencia ?? "0"),
-      sabedoria: inteiro(f.sabedoria ?? "0"), carisma: inteiro(f.carisma ?? "0"),
-      aparencia: f.aparencia ?? "", personalidade: f.personalidade ?? "",
-      vinculo: f.vinculo ?? "", objetivo: f.objetivo ?? "", historia: f.historia ?? "",
-    };
+    try {
+      // A mesma validação roda no servidor. Aqui ela só antecipa a
+      // mensagem clara; nenhuma chamada separada grava perícia, item,
+      // habilidade ou magia fora do plano legal de criação.
+      montarPlanoCriacao(entradaCriacao, regrasCriacao, itensCatalogo);
+    } catch (error) {
+      const mensagem = error instanceof Error
+        ? error.message : "Confira as escolhas da criação conforme o livro.";
+      setErroCriacao(mensagem);
+      setErroEquipamento(
+        /equipamento|arma|armadura|escudo|lojinha|dinheiro|pacote|item/i.test(mensagem)
+          ? mensagem : "");
+      return;
+    }
+    setErroCriacao("");
+    setErroEquipamento("");
     salvar(async () => {
-      const { id } = await api.criarPersonagem(dados);
-      for (const nomePericia of periciasSel) {
-        const per = PERICIAS.find((p) => p.nome === nomePericia);
-        if (!per) continue;
-        await api.adicionarPericia({
-          personagemId: id, nome: per.nome, atributo: per.atributo,
-          bonus: bonusPericia(per.atributo), treinada: true,
-        });
-      }
-      // Equipamento inicial controlado (Livro Básico, p. 140): kit básico,
-      // arma simples, arma da proficiência, armadura/escudo permitidos,
-      // pacote da origem e compras da lojinha debitadas do saldo.
-      const adicionarDoCatalogo = async (
-        item: ItemCatalogo | undefined, origem: string, equipado = false,
-      ) => {
-        if (!item) return;
-        await api.adicionarItem({
-          personagemId: id, ...dadosItemCatalogo(item, origem, equipado),
-        });
-      };
-      for (const nomeKit of ["Mochila", "Saco de dormir", "Traje de viajante"]) {
-        await adicionarDoCatalogo(
-          itemCatalogoPorNome(nomeKit, itensCatalogo), "Equipamento inicial (Livro Básico, p. 140).");
-      }
-      await adicionarDoCatalogo(itemArmaSimples, "Arma simples inicial escolhida na criação.", true);
-      await adicionarDoCatalogo(
-        itemArmaProficiencia, "Arma inicial da proficiência da classe/poder, escolhida na criação.", true);
-      await adicionarDoCatalogo(itemArmaduraInicial, "Armadura inicial escolhida na criação.", true);
-      await adicionarDoCatalogo(itemEscudoInicial, "Escudo leve inicial da proficiência com escudos.", true);
-      if (origemSel) {
-        for (const { item, escolhido } of pacoteOrigemResolvido) {
-          if (escolhido) {
-            await api.adicionarItem({
-              personagemId: id,
-              ...dadosItemCatalogo(
-                escolhido,
-                [item.texto, `Pacote da origem ${origemSel.nome}: ${item.nome}.`]
-                  .filter(Boolean).join("\n"),
-              ),
-              quantidade: Math.max(1, item.quantidade),
-            });
-            continue;
-          }
-          const livro = buscarItemLivro(item.nome, dadosItens.itensLivro);
-          await api.adicionarItem({
-            personagemId: id, nome: item.nome,
-            categoria: livro?.categoria ?? "equipamento",
-            quantidade: Math.max(1, item.quantidade),
-            peso: livro?.espacos ?? item.volume,
-            valorTO: livro?.precoT != null ? livro.precoT / 10 : 0,
-            equipado: false, dano: livro?.dano ?? "", critico: livro?.critico ?? "",
-            alcance: livro?.alcance ?? "",
-            descricao: [
-              item.texto, `Pacote da origem ${origemSel.nome}.`,
-              livro ? descricaoItemLivro(livro) : "",
-            ].filter(Boolean).join("\n"),
-          });
-        }
-      }
-      for (const { item, quantidade } of carrinhoEfetivo) {
-        await api.adicionarItem({
-          personagemId: id,
-          ...dadosItemCatalogo(item, "Comprado na lojinha da criação com o dinheiro inicial."),
-          quantidade: item.quantidadePadrao * quantidade,
-        });
-      }
-      if (habilidadesAutomaticas) {
-        type NovaHab = {
-          nome: string; tipo: Habilidade["tipo"]; descricao: string;
-          preRequisitos: string; status: Habilidade["status"];
-        };
-        const novas: NovaHab[] = [];
-        const vistos = new Set<string>();
-        const empurrar = (h: NovaHab) => {
-          const chave = `${h.tipo}:${h.nome.toLowerCase()}`;
-          if (!h.nome.trim() || vistos.has(chave)) return;
-          vistos.add(chave);
-          novas.push(h);
-        };
-        if (classeSel) {
-          for (const hab of classeSel.listaHabilidades) {
-            const status: Habilidade["status"] = hab.nivel <= nivel ? "desbloqueada" : "bloqueada";
-            if (status === "bloqueada" && !habilidadesFuturas) continue;
-            const pre = `nível ${hab.nivel} de ${classeSel.nome}`;
-            if (hab.escolha) {
-              if (hab.pericias.length > 0) continue; // escolha de perícia, não de poder
-              for (const escolha of (escolhasClasse[hab.titulo] ?? []).filter(Boolean)) {
-                const poder = hab.poderes.find((p) => p.nome === escolha);
-                empurrar({
-                  nome: escolha, tipo: "classe", status, preRequisitos: pre,
-                  descricao: poder ? descricaoPoderCatalogo(poder) : hab.titulo,
-                });
-              }
-            } else {
-              for (const poder of hab.poderes) {
-                empurrar({
-                  nome: poder.nome, tipo: "classe", status, preRequisitos: pre,
-                  descricao: descricaoPoderCatalogo(poder),
-                });
-              }
-            }
-          }
-        }
-        if (racaSel) {
-          for (const hab of racaSel.habilidades) {
-            if (hab.escolha) {
-              for (const escolha of (escolhasRaca[hab.titulo] ?? []).filter(Boolean)) {
-                const poder = hab.poderes.find((p) => p.nome === escolha);
-                empurrar({
-                  nome: escolha, tipo: "raca", status: "desbloqueada",
-                  preRequisitos: `raça ${racaSel.nome}`,
-                  descricao: poder ? descricaoPoderCatalogo(poder) : hab.titulo,
-                });
-              }
-            } else {
-              for (const poder of hab.poderes) {
-                empurrar({
-                  nome: poder.nome, tipo: "raca", status: "desbloqueada",
-                  preRequisitos: `raça ${racaSel.nome}`,
-                  descricao: descricaoPoderCatalogo(poder),
-                });
-              }
-            }
-          }
-        }
-        for (const beneficio of beneficiosOrigem) {
-          if (!beneficio.startsWith("poder:")) continue;
-          const nomePoder = beneficio.slice("poder:".length);
-          empurrar({
-            nome: nomePoder, tipo: "origem", status: "desbloqueada",
-            preRequisitos: origemSel ? `origem ${origemSel.nome}` : "",
-            descricao: origemSel && nomePoder === origemSel.poderUnico && origemSel.poderUnicoModificadores.length
-              ? `Modificadores: ${origemSel.poderUnicoModificadores.join("; ")}.`
-              : "",
-          });
-        }
-        if (poderConcedidoSel.trim()) {
-          const poder = regras.poderes.find((p) => p.nome === poderConcedidoSel.trim());
-          empurrar({
-            nome: poderConcedidoSel.trim(), tipo: "devocao", status: "desbloqueada",
-            preRequisitos: poder?.preRequisitos ?? (deusSel ? `devoto de ${deusSel.nome}` : ""),
-            descricao: poder ? descricaoPoderCatalogo(poder) : "",
-          });
-        }
-        for (const h of novas) {
-          await api.adicionarHabilidade({
-            personagemId: id, nome: h.nome, tipo: h.tipo, descricao: h.descricao,
-            custoPM: null, status: h.status, preRequisitos: h.preRequisitos, parentId: null,
-          });
-        }
-      }
+      await api.criarPersonagem({
+        nome: entradaCriacao.nome,
+        criacao: entradaCriacao,
+      });
     });
   };
 
   const beneficiosOrigemOpcoes = origemSel
     ? [
-        ...origemSel.pericias.map((p) => ({ chave: `pericia:${p}`, rotulo: `Perícia: ${p}` })),
-        ...origemSel.poderes.map((p) => ({ chave: `poder:${p}`, rotulo: `Poder: ${p}` })),
-        { chave: `poder:${origemSel.poderUnico}`, rotulo: `Poder único: ${origemSel.poderUnico}` },
+        ...origemSel.pericias.map((pericia) => ({
+          chave: `pericia:${pericia}`, rotulo: `Perícia: ${pericia}`,
+        })),
+        ...origemSel.poderes.map((poder) => ({
+          chave: `poder:${poder}`, rotulo: `Poder: ${poder}`,
+        })),
       ]
     : [];
 
@@ -1285,7 +1177,7 @@ function FormPersonagemInterno({ papelInicial, personagem, onClose, regras, dado
             {" "}· nível {personagem.nivel} · PV {personagem.pvAtual}/{personagem.pvMax}
             {" "}· PM {personagem.pmAtual}/{personagem.pmMax} · Defesa {personagem.defesa}.
             <br />
-            Aqui você edita nome, história e aparência — e a foto pelo botão
+            Aqui você edita nome, sexo, história e aparência — e a foto pelo botão
             da câmera no retrato da ficha. O estado do personagem (PV, PM, XP,
             nível, Defesa, condições, itens e conquistas) muda na história,
             registrado pelo mestre.
@@ -1298,6 +1190,7 @@ function FormPersonagemInterno({ papelInicial, personagem, onClose, regras, dado
             </Campo>
             {erroNome && <p role="alert" className="mt-1 text-sm font-medium text-[var(--accent)]">{erroNome}</p>}
           </div>
+          {campoSexo(false)}
           {area("aparencia", "Aparência")}
           {area("personalidade", "Personalidade")}
           {area("vinculo", "Vínculo", 2)}
@@ -1311,10 +1204,32 @@ function FormPersonagemInterno({ papelInicial, personagem, onClose, regras, dado
 
   return (
     <form onSubmit={onSubmit}>
+      <div className="mb-4 rounded-xl border-2 border-[#07131c] bg-[rgba(254,166,30,0.12)] p-3 shadow-[inset_0_2px_0_rgba(255,243,214,0.25),0_3px_0_rgba(0,0,0,0.45)]">
+        <button type="button" onClick={aplicarRandomizado}
+          aria-label="Randomizar personagem: preenche automaticamente todos os campos da criação"
+          className="btn-flat flex w-full items-center justify-center gap-2 rounded-lg border-2 border-[#07131c] bg-[#fea61e] px-4 py-3 text-lg font-bold text-[#24313a] shadow-[inset_0_2px_0_rgba(255,255,255,0.5),0_3px_0_rgba(0,0,0,0.55)] transition hover:bg-[#ffb63e] active:translate-y-[2px] active:shadow-[inset_0_2px_0_rgba(255,255,255,0.5),0_1px_0_rgba(0,0,0,0.55)]">
+          <span aria-hidden className="text-2xl leading-none">🎲</span>
+          Randomizar personagem
+        </button>
+        <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">
+          Preenche todos os campos de uma vez — nome, sexo, raça, classe, origem,
+          devoção, atributos, perícias, poderes, magias, equipamento e história —
+          com um personagem válido pelas regras do livro. Nada é criado ou salvo
+          só por randomizar: edite o que quiser e conclua a criação.
+          Randomizar de novo sorteia outro.
+        </p>
+        {avisoRandomizado && (
+          <p aria-live="polite" className="mt-2 rounded-lg border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-2 text-sm font-medium leading-relaxed">
+            {avisoRandomizado}
+          </p>
+        )}
+      </div>
       <p className="mb-4 text-sm text-[var(--dim)]">
-        Listas do arquivo de dados do app Tormenta (lib_Completa v1.5): 52 raças, 19 classes,
-        100 origens, 20 divindades, 416 poderes, 713 poderes de classe, 248 magias e 244 itens.
-        Digitar livremente continua valendo como “Outro”.
+        Criação conferida no Livro Básico: raça, classe, origem e devoção só dos catálogos;
+        atributos por 10 pontos, perícias por fonte com limite, poderes e magias legais do nível
+        e equipamento inicial dentro das proficiências. Ao concluir, o painel dispara
+        <strong> automaticamente</strong> a geração do retrato, do sprite e dos cut-ins —
+        você não precisa avisar no chat; as artes aparecem na ficha sozinhas.
       </p>
       <SecaoForm titulo="Identidade">
         <div className="col-span-2 sm:col-span-2">
@@ -1329,15 +1244,24 @@ function FormPersonagemInterno({ papelInicial, personagem, onClose, regras, dado
             <option value="aliado">Aliado</option>
           </select>
         </Campo>
-        <ComboBox rotulo="Raça" valor={f.raca ?? ""} onChange={escolherRaca}
+        {campoSexo(true)}
+        <ComboBox rotulo="Raça *" valor={f.raca ?? ""} onChange={escolherRaca} permitirOutro={false}
           placeholder="Escolha a raça…"
           opcoes={regras.racas.map((r) => ({
             valor: r.nome, grupo: r.publicacao,
             rotulo: r.alias ? `${r.nome} (${r.alias})` : r.nome,
             detalhe: [modsRacaTexto(r), `deslocamento ${r.deslocamento}`].filter(Boolean).join(" · "),
           }))} />
-        {selecao("tamanho", "Tamanho", TAMANHOS)}
-        {racaSel?.habilidades.filter((h) => h.escolha).map((h) => (
+        <div>
+          <span className="rotulo">Tamanho e deslocamento</span>
+          <p className="campo flex items-center gap-2" aria-label="Tamanho e deslocamento da raça">
+            <Lock size={15} aria-hidden />
+            {racaSel ? `${resumoCriacao.tamanho} · ${resumoCriacao.deslocamento}` : "Escolha a raça"}
+          </p>
+        </div>
+        {racaSel?.habilidades
+          .filter((h) => h.escolha && !/versatil|memoria postuma|poder da tormenta/.test(normalizar(h.titulo)))
+          .map((h) => (
           <EscolhasCatalogo key={h.titulo} titulo={h.titulo} nEscolha={h.nEscolha}
             opcoes={h.poderes.map((p) => p.nome)}
             valores={escolhasRaca[h.titulo] ?? []}
@@ -1356,15 +1280,9 @@ function FormPersonagemInterno({ papelInicial, personagem, onClose, regras, dado
               <p className="mt-1">Ataques naturais: {racaSel.ataques.map((a) =>
                 `${a.nome} ${a.dano} (crítico ${a.critico})`).join(", ")}.</p>
             )}
-            {criando && (
-              <button type="button" className={`${btnSecundario} mt-2`} onClick={aplicarModsRaca}
-                aria-label={`Aplicar modificadores de atributo de ${racaSel.nome}`}>
-                Aplicar modificadores da raça aos atributos
-              </button>
-            )}
           </PainelResumo>
         )}
-        <ComboBox rotulo="Classe" valor={f.classe ?? ""} onChange={escolherClasse}
+        <ComboBox rotulo="Classe *" valor={f.classe ?? ""} onChange={escolherClasse} permitirOutro={false}
           placeholder="Escolha a classe…"
           opcoes={regras.classes.map((c) => ({
             valor: c.nome,
@@ -1377,54 +1295,50 @@ function FormPersonagemInterno({ papelInicial, personagem, onClose, regras, dado
             ))}
           </select>
         </Campo>
-        {classeSel?.listaHabilidades.filter((h) => h.escolha).map((h) => (
-          <EscolhasCatalogo key={`${h.titulo}-${h.nivel}`}
-            titulo={`${h.titulo} (${h.nivel}º nível)`} nEscolha={h.nEscolha}
-            opcoes={h.poderes.length ? h.poderes.map((p) => p.nome) : h.pericias}
-            valores={escolhasClasse[h.titulo] ?? []}
-            onChange={(v) => {
-              setEscolhasClasse((prev) => ({ ...prev, [h.titulo]: v }));
-              if (h.pericias.length && criando) {
-                setPericiasSel((prev) => new Set([...prev, ...v.filter((x) => PERICIAS.some((p) => p.nome === x))]));
-              }
-            }} />
-        ))}
-        {!classeSel && (
-          <ComboBox rotulo="Caminho / especialização" valor={f.caminho ?? ""}
-            onChange={(v) => setValor("caminho", v)} placeholder="Opcional…"
-            opcoes={[]} />
-        )}
+        {classeSel?.listaHabilidades
+          .filter((h) => h.escolha && h.nivel <= nivel && h.pericias.length === 0
+            && !/tipo de ataque|oficio/.test(normalizar(h.titulo)))
+          .map((h) => (
+            <EscolhasCatalogo key={`${h.titulo}-${h.nivel}`}
+              titulo={`${h.titulo} (${h.nivel}º nível)`} nEscolha={h.nEscolha}
+              opcoes={h.poderes.map((p) => p.nome)}
+              valores={escolhasClasse[h.titulo] ?? []}
+              onChange={(v) => setEscolhasClasse((prev) => ({ ...prev, [h.titulo]: v }))} />
+          ))}
         {classeSel && (
           <PainelResumo titulo={`${classeSel.nome}`}>
             <p>{classeSel.texto}</p>
             {resumoLivroClasse && <p className="mt-1">{resumoLivroClasse}</p>}
             <p className="mt-1">
               PV {classeSel.vidaBase * 4} + Con no 1º nível, +{classeSel.vidaBase} + Con por nível;
-              {" "}{classeSel.manaBase} PM por nível. Perícias treinadas: {classeSel.periciasTreinadas.join(", ") || "—"},
-              mais {classeSel.numeroPericias} da lista ({classeSel.pericias.join(", ")}).
+              {" "}{classeSel.manaBase} PM por nível. Perícias fixas: {resumoCriacao.periciasFixasClasse.join(", ") || "—"}
+              {resumoCriacao.escolhaFixaClasse && <>, mais {resumoCriacao.escolhaFixaClasse.join(" ou ")}</>};
+              escolha {resumoCriacao.limitePericiasClasse} da lista ({resumoCriacao.listaPericiasClasse.join(", ")}).
             </p>
             {classeSel.habilidadeMagica.ativo && (
               <p className="mt-1">
                 Magias {classeSel.habilidadeMagica.lista.toLowerCase()}s ({classeSel.habilidadeMagica.atributo}),
-                até o {classeSel.habilidadeMagica.circuloMaximo}º círculo
-                {classeSel.habilidadeMagica.escolas > 0 && <>, {classeSel.habilidadeMagica.escolas} escolas</>};
-                {" "}{classeSel.habilidadeMagica.magiasIniciais} iniciais, {classeSel.habilidadeMagica.porNivel.toLowerCase()}.
+                até o {resumoCriacao.circuloMaximoMagia}º círculo neste nível
+                {resumoCriacao.limiteEscolasMagia > 0 && <>, {resumoCriacao.limiteEscolasMagia} escolas</>};
+                {" "}{resumoCriacao.limiteMagiasClasse} magias conhecidas na criação.
               </p>
             )}
             <p className="mt-1">
-              Habilidades por nível: {classeSel.listaHabilidades.map((h) =>
-                `${h.nivel}º ${h.escolha ? `${h.titulo} (escolha)` : h.poderes.map((p) => p.nome).join(", ")}`).join(" · ")}.
+              Habilidades até o nível {nivel}: {classeSel.listaHabilidades
+                .filter((h) => h.nivel <= nivel)
+                .map((h) => `${h.nivel}º ${h.escolha ? `${h.titulo} (escolha)` : h.poderes.map((p) => p.nome).join(", ")}`)
+                .join(" · ") || "—"}. Poder da árvore só entra com escolha de poder pendente.
             </p>
             <p className="mt-1">{classeSel.poderesDeClasse.length} poderes de {classeSel.nome} no catálogo (na aba Habilidades).</p>
           </PainelResumo>
         )}
-        <ComboBox rotulo="Origem" valor={f.origem ?? ""} onChange={escolherOrigem}
+        <ComboBox rotulo={racaSel && normalizar(racaSel.nome).startsWith("golem") ? "Origem (golem não escolhe)" : "Origem *"} valor={f.origem ?? ""} onChange={escolherOrigem} permitirOutro={false}
           placeholder="Escolha a origem…"
           opcoes={regras.origens.map((o) => ({
             valor: o.nome, grupo: o.publicacao,
             detalhe: [o.pericias.join(", "), o.poderUnico && `poder único: ${o.poderUnico}`].filter(Boolean).join(" · "),
           }))} />
-        <ComboBox rotulo="Devoção" valor={f.devocao ?? ""} onChange={(v) => { setValor("devocao", v); setPoderConcedidoSel(""); }}
+        <ComboBox rotulo="Devoção" valor={f.devocao ?? ""} onChange={escolherDevocao} permitirOutro={false}
           placeholder="Nenhuma ou um deus…"
           opcoes={[
             { valor: "", rotulo: "Nenhuma" },
@@ -1433,7 +1347,7 @@ function FormPersonagemInterno({ papelInicial, personagem, onClose, regras, dado
               detalhe: d.dominios,
             })),
           ]} />
-        {selecao("alinhamento", "Alinhamento", ALINHAMENTOS, "A definir")}
+        {selecao("alinhamento", "Alinhamento *", ALINHAMENTOS, "Escolha o alinhamento…")}
         {origemSel && (
           <PainelResumo titulo={`${origemSel.nome} — ${origemSel.publicacao}`}>
             <p>
@@ -1448,43 +1362,87 @@ function FormPersonagemInterno({ papelInicial, personagem, onClose, regras, dado
             </p>
             {criando && (
               <>
-                <p className="mt-2 font-medium">
-                  {origemSel.pericias.length || origemSel.poderes.length
-                    ? "Benefícios da origem (escolha 2):"
-                    : "Benefício da origem:"}
+                <p className="mt-2 font-medium" aria-live="polite">
+                  {limiteOrigem > 0
+                    ? `Benefícios da origem: escolhidos ${beneficiosOrigem.length} de ${limiteOrigem}.`
+                    : "Origem do Atlas: sem benefício extra para escolher; o poder único é o benefício."}
                 </p>
-                <div className="mt-1 flex flex-wrap gap-1.5">
-                  {beneficiosOrigemOpcoes.map((b) => {
-                    const ativa = beneficiosOrigem.has(b.chave);
-                    return (
-                      <button key={b.chave} type="button" aria-pressed={ativa}
-                        aria-label={`${ativa ? "Desmarcar" : "Marcar"} benefício ${b.rotulo}`}
-                        onClick={() => {
-                          setBeneficiosOrigem((prev) => {
-                            const novo = new Set(prev);
-                            if (novo.has(b.chave)) novo.delete(b.chave); else novo.add(b.chave);
-                            return novo;
-                          });
-                          if (b.chave.startsWith("pericia:")) {
-                            const nomePericia = b.chave.slice("pericia:".length);
-                            setPericiasSel((prev) => {
-                              const novo = new Set(prev);
-                              if (novo.has(nomePericia)) novo.delete(nomePericia); else novo.add(nomePericia);
-                              return novo;
-                            });
-                          }
-                        }}
-                        className={`inline-flex items-center gap-1 rounded-md border-2 border-[#07131c] px-2.5 py-1 text-sm font-semibold shadow-[0_2px_0_rgba(0,0,0,0.5)] transition active:translate-y-[1px] ${
-                          ativa
-                            ? "bg-[#1b8fd6] text-white"
-                            : "bg-[#fff3d6] text-[#24313a]"
-                        }`}>
-                        {ativa && <IconePixel nome="hud-check" size={16} />}
-                        {b.rotulo}
-                      </button>
-                    );
-                  })}
-                </div>
+                <p className="mt-1 flex items-center gap-2 text-sm">
+                  <Lock size={15} aria-hidden />
+                  Poder único automático: <strong>{origemSel.poderUnico}</strong>
+                  {resumoCriacao.periciasOrigem.length > 0
+                    && <> · perícias fixas: {resumoCriacao.periciasOrigem.join(", ")}</>}
+                </p>
+                {limiteOrigem > 0 && (
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    {beneficiosOrigemOpcoes.map((b) => {
+                      const ativa = beneficiosOrigem.includes(b.chave);
+                      const bloqueada = !ativa && beneficiosOrigem.length >= limiteOrigem;
+                      return (
+                        <button key={b.chave} type="button" aria-pressed={ativa}
+                          disabled={bloqueada}
+                          aria-label={`${ativa ? "Desmarcar" : "Marcar"} benefício ${b.rotulo}`}
+                          onClick={() => alternarListaLimitada(
+                            beneficiosOrigem, b.chave, limiteOrigem, setBeneficiosOrigem)}
+                          className={`inline-flex items-center gap-1 rounded-md border-2 border-[#07131c] px-2.5 py-1 text-sm font-semibold shadow-[0_2px_0_rgba(0,0,0,0.5)] transition active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-45 ${
+                            ativa ? "bg-[#1b8fd6] text-white" : "bg-[#fff3d6] text-[#24313a]"
+                          }`}>
+                          {ativa && <IconePixel nome="hud-check" size={16} />}
+                          {b.rotulo}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {beneficiosOrigem
+                  .filter((b) => b.startsWith("pericia:") && normalizar(b.slice(9)) === "oficio")
+                  .map((b) => (
+                    <div key={b} className="mt-3 max-w-sm">
+                      <Campo rotulo="Especialização de Ofício da origem *">
+                        <select className="campo" aria-label="Especialização de Ofício da origem"
+                          value={periciasOrigemEspeciais[b] ?? ""}
+                          onChange={(e) => setPericiasOrigemEspeciais((prev) => ({
+                            ...prev, [b]: e.target.value,
+                          }))}>
+                          <option value="">Escolha a especialização…</option>
+                          {OFICIOS_CRIACAO.map((oficio) => (
+                            <option key={oficio} value={oficio}>{oficio}</option>
+                          ))}
+                        </select>
+                      </Campo>
+                    </div>
+                  ))}
+                {beneficiosOrigem.some((b) => /poder de combate|poder da tormenta/.test(normalizar(b))) && (
+                  <div className="mt-3 max-w-md">
+                    <ComboBox rotulo="Poder real concedido pela origem *"
+                      valor={poderOrigemEscolhido} onChange={setPoderOrigemEscolhido}
+                      permitirOutro={false} placeholder="Escolha o poder…"
+                      opcoes={poderesGeraisCatalogo
+                        .filter((poder) => beneficiosOrigem.some((b) =>
+                          normalizar(b).includes("poder de combate")
+                            ? normalizar(poder.grupo).includes("combate")
+                            : normalizar(poder.grupo).includes("tormenta")))
+                        .map((poder) => ({
+                          valor: poder.nome,
+                          detalhe: [poder.grupo, poder.preRequisitos].filter(Boolean).join(" · "),
+                        }))} />
+                  </div>
+                )}
+                {beneficiosOrigem.some((b) => normalizar(b).includes("proficiencia")) && (
+                  <div className="mt-3 max-w-sm">
+                    <Campo rotulo="Proficiência concedida pela origem *">
+                      <select className="campo" aria-label="Proficiência concedida pela origem"
+                        value={proficienciaOrigemEscolhida}
+                        onChange={(e) => setProficienciaOrigemEscolhida(
+                          e.target.value as ProficienciaCriacao | "")}>
+                        <option value="">Escolha a proficiência…</option>
+                        {(Object.keys(ROTULO_PROFICIENCIA_INICIAL) as ProficienciaCriacao[]).map((prof) => (
+                          <option key={prof} value={prof}>{ROTULO_PROFICIENCIA_INICIAL[prof]}</option>
+                        ))}
+                      </select>
+                    </Campo>
+                  </div>
+                )}
                 <p className="mt-2 flex items-center gap-2 font-medium">
                   <Lock size={15} aria-hidden />
                   <span>Pacote da origem entra automaticamente no inventário{origemSel.pacote.tibar > 0 && <> e T$ {fmt(origemSel.pacote.tibar)} entram no dinheiro inicial</>}.</span>
@@ -1497,16 +1455,33 @@ function FormPersonagemInterno({ papelInicial, personagem, onClose, regras, dado
           <PainelResumo titulo={`${deusSel.nome} — ${deusSel.titulo}`}>
             <p>Domínios: {deusSel.dominios}.</p>
             {deusSel.obrigacoes && <p className="mt-1">Obrigações e restrições: {deusSel.obrigacoes}</p>}
-            <p className="mt-1">Poderes concedidos: {deusSel.poderesConcedidos.join(", ")}.</p>
+            <p className="mt-2 font-medium" aria-live="polite">
+              Poderes concedidos: escolhidos {poderesConcedidos.length} de {resumoCriacao.limitePoderesConcedidos}
+              {resumoCriacao.limitePoderesConcedidos === 0
+                ? " — esta classe/devoção não recebe poder concedido na criação."
+                : "."}
+            </p>
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              {deusSel.poderesConcedidos.map((nome) => {
+                const ativa = poderesConcedidos.includes(nome);
+                const bloqueada = !ativa
+                  && poderesConcedidos.length >= resumoCriacao.limitePoderesConcedidos;
+                return (
+                  <button key={nome} type="button" aria-pressed={ativa} disabled={bloqueada}
+                    aria-label={`${ativa ? "Desmarcar" : "Marcar"} poder concedido ${nome}`}
+                    onClick={() => alternarListaLimitada(
+                      poderesConcedidos, nome, resumoCriacao.limitePoderesConcedidos,
+                      setPoderesConcedidos)}
+                    className={`inline-flex items-center gap-1 rounded-md border-2 border-[#07131c] px-2.5 py-1 text-sm font-semibold shadow-[0_2px_0_rgba(0,0,0,0.5)] transition active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-45 ${
+                      ativa ? "bg-[#1b8fd6] text-white" : "bg-[#fff3d6] text-[#24313a]"
+                    }`}>
+                    {ativa && <IconePixel nome="hud-check" size={16} />}
+                    {nome}
+                  </button>
+                );
+              })}
+            </div>
           </PainelResumo>
-        )}
-        {criando && deusSel && (
-          <ComboBox rotulo="Poder concedido inicial" valor={poderConcedidoSel}
-            onChange={setPoderConcedidoSel} placeholder="Opcional…"
-            opcoes={deusSel.poderesConcedidos.map((nome) => {
-              const poder = regras.poderes.find((p) => p.nome === nome);
-              return { valor: nome, detalhe: poder?.publicacao };
-            })} />
         )}
         <div>
           <span className="rotulo">XP</span>
@@ -1517,20 +1492,93 @@ function FormPersonagemInterno({ papelInicial, personagem, onClose, regras, dado
         </div>
       </SecaoForm>
 
-      <SecaoForm titulo="Atributos (modificadores)">
-        {ATRIBUTOS.map((a) => (
-          <Campo key={a.chave} rotulo={`${a.sigla} — ${a.nome}`}>
-            <select className="campo" aria-label={`${a.sigla} — ${a.nome}`}
-              value={f[a.chave] ?? "0"} onChange={set(a.chave)}>
-              {Array.from({ length: 21 }, (_, i) => i - 5).map((v) => (
-                <option key={v} value={v}>{mod(v)}</option>
-              ))}
-              {!Array.from({ length: 21 }, (_, i) => i - 5).includes(inteiro(f[a.chave] ?? "0")) && (
-                <option value={f[a.chave]}>{mod(inteiro(f[a.chave] ?? "0"))} (atual)</option>
-              )}
-            </select>
-          </Campo>
-        ))}
+      <SecaoForm titulo="Atributos — compra por pontos">
+        <div className="col-span-2 sm:col-span-3">
+          <p className="text-sm leading-relaxed text-[var(--dim)]">
+            Método por pontos do Livro Básico: todos começam em 0 e você tem 10 pontos.
+            Custo: −1 devolve 1, 0 custa 0, +1 custa 1, +2 custa 2, +3 custa 4 e +4 custa 7.
+            A compra vai de −1 a +4; os modificadores da raça entram depois e podem passar desse limite.
+          </p>
+          <p className="mt-2 font-grimorio text-xl font-bold" aria-live="polite">
+            Pontos restantes: {resumoCriacao.pontosAtributosRestantes} de 10
+            <span className="ml-2 text-sm font-medium text-[var(--dim)]">
+              (gastos: {resumoCriacao.pontosAtributosGastos})
+            </span>
+          </p>
+          {resumoCriacao.atributosFlexiveisRaca > 0 && (
+            <div className="mt-3">
+              <p className="font-medium">
+                Atributos flexíveis da raça: escolhidos {atributosRacaEscolhidos.length} de {resumoCriacao.atributosFlexiveisRaca}
+                {" "}(atributos diferentes; não pode repetir atributo que a raça já altera).
+              </p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {ATRIBUTOS_CRIACAO.map((a) => {
+                  const ativa = atributosRacaEscolhidos.includes(a.nome);
+                  const proibido = resumoCriacao.atributosRacaProibidos.includes(a.chave);
+                  const bloqueada = proibido || (!ativa
+                    && atributosRacaEscolhidos.length >= resumoCriacao.atributosFlexiveisRaca);
+                  return (
+                    <button key={a.chave} type="button" aria-pressed={ativa} disabled={bloqueada}
+                      aria-label={`${ativa ? "Desmarcar" : "Marcar"} +1 de raça em ${a.nome}${proibido ? " (proibido para esta raça)" : ""}`}
+                      onClick={() => alternarListaLimitada(
+                        atributosRacaEscolhidos, a.nome,
+                        resumoCriacao.atributosFlexiveisRaca,
+                        setAtributosRacaEscolhidos)}
+                      className={`rounded-md border-2 border-[#07131c] px-2.5 py-1 text-sm font-semibold shadow-[0_2px_0_rgba(0,0,0,0.5)] disabled:cursor-not-allowed disabled:opacity-45 ${
+                        ativa ? "bg-[#1b8fd6] text-white" : "bg-[#fff3d6] text-[#24313a]"
+                      }`}>
+                      {a.sigla} +1{proibido ? " · proibido" : ""}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+        {ATRIBUTOS_CRIACAO.map((a) => {
+          const base = atributosBase[a.chave];
+          const custoAtual = custoAtributoBase(base);
+          const custoProximo = base < 4 ? custoAtributoBase(base + 1) - custoAtual : 0;
+          const podeAumentar = base < 4 && custoProximo <= resumoCriacao.pontosAtributosRestantes;
+          const podeDiminuir = base > -1;
+          const modRaca = resumoCriacao.modificadoresRaca[a.chave];
+          const outros = resumoCriacao.modificadoresOutros[a.chave];
+          return (
+            <div key={a.chave} className="linha-stat px-3 py-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold">{a.sigla} <span className="font-medium text-[var(--dim)]">{a.nome}</span></span>
+                <span className="font-grimorio text-2xl font-bold" aria-label={`Total final de ${a.nome}: ${mod(atributosFinais[a.chave])}`}>
+                  {mod(atributosFinais[a.chave])}
+                </span>
+              </div>
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <button type="button" className={btnIcone} disabled={!podeDiminuir}
+                  aria-label={`Diminuir ${a.nome} comprado`}
+                  onClick={() => setAtributosBase((prev) => ({
+                    ...prev, [a.chave]: Math.max(-1, prev[a.chave] - 1),
+                  }))}>
+                  <Minus size={16} />
+                </button>
+                <span className="text-center text-sm leading-tight">
+                  <strong className="block text-lg tabular-nums">{mod(base)}</strong>
+                  base comprada · custo {custoAtual}
+                </span>
+                <button type="button" className={btnIcone} disabled={!podeAumentar}
+                  aria-label={`Aumentar ${a.nome} comprado${base >= 4 ? " (máximo +4 antes da raça)" : custoProximo > resumoCriacao.pontosAtributosRestantes ? " (sem pontos suficientes)" : ""}`}
+                  onClick={() => setAtributosBase((prev) => ({
+                    ...prev, [a.chave]: Math.min(4, prev[a.chave] + 1),
+                  }))}>
+                  <Plus size={16} />
+                </button>
+              </div>
+              <p className="mt-2 text-xs leading-snug text-[var(--dim)]">
+                Raça {mod(modRaca)}{outros !== 0 && <> · outros {mod(outros)}</>}
+                {" "}· total {mod(atributosFinais[a.chave])}
+                {base < 4 && <> · próximo passo custa {custoProximo}</>}
+              </p>
+            </div>
+          );
+        })}
       </SecaoForm>
 
       <SecaoForm titulo="Status (calculado pelas regras)">
@@ -1539,21 +1587,35 @@ function FormPersonagemInterno({ papelInicial, personagem, onClose, regras, dado
           <p className="campo flex items-center gap-2" aria-label="PV e PM calculados pela classe">
             <Lock size={15} aria-hidden />
             {classeSel
-              ? <>{pvDaClasse(classeSel, nivel, con)} PV · {pmDaClasse(classeSel, nivel)} PM ({classeSel.nome}, nível {nivel})</>
+              ? <>{resumoCriacao.pvMax} PV · {resumoCriacao.pmMax} PM ({classeSel.nome}, nível {nivel}, CON {mod(con)})</>
               : <>Escolha a classe para calcular PV e PM</>}
           </p>
         </div>
         <div>
           <span className="rotulo">Defesa</span>
           <p className="campo flex items-center gap-2" aria-label="Defesa calculada pelo equipamento inicial">
-            <Lock size={15} aria-hidden /> {defesaSugeridaInicial} (armadura, escudo e DES)
+            <Lock size={15} aria-hidden /> {defesaSugeridaInicial} (10 + DES + armadura/escudo + bônus legais)
           </p>
         </div>
-        {selecao("deslocamento", "Deslocamento", DESLOCAMENTOS)}
-        {numero("iniciativa", "Iniciativa")}
-        {numero("fortitude", "Fortitude")}
-        {numero("reflexos", "Reflexos")}
-        {numero("vontade", "Vontade")}
+        <div>
+          <span className="rotulo">Deslocamento</span>
+          <p className="campo flex items-center gap-2" aria-label="Deslocamento calculado pela raça">
+            <Lock size={15} aria-hidden /> {resumoCriacao.deslocamento}
+          </p>
+        </div>
+        {([
+          ["Iniciativa", resumoCriacao.iniciativa],
+          ["Fortitude", resumoCriacao.fortitude],
+          ["Reflexos", resumoCriacao.reflexos],
+          ["Vontade", resumoCriacao.vontade],
+        ] as const).map(([rotulo, valor]) => (
+          <div key={rotulo}>
+            <span className="rotulo">{rotulo}</span>
+            <p className="campo flex items-center gap-2" aria-label={`${rotulo} calculado pelas regras`}>
+              <Lock size={15} aria-hidden /> {mod(valor)}
+            </p>
+          </div>
+        ))}
         <div>
           <span className="rotulo">Dinheiro (TO)</span>
           <p className="campo flex items-center gap-2" aria-label="Dinheiro controlado pelo jogo">
@@ -1563,8 +1625,8 @@ function FormPersonagemInterno({ papelInicial, personagem, onClose, regras, dado
         </div>
         <p className="col-span-2 flex items-start gap-1.5 text-sm text-[var(--dim)] sm:col-span-3">
           <Lock size={15} aria-hidden className="mt-0.5 shrink-0" />
-          PV, PM e Defesa nascem calculados e depois só mudam na história:
-          dano, cura, descanso, equipamento novo e subida de nível são
+          PV, PM, Defesa, resistências e deslocamento nascem calculados e depois só mudam
+          na história: dano, cura, descanso, equipamento novo e subida de nível são
           registrados pelo mestre. Condições também entram só pela história.
         </p>
       </SecaoForm>
@@ -1572,51 +1634,382 @@ function FormPersonagemInterno({ papelInicial, personagem, onClose, regras, dado
       {criando && (
         <fieldset className="mt-5">
           <legend className="font-grimorio mb-1 text-lg font-bold text-[var(--leather)]">
-            Perícias treinadas
+            Perícias treinadas por fonte
           </legend>
-          <p className="mb-2 text-sm text-[var(--dim)]">
-            {classeSel
-              ? `${classeSel.nome}: treinado em ${classeSel.periciasTreinadas.join(", ")}, mais ${classeSel.numeroPericias} da lista da classe (marcadas com ★), além das de raça e origem. `
-              : "Marque as perícias treinadas da classe, raça e origem. "}
-            O bônus entra como atributo + metade do nível + bônus de treinamento do patamar;
-            dá para ajustar depois na aba Atributos. Marcadas: {periciasSel.size}.
+          <p className="mb-3 text-sm leading-relaxed text-[var(--dim)]">
+            Nada de perícia infinita: o total legal é {resumoCriacao.totalPericiasLegal} perícias treinadas
+            {" "}(fixas da classe + escolhas da classe + origem + Inteligência positiva + raça + substitutas por repetição).
+            A mesma perícia não conta duas vezes; botão bloqueado já foi atingido pelo limite ou já está treinado por outra fonte.
           </p>
-          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-            {PERICIAS.map((per) => {
-              const ativa = periciasSel.has(per.nome);
-              const daClasse = classeSel?.pericias.includes(per.nome) || classeSel?.periciasTreinadas.includes(per.nome);
-              return (
-                <button key={per.nome} type="button" aria-pressed={ativa}
-                  aria-label={`${ativa ? "Desmarcar" : "Marcar"} perícia treinada ${per.nome}`}
-                  onClick={() => setPericiasSel((prev) => {
-                    const novo = new Set(prev);
-                    if (novo.has(per.nome)) novo.delete(per.nome); else novo.add(per.nome);
-                    return novo;
+
+          <section aria-label="Perícias da classe" className="rounded-xl border border-[var(--border)] bg-[var(--surface-alt)] p-3">
+            <h4 className="font-grimorio font-bold text-[var(--leather)]">
+              Classe — escolhidas {periciasClasse.length} de {resumoCriacao.limitePericiasClasse}
+            </h4>
+            <p className="mt-1 text-sm text-[var(--dim)]">
+              Fixas automáticas: {resumoCriacao.periciasFixasClasse.join(", ") || "nenhuma"}.
+              {resumoCriacao.escolhaFixaClasse && (
+                <> Escolha fixa: {resumoCriacao.escolhaFixaClasse.join(" ou ")}.</>
+              )}
+            </p>
+            {resumoCriacao.escolhaFixaClasse && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {resumoCriacao.escolhaFixaClasse.flatMap((nome) =>
+                  nome === "Ofício" ? OFICIOS_CRIACAO : [nome]).map((nome) => {
+                  const ativa = periciaFixaClasseEscolhida === nome;
+                  return (
+                    <button key={nome} type="button" aria-pressed={ativa}
+                      aria-label={`${ativa ? "Desmarcar" : "Marcar"} perícia fixa da classe ${nome}`}
+                      onClick={() => setPericiaFixaClasseEscolhida(ativa ? "" : nome)}
+                      className={`rounded-md border-2 border-[#07131c] px-2.5 py-1 text-sm font-semibold shadow-[0_2px_0_rgba(0,0,0,0.5)] ${
+                        ativa ? "bg-[#1b8fd6] text-white" : "bg-[#fff3d6] text-[#24313a]"
+                      }`}>
+                      {nome}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <div className="mt-3 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+              {resumoCriacao.listaPericiasClasse.flatMap((nome) =>
+                nome === "Ofício" ? OFICIOS_CRIACAO.map((oficio) => `Ofício (${oficio})`) : [nome]).map((nome) => {
+                const per = PERICIAS_CRIACAO.find((x) =>
+                  x.nome === nome || (nome.startsWith("Ofício") && x.nome === "Ofício"));
+                const ativa = periciasClasse.includes(nome);
+                const bloqueada = !ativa && (
+                  periciasClasse.length >= resumoCriacao.limitePericiasClasse
+                  || periciaBloqueadaEmOutraFonte(nome, periciasClasse));
+                return (
+                  <button key={nome} type="button" aria-pressed={ativa} disabled={bloqueada}
+                    aria-label={`${ativa ? "Desmarcar" : "Marcar"} perícia da classe ${nome}`}
+                    onClick={() => alternarListaLimitada(
+                      periciasClasse, nome, resumoCriacao.limitePericiasClasse, setPericiasClasse)}
+                    className={`flex items-center justify-between gap-1 rounded-lg px-2.5 py-2 text-left text-sm font-medium disabled:cursor-not-allowed disabled:opacity-45 ${
+                      ativa
+                        ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                        : "border border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"
+                    }`}>
+                    <span>★ {nome} <span className="opacity-75">({per?.atributo ?? "INT"})</span></span>
+                    <span className="tabular-nums font-bold">{mod(bonusPericia(nome, per?.atributo ?? "INT"))}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section aria-label="Perícias da origem" className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--surface-alt)] p-3">
+            <h4 className="font-grimorio font-bold text-[var(--leather)]">
+              Origem — benefícios escolhidos {beneficiosOrigem.length} de {limiteOrigem}
+            </h4>
+            <p className="mt-1 text-sm text-[var(--dim)]">
+              Perícias que entram pela origem: {resumoCriacao.periciasOrigem.join(", ") || "nenhuma ainda"}.
+              {origemSel && limiteOrigem === 0 && " Nas origens do Atlas, o poder único é o benefício e suas perícias fixas já estão contadas."}
+            </p>
+          </section>
+
+          <section aria-label="Perícias da Inteligência" className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--surface-alt)] p-3">
+            <h4 className="font-grimorio font-bold text-[var(--leather)]">
+              Inteligência — escolhidas {periciasInteligencia.length} de {resumoCriacao.limitePericiasInteligencia}
+            </h4>
+            <p className="mt-1 text-sm text-[var(--dim)]">
+              INT final {mod(atributosFinais.inteligencia)}: perícias livres, sem precisar ser da lista da classe.
+            </p>
+            {resumoCriacao.limitePericiasInteligencia > 0 && (
+              <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                {PERICIAS_CRIACAO.flatMap((per) =>
+                  per.nome === "Ofício" ? OFICIOS_CRIACAO.map((nome) => ({ nome, atributo: per.atributo })) : [per])
+                  .map((per) => {
+                    const ativa = periciasInteligencia.includes(per.nome);
+                    const bloqueada = !ativa && (
+                      periciasInteligencia.length >= resumoCriacao.limitePericiasInteligencia
+                      || periciaBloqueadaEmOutraFonte(per.nome, periciasInteligencia));
+                    return (
+                      <button key={per.nome} type="button" aria-pressed={ativa} disabled={bloqueada}
+                        aria-label={`${ativa ? "Desmarcar" : "Marcar"} perícia livre da Inteligência ${per.nome}`}
+                        onClick={() => alternarListaLimitada(
+                          periciasInteligencia, per.nome,
+                          resumoCriacao.limitePericiasInteligencia, setPericiasInteligencia)}
+                        className={`flex items-center justify-between gap-1 rounded-lg px-2.5 py-2 text-left text-sm font-medium disabled:cursor-not-allowed disabled:opacity-45 ${
+                          ativa
+                            ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                            : "border border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"
+                        }`}>
+                        <span>{per.nome} <span className="opacity-75">({per.atributo})</span></span>
+                        <span className="tabular-nums font-bold">{mod(bonusPericia(per.nome, per.atributo))}</span>
+                      </button>
+                    );
                   })}
-                  className={`flex items-center justify-between gap-1 rounded-lg px-2.5 py-2 text-left text-sm font-medium ${
-                    ativa
-                      ? "bg-[var(--accent)] text-[var(--on-accent)]"
-                      : "border border-[var(--border)] bg-[var(--surface-alt)] text-[var(--text)]"
-                  }`}>
-                  <span>{daClasse ? "★ " : ""}{per.nome} <span className="opacity-75">({per.atributo})</span></span>
-                  <span className="tabular-nums font-bold">{mod(bonusPericia(per.atributo))}</span>
-                </button>
-              );
-            })}
-          </div>
-          <label className="mt-4 flex items-start gap-2">
-            <input type="checkbox" className="mt-0.5 h-5 w-5" checked={habilidadesAutomaticas}
-              onChange={(e) => setHabilidadesAutomaticas(e.target.checked)} />
-            <span>
-              Preencher a árvore de habilidades com as habilidades de classe até o nível {nivel},
-              habilidades raciais, benefícios de origem e poder concedido escolhidos
-            </span>
-          </label>
-          <label className="mt-2 flex items-start gap-2">
-            <input type="checkbox" className="mt-0.5 h-5 w-5" checked={habilidadesFuturas}
-              onChange={(e) => setHabilidadesFuturas(e.target.checked)} />
-            <span>Incluir habilidades de classe de níveis futuros como bloqueadas na árvore</span>
-          </label>
+              </div>
+            )}
+          </section>
+
+          <section aria-label="Perícias e poder da raça" className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--surface-alt)] p-3">
+            <h4 className="font-grimorio font-bold text-[var(--leather)]">
+              Raça — perícias escolhidas {periciasRaca.length} de {limiteRaca}
+              {limitePoderRaca > 0 && <> · poder geral {poderesGeraisRaca.length} de {limitePoderRaca}</>}
+            </h4>
+            <p className="mt-1 text-sm text-[var(--dim)]">
+              Fixas da raça/classe: {resumoCriacao.periciasFixasRaca.join(", ") || "nenhuma"}.
+              {racaSel && normalizar(racaSel.nome) === "humano"
+                && " Versátil: 2 perícias livres ou 1 perícia + 1 poder geral."}
+              {racaSel && /osteon|esqueleto/.test(normalizar(racaSel.nome))
+                && " Memória Póstuma: 1 perícia livre ou 1 poder geral."}
+            </p>
+            {modosRaca.length > 1 && (
+              <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Modo do benefício racial">
+                {modosRaca.map((modo) => (
+                  <button key={modo} type="button" aria-pressed={modoPericiaRaca === modo}
+                    onClick={() => {
+                      setModoPericiaRaca(modo);
+                      setPericiasRaca([]);
+                      setPoderesGeraisRaca([]);
+                    }}
+                    className={`rounded-md border-2 border-[#07131c] px-2.5 py-1 text-sm font-semibold shadow-[0_2px_0_rgba(0,0,0,0.5)] ${
+                      modoPericiaRaca === modo ? "bg-[#1b8fd6] text-white" : "bg-[#fff3d6] text-[#24313a]"
+                    }`}>
+                    {modo === "duas-pericias" ? "2 perícias" : modo === "pericia-e-poder" ? "Perícia + poder" : modo === "uma-pericia" ? "1 perícia" : "Só poder"}
+                  </button>
+                ))}
+              </div>
+            )}
+            {limiteRaca > 0 && (
+              <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                {PERICIAS_CRIACAO.flatMap((per) =>
+                  per.nome === "Ofício" ? OFICIOS_CRIACAO.map((nome) => ({ nome, atributo: per.atributo })) : [per])
+                  .map((per) => {
+                    const ativa = periciasRaca.includes(per.nome);
+                    const bloqueada = !ativa && (
+                      periciasRaca.length >= limiteRaca
+                      || periciaBloqueadaEmOutraFonte(per.nome, periciasRaca));
+                    return (
+                      <button key={per.nome} type="button" aria-pressed={ativa} disabled={bloqueada}
+                        aria-label={`${ativa ? "Desmarcar" : "Marcar"} perícia livre da raça ${per.nome}`}
+                        onClick={() => alternarListaLimitada(
+                          periciasRaca, per.nome, limiteRaca, setPericiasRaca)}
+                        className={`flex items-center justify-between gap-1 rounded-lg px-2.5 py-2 text-left text-sm font-medium disabled:cursor-not-allowed disabled:opacity-45 ${
+                          ativa
+                            ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                            : "border border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"
+                        }`}>
+                        <span>{per.nome} <span className="opacity-75">({per.atributo})</span></span>
+                        <span className="tabular-nums font-bold">{mod(bonusPericia(per.nome, per.atributo))}</span>
+                      </button>
+                    );
+                  })}
+              </div>
+            )}
+            {limitePoderRaca > 0 && (
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                {Array.from({ length: limitePoderRaca }, (_, i) => (
+                  <ComboBox key={`poder-raca-${i}`}
+                    rotulo={`Poder geral da raça (${i + 1} de ${limitePoderRaca}) *`}
+                    valor={poderesGeraisRaca[i] ?? ""} permitirOutro={false}
+                    placeholder="Escolha o poder…"
+                    onChange={(v) => {
+                      const novo = [...poderesGeraisRaca];
+                      novo[i] = v;
+                      setPoderesGeraisRaca(novo.filter(Boolean));
+                    }}
+                    opcoes={poderesGeraisCatalogo
+                      .filter((poder) => racaSel && normalizar(racaSel.nome).includes("mashin")
+                        ? normalizar(poder.grupo).includes("mashin")
+                        : true)
+                      .filter((poder) => poder.nome === (poderesGeraisRaca[i] ?? "")
+                        || !poderesGeraisRaca.includes(poder.nome))
+                      .map((poder) => ({
+                        valor: poder.nome,
+                        detalhe: [poder.grupo, poder.preRequisitos].filter(Boolean).join(" · "),
+                      }))} />
+                ))}
+              </div>
+            )}
+            {racaSel && normalizar(racaSel.nome) === "lefou"
+              && Object.values(escolhasRaca).flat().some((v) => normalizar(v).includes("poder da tormenta")) && (
+              <div className="mt-3 max-w-md">
+                <ComboBox rotulo="Poder da Tormenta do lefou *"
+                  valor={poderTormentaRaca} onChange={setPoderTormentaRaca}
+                  permitirOutro={false} placeholder="Escolha o poder…"
+                  opcoes={poderesGeraisCatalogo
+                    .filter((poder) => normalizar(poder.grupo).includes("tormenta"))
+                    .map((poder) => ({
+                      valor: poder.nome,
+                      detalhe: [poder.grupo, poder.preRequisitos].filter(Boolean).join(" · "),
+                    }))} />
+              </div>
+            )}
+          </section>
+
+          {resumoCriacao.limitePericiasSubstitutas > 0 && (
+            <section aria-label="Perícias substitutas" className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--surface-alt)] p-3">
+              <h4 className="font-grimorio font-bold text-[var(--leather)]">
+                Substitutas por repetição — escolhidas {periciasSubstitutas.length} de {resumoCriacao.limitePericiasSubstitutas}
+              </h4>
+              <p className="mt-1 text-sm text-[var(--dim)]">
+                Classe, origem ou raça repetiu perícia já treinada; escolha outra no lugar, sem duplicar.
+              </p>
+              <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                {PERICIAS_CRIACAO.flatMap((per) =>
+                  per.nome === "Ofício" ? OFICIOS_CRIACAO.map((nome) => ({ nome, atributo: per.atributo })) : [per])
+                  .map((per) => {
+                    const ativa = periciasSubstitutas.includes(per.nome);
+                    const bloqueada = !ativa && (
+                      periciasSubstitutas.length >= resumoCriacao.limitePericiasSubstitutas
+                      || periciaBloqueadaEmOutraFonte(per.nome, periciasSubstitutas));
+                    return (
+                      <button key={per.nome} type="button" aria-pressed={ativa} disabled={bloqueada}
+                        aria-label={`${ativa ? "Desmarcar" : "Marcar"} perícia substituta ${per.nome}`}
+                        onClick={() => alternarListaLimitada(
+                          periciasSubstitutas, per.nome,
+                          resumoCriacao.limitePericiasSubstitutas, setPericiasSubstitutas)}
+                        className={`flex items-center justify-between gap-1 rounded-lg px-2.5 py-2 text-left text-sm font-medium disabled:cursor-not-allowed disabled:opacity-45 ${
+                          ativa
+                            ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                            : "border border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"
+                        }`}>
+                        <span>{per.nome} <span className="opacity-75">({per.atributo})</span></span>
+                        <span className="tabular-nums font-bold">{mod(bonusPericia(per.nome, per.atributo))}</span>
+                      </button>
+                    );
+                  })}
+              </div>
+            </section>
+          )}
+          <p className="mt-2 flex items-start gap-1.5 text-sm text-[var(--dim)]">
+            <Lock size={15} aria-hidden className="mt-0.5 shrink-0" />
+            Habilidades automáticas de raça, classe, origem e devoção entram sozinhas.
+            Poder da árvore não entra na criação sem escolha de poder pendente de subida de nível.
+          </p>
+        </fieldset>
+      )}
+
+      {criando && (resumoCriacao.limiteMagiasClasse > 0 || slotsMagiasExtrasCriacao.slots.length + slotsMagiasExtrasCriacao.fixas.length > 0) && (
+        <fieldset className="mt-5 rounded-xl border border-[var(--border)] bg-[var(--surface-alt)] p-3 sm:p-4">
+          <legend className="font-grimorio px-1 text-lg font-bold text-[var(--leather)]">
+            Magias iniciais
+          </legend>
+          {resumoCriacao.limiteEscolasMagia > 0 && (
+            <>
+              <p className="font-medium" aria-live="polite">
+                Escolas de magia: escolhidas {escolasMagia.length} de {resumoCriacao.limiteEscolasMagia}.
+              </p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {ESCOLAS_MAGIA_CRIACAO.map((escola) => {
+                  const ativa = escolasMagia.includes(escola);
+                  const bloqueada = !ativa && escolasMagia.length >= resumoCriacao.limiteEscolasMagia;
+                  return (
+                    <button key={escola} type="button" aria-pressed={ativa} disabled={bloqueada}
+                      aria-label={`${ativa ? "Desmarcar" : "Marcar"} escola de magia ${escola}`}
+                      onClick={() => {
+                        alternarListaLimitada(
+                          escolasMagia, escola, resumoCriacao.limiteEscolasMagia, setEscolasMagia);
+                        setMagiasClasse([]);
+                      }}
+                      className={`rounded-md border-2 border-[#07131c] px-2.5 py-1 text-sm font-semibold shadow-[0_2px_0_rgba(0,0,0,0.5)] disabled:cursor-not-allowed disabled:opacity-45 ${
+                        ativa ? "bg-[#1b8fd6] text-white" : "bg-[#fff3d6] text-[#24313a]"
+                      }`}>
+                      {escola}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+          {resumoCriacao.limiteMagiasClasse > 0 && (
+            <>
+              <p className="mt-3 font-medium" aria-live="polite">
+                Magias da classe: escolhidas {magiasClasse.length} de {resumoCriacao.limiteMagiasClasse}
+                {" "}(lista {classeSel?.habilidadeMagica.lista.toLowerCase()}, até o {resumoCriacao.circuloMaximoMagia}º círculo).
+              </p>
+              <label className="mt-2 block max-w-md">
+                <span className="rotulo">Buscar magia</span>
+                <input className="campo" aria-label="Buscar magia inicial" value={buscaMagia}
+                  onChange={(e) => setBuscaMagia(e.target.value)}
+                  placeholder="Ex.: bola de fogo, curar…" />
+              </label>
+              <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+                {regras.magias
+                  .filter((magia) => magiaElegivelClasse(magia, classeSel, nivel, escolasMagia))
+                  .filter((magia) => !buscaMagia.trim()
+                    || normalizar(magia.nome).includes(normalizar(buscaMagia.trim())))
+                  .slice(0, 60)
+                  .map((magia) => {
+                    const ativa = magiasClasse.includes(magia.nome);
+                    const bloqueada = !ativa && (
+                      magiasClasse.length >= resumoCriacao.limiteMagiasClasse
+                      || magiasExtras.includes(magia.nome));
+                    return (
+                      <button key={magia.nome} type="button" aria-pressed={ativa} disabled={bloqueada}
+                        aria-label={`${ativa ? "Desmarcar" : "Marcar"} magia inicial ${magia.nome}`}
+                        onClick={() => alternarListaLimitada(
+                          magiasClasse, magia.nome, resumoCriacao.limiteMagiasClasse, setMagiasClasse)}
+                        className={`rounded-lg px-3 py-2 text-left text-sm disabled:cursor-not-allowed disabled:opacity-45 ${
+                          ativa
+                            ? "bg-[var(--accent)] font-semibold text-[var(--on-accent)]"
+                            : "border border-[var(--border)] bg-[var(--surface)]"
+                        }`}>
+                        <span className="block font-semibold">{magia.nome}</span>
+                        <span className="block text-xs opacity-80">
+                          {magia.circulo}º círculo · {magia.escola} · {magia.grupo}
+                        </span>
+                      </button>
+                    );
+                  })}
+              </div>
+              <p className="mt-2 text-xs text-[var(--dim)]">
+                Mostrando até 60 magias elegíveis — busque pelo nome para achar o resto.
+              </p>
+            </>
+          )}
+          {slotsMagiasExtrasCriacao.slots.length + slotsMagiasExtrasCriacao.fixas.length > 0 && (
+            <div className="mt-4">
+              <p className="font-medium" aria-live="polite">
+                Magias extras de raça, linhagem ou origem: escolhidas {magiasExtras.length} de {slotsMagiasExtrasCriacao.slots.length}.
+              </p>
+              <ul className="mt-1 text-sm text-[var(--dim)]">
+                {slotsMagiasExtrasCriacao.fixas.map((nome) => (
+                  <li key={`fixa-${nome}`}>Automática: {nome}</li>
+                ))}
+                {slotsMagiasExtrasCriacao.slots.map((slot, i) => (
+                  <li key={`${slot.rotulo}-${i}`}>
+                    {slot.rotulo}: escolha magia {slot.grupo.toLowerCase()} até o {slot.circuloMaximo}º círculo
+                    {slot.escolas?.length ? ` (${slot.escolas.join(" ou ")})` : ""}
+                  </li>
+                ))}
+              </ul>
+              {slotsMagiasExtrasCriacao.slots.length > 0 && (
+                <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+                  {regras.magias
+                    .filter((magia) => slotsMagiasExtrasCriacao.slots.some((slot) =>
+                      magiaElegivelSlot(magia, slot)))
+                    .filter((magia) => !buscaMagia.trim()
+                      || normalizar(magia.nome).includes(normalizar(buscaMagia.trim())))
+                    .slice(0, 60)
+                    .map((magia) => {
+                      const ativa = magiasExtras.includes(magia.nome);
+                      const limiteExtras = slotsMagiasExtrasCriacao.slots.length;
+                      const bloqueada = !ativa && (
+                        magiasExtras.length >= limiteExtras || magiasClasse.includes(magia.nome));
+                      return (
+                        <button key={magia.nome} type="button" aria-pressed={ativa} disabled={bloqueada}
+                          aria-label={`${ativa ? "Desmarcar" : "Marcar"} magia extra ${magia.nome}`}
+                          onClick={() => alternarListaLimitada(
+                            magiasExtras, magia.nome, limiteExtras, setMagiasExtras)}
+                          className={`rounded-lg px-3 py-2 text-left text-sm disabled:cursor-not-allowed disabled:opacity-45 ${
+                            ativa
+                              ? "bg-[var(--accent)] font-semibold text-[var(--on-accent)]"
+                              : "border border-[var(--border)] bg-[var(--surface)]"
+                          }`}>
+                          <span className="block font-semibold">{magia.nome}</span>
+                          <span className="block text-xs opacity-80">
+                            {magia.circulo}º círculo · {magia.escola} · {magia.grupo}
+                          </span>
+                        </button>
+                      );
+                    })}
+                </div>
+              )}
+            </div>
+          )}
         </fieldset>
       )}
 
@@ -1630,7 +2023,7 @@ function FormPersonagemInterno({ papelInicial, personagem, onClose, regras, dado
             mochila, saco de dormir e traje de viajante; uma arma simples
             {opcoesArmaProficiencia.length > 0 && <>; uma arma de proficiência ({profsArmaExtra.join(", ").toLowerCase()})</>};
             {semArmaduraInicial
-              ? <> arcanista começa sem armadura</>
+              ? <> esta classe começa sem armadura inicial</>
               : <> armadura de couro, couro batido ou gibão de peles{proficienciasIniciais.has("armadura-pesada") && <>, ou brunea pela proficiência com armaduras pesadas</>}</>}
             {proficienciasIniciais.has("escudo") && <>; escudo leve pela proficiência com escudos</>};
             pacote da origem automático e dinheiro inicial para a lojinha.
@@ -1640,20 +2033,27 @@ function FormPersonagemInterno({ papelInicial, personagem, onClose, regras, dado
             Proficiências{f.classe ? ` de ${f.classe}` : ""}: armas simples e armaduras leves
             {proficienciasIniciais.size > 0 && (
               <>, mais {[...proficienciasIniciais].map((p) => ROTULO_PROFICIENCIA_INICIAL[p]).join(", ")}</>
-            )}.
+            )}
+            {resumoCriacao.armasEspecificas.length > 0 && (
+              <>; armas específicas: {resumoCriacao.armasEspecificas.join(", ")}</>
+            )}. Item da Wiki é só consulta — nada entra grátis por ela.
           </p>
-          {proficienciaEscolhivel && (
-            <div className="mt-3 max-w-sm">
-              <Campo rotulo="Proficiência concedida pelo poder escolhido">
-                <select className="campo" aria-label="Proficiência concedida pelo poder escolhido"
-                  value={proficienciaExtra}
-                  onChange={(e) => setProficienciaExtra(e.target.value as ProficienciaInicial | "")}>
-                  <option value="">Escolha a proficiência…</option>
-                  {(Object.keys(ROTULO_PROFICIENCIA_INICIAL) as ProficienciaInicial[]).map((p) => (
-                    <option key={p} value={p}>{ROTULO_PROFICIENCIA_INICIAL[p]}</option>
+          {resumoCriacao.itemClasse && (
+            <div className="mt-3 max-w-md">
+              <Campo rotulo={`${resumoCriacao.itemClasse.rotulo} (até ${formatarPrecoT(resumoCriacao.itemClasse.limiteT)}) *`}>
+                <select className="campo"
+                  aria-label={`${resumoCriacao.itemClasse.rotulo} inicial`}
+                  value={itemClasseInicial}
+                  onChange={(e) => setItemClasseInicial(e.target.value)}>
+                  <option value="">Escolha o item de classe…</option>
+                  {opcoesItemClasse.map((i) => (
+                    <option key={i.chave} value={i.nome}>{i.nome} — {resumoItemCatalogo(i)}</option>
                   ))}
                 </select>
               </Campo>
+              <p className="mt-1 text-sm text-[var(--dim)]">
+                Item comum dentro das proficiências, sem custo além do limite da classe.
+              </p>
             </div>
           )}
 
@@ -1853,12 +2253,34 @@ function FormPersonagemInterno({ papelInicial, personagem, onClose, regras, dado
       )}
 
       <SecaoForm titulo="História">
-        {area("aparencia", "Aparência")}
+        {area("aparencia", "Aparência * (necessária para gerar a arte)")}
         {area("personalidade", "Personalidade")}
         {area("vinculo", "Vínculo", 2)}
         {area("objetivo", "Objetivo", 2)}
         {area("historia", "História", 6)}
       </SecaoForm>
+      {erroCriacao && (
+        <p role="alert" className="mt-4 rounded-lg border border-[var(--accent)] px-3 py-2 font-medium text-[var(--accent)]">
+          {erroCriacao}
+        </p>
+      )}
+      <p className="mt-4 rounded-lg border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-2.5 text-sm leading-relaxed">
+        <strong>Arte obrigatória:</strong> ao concluir, o painel dispara
+        automaticamente a geração do retrato, do sprite e dos cut-ins das
+        habilidades/magias em segundo plano — sem você precisar avisar no chat.
+        O molde é o estilo Record of Lodoss War (OVA clássico de 1990) — traço
+        fino e detalhado, rostos expressivos, cabelo em mechas bem desenhadas,
+        armaduras e roupas medievais detalhadas, pintura de OVA antigo com cores
+        profundas, sem copiar personagens de Record of Lodoss War — da cintura
+        para cima segurando a arma,
+        fundo escuro mínimo/quase limpo, condizente com raça, classe, aparência e
+        equipamento; sprite chibi animado fiel ao retrato — vista três-quartos para a
+        direita, folha 4×5 polida (parado, andando, ataque, golpeado e caído ajoelhado
+        apoiado na arma), sem costas, sem perfil puro, sem vista de cima e sem deitado
+        na horizontal — salvo na ficha. Foto enviada por você tem prioridade no retrato;
+        e sempre que a foto trocar, sprite e cut-ins seguem automaticamente,
+        refeitos seguindo a foto nova sem você precisar pedir.
+      </p>
       <RodapeForm erro={erro} salvando={salvando} onClose={onClose}
         rotuloSalvar={personagem ? "Salvar ficha" : "Concluir criação"} />
     </form>
@@ -1886,55 +2308,260 @@ const ICONE_ANIMACAO: Record<AnimacaoSprite, ReactNode> = {
   caido: <IconePixel nome="cond-sono" size={18} />,
 };
 
-// Cut-in da habilidade especial: numa instalação nova não há arte
-// pré-carregada de nenhum personagem; o mestre pode gerar a arte do
-// personagem da campanha e ligá-la aqui ou no Campo de Batalha.
-function cutInDoPersonagem(_p: Personagem): { src: string; habilidade: string } | null {
+// Cut-in de habilidade/magia (composição Grand Chase/Elsword no
+// estilo Record of Lodoss War): arte do
+// personagem mandando a habilidade, EM EXIBIÇÃO na parte das
+// Habilidades/Magias. Com arte, banner largo tocável que abre em tela
+// cheia com o nome da habilidade; sem arte, faixa de pendente do
+// mestre (o mestre gera fiel ao retrato e define com definirCutIn).
+function CutInTelaCheia({ nomePersonagem, nome, src, fechar }: {
+  nomePersonagem: string; nome: string; src: string; fechar: () => void;
+}) {
+  useEffect(() => {
+    const aoTeclar = (e: KeyboardEvent) => { if (e.key === "Escape") fechar(); };
+    window.addEventListener("keydown", aoTeclar);
+    const overflowAnterior = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", aoTeclar);
+      document.body.style.overflow = overflowAnterior;
+    };
+  }, [fechar]);
+  return (
+    <div className="fixed inset-0 z-[80] flex flex-col bg-[#04101a]" role="dialog"
+      aria-modal="true" aria-label={`Cut-in de ${nome} de ${nomePersonagem} em tela cheia`}>
+      <div className="pt-safe">
+        <div className="flex items-center gap-2 px-3 py-2.5">
+          <div className="min-w-0 flex-1">
+            <h3 className="font-grimorio text-lg font-bold leading-tight">{nome}</h3>
+            <p className="text-sm text-[var(--dim)]">Cut-in de {nomePersonagem}</p>
+          </div>
+          <button type="button" className={btnIcone} aria-label="Fechar cut-in"
+            onClick={fechar}>
+            <X size={18} aria-hidden />
+          </button>
+        </div>
+      </div>
+      <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto overscroll-contain p-2">
+        <img src={src} alt={`Cut-in de ${nomePersonagem} mandando ${nome}`}
+          className="max-h-full w-full select-none rounded-lg border-2 border-[#07131c] object-contain"
+          draggable={false} />
+      </div>
+      <div className="pb-safe" />
+    </div>
+  );
+}
+
+function CutInExibicao({ nomePersonagem, nome, cutinUrl, cutinPendente }: {
+  nomePersonagem: string; nome: string;
+  cutinUrl: string | null; cutinPendente: boolean;
+}) {
+  const [aberto, setAberto] = useState(false);
+  if (!cutinUrl) {
+    if (!cutinPendente) return null;
+    return (
+      <p className="flex items-center gap-2 rounded-lg border border-dashed border-[#5f93a6] bg-[rgba(8,20,29,0.55)] px-3 py-2 text-sm text-[var(--dim)]">
+        <Sparkles size={16} aria-hidden className="shrink-0 text-[#fea61e]" />
+        <span>
+          <strong className="text-[var(--text)]">Cut-in gerando automaticamente</strong>
+          {" — "}{nomePersonagem} mandando {nome}, no estilo Record of Lodoss War, entra
+          aqui sozinho quando ficar pronto, sem precisar avisar no chat.
+        </span>
+      </p>
+    );
+  }
+  return (
+    <>
+      <button type="button" onClick={() => setAberto(true)}
+        aria-label={`Ver cut-in de ${nome} de ${nomePersonagem} em tela cheia`}
+        className="group relative block aspect-[21/9] w-full cursor-zoom-in overflow-hidden rounded-lg border-2 border-[#07131c] shadow-[0_3px_0_rgba(0,0,0,0.5)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#fea61e]">
+        <img src={cutinUrl} loading="lazy" decoding="async"
+          alt={`Cut-in de ${nomePersonagem} mandando ${nome}`}
+          className="absolute inset-0 h-full w-full object-cover" />
+        <span className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-gradient-to-t from-[rgba(3,10,16,0.88)] via-[rgba(3,10,16,0.45)] to-transparent px-3 pb-2 pt-7 text-left">
+          <Sparkles size={16} aria-hidden className="shrink-0 text-[#fea61e]" />
+          <span className="min-w-0 flex-1 truncate font-semibold text-white [text-shadow:0_1px_4px_rgba(0,0,0,0.8)]">
+            Cut-in — {nome}
+            {cutinPendente ? " · atualizando seguindo a foto nova…" : ""}
+          </span>
+          <ZoomIn size={16} aria-hidden className="shrink-0 text-white" />
+        </span>
+      </button>
+      {aberto && (
+        <CutInTelaCheia nomePersonagem={nomePersonagem} nome={nome}
+          src={cutinUrl} fechar={() => setAberto(false)} />
+      )}
+    </>
+  );
+}
+
+// Primeiro cut-in já definido do personagem (habilidade desbloqueada,
+// senão magia conhecida), para exibição junto do sprite no Status.
+function primeiroCutIn(p: Personagem): { src: string; nome: string } | null {
+  const habilidade = p.habilidades.find((h) => h.status === "desbloqueada" && h.cutinUrl);
+  if (habilidade?.cutinUrl) return { src: habilidade.cutinUrl, nome: habilidade.nome };
+  const magia = p.magias.find((m) => m.cutinUrl);
+  if (magia?.cutinUrl) return { src: magia.cutinUrl, nome: magia.nome };
   return null;
 }
 
+// Folha completa do sprite em tela cheia: todas as poses (4 colunas x
+// 5 linhas) grandes, com zoom por botões/toque duplo e rolagem para
+// conferir quadro a quadro. A folha salva não é alterada.
+function FolhaSpriteTelaCheia({ p, fechar }: { p: Personagem; fechar: () => void }) {
+  const [zoom, setZoom] = useState(100);
+  useEffect(() => {
+    const aoTeclar = (e: KeyboardEvent) => { if (e.key === "Escape") fechar(); };
+    window.addEventListener("keydown", aoTeclar);
+    const overflowAnterior = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", aoTeclar);
+      document.body.style.overflow = overflowAnterior;
+    };
+  }, [fechar]);
+  if (!p.spriteUrl) return null;
+  const ajustarZoom = (delta: number) =>
+    setZoom((z) => Math.min(400, Math.max(50, z + delta)));
+  return (
+    <div className="fixed inset-0 z-[80] flex flex-col bg-[#04101a]" role="dialog"
+      aria-modal="true" aria-label={`Folha completa do sprite de ${p.nome}`}>
+      <div className="pt-safe">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-3 py-2.5">
+          <div className="min-w-0 flex-1 basis-44">
+            <h3 className="font-grimorio text-lg font-bold leading-tight">
+              Folha de sprite — {p.nome}
+            </h3>
+            <p className="text-sm text-[var(--dim)]">
+              4 quadros por linha · role para conferir todas as poses
+            </p>
+          </div>
+          <div className="ml-auto flex items-center gap-2">
+            <button type="button" className={btnIcone} aria-label="Diminuir zoom da folha"
+              disabled={zoom <= 50} onClick={() => ajustarZoom(-50)}>
+              <ZoomOut size={18} aria-hidden />
+            </button>
+            <span className="w-12 text-center text-sm font-semibold tabular-nums"
+              aria-label={`Zoom atual ${zoom} por cento`}>{zoom}%</span>
+            <button type="button" className={btnIcone} aria-label="Aumentar zoom da folha"
+              disabled={zoom >= 400} onClick={() => ajustarZoom(50)}>
+              <ZoomIn size={18} aria-hidden />
+            </button>
+            <button type="button" className={btnIcone} aria-label="Ajustar folha à largura da tela"
+              onClick={() => setZoom(100)}>
+              <Maximize size={18} aria-hidden />
+            </button>
+            <button type="button" className={btnIcone} aria-label="Fechar folha de sprite"
+              onClick={fechar}>
+              <X size={18} aria-hidden />
+            </button>
+          </div>
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
+        <div className="mx-auto" style={{ width: `${zoom}%` }}>
+          <img src={p.spriteUrl} alt={`Folha completa do sprite de ${p.nome}: linhas de parado, andando, ataque, golpeado e caído`}
+            className="folha-sprite-fundo block h-auto w-full select-none"
+            style={{ imageRendering: "pixelated" }}
+            draggable={false}
+            onDoubleClick={() => setZoom((z) => (z > 100 ? 100 : 220))} />
+        </div>
+      </div>
+      <div className="pb-safe">
+        <p className="flex flex-wrap justify-center gap-x-3 gap-y-1 px-3 py-2.5 text-center text-sm text-[var(--dim)]">
+          {ANIMACOES_SPRITE.map((a, i) => (
+            <span key={a.id}><strong className="text-[var(--text)]">Linha {i + 1}</strong> {a.rotulo}</span>
+          ))}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function VisualizadorSprite({ p }: { p: Personagem }) {
+  // Padrão: quadro estático e estável, sem animação nenhuma. Só anima
+  // quando o jogador toca num botão de animação; tocar de novo no mesmo
+  // botão para e volta ao quadro estático.
   const [animacao, setAnimacao] = useState<AnimacaoSprite>("parado");
+  const [tocando, setTocando] = useState(false);
   const [repeticao, setRepeticao] = useState(0);
+  const [folhaAberta, setFolhaAberta] = useState(false);
   const escolher = (id: AnimacaoSprite) => {
+    if (tocando && id === animacao) {
+      setTocando(false);
+      setAnimacao("parado");
+      return;
+    }
     setAnimacao(id);
+    setTocando(true);
     setRepeticao((n) => n + 1);
   };
+  const aoTerminar = () => {
+    setTocando(false);
+    if (animacao !== "caido") setAnimacao("parado");
+  };
   return (
-    <section aria-label={`Sprite animado de ${p.nome}`} className="space-y-2.5">
+    <section aria-label={`Sprite do token de ${p.nome}`} className="space-y-2.5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="font-grimorio flex items-center gap-2 text-xl font-bold"><IconePixel nome="hud-play" size={22} /> Sprite do token</h3>
         <span className="text-sm text-[var(--dim)]">
-          {temFolhaSprite(p)
-            ? "Folha de sprite pixel-art salva na ficha — o mesmo sprite do Campo de Batalha."
-            : "Sprite provisório montado pela ficha — o mestre gera a folha pixel-art nesse design e salva aqui, e ela vira o token do Campo de Batalha."}
+          {p.novaArtePedida
+            ? "Nova arte gerando automaticamente seguindo a descrição, aparência, sexo, raça/classe e itens equipados — retrato novo, sprite novo e cut-ins seguindo a foto nova, sem precisar avisar no chat. Este sprite fica visível até lá."
+            : p.spritePendente && temFolhaSprite(p)
+              ? "Foto trocada: sprite e cut-ins atualizando automaticamente seguindo a foto nova — este ainda é o da foto anterior."
+            : temFolhaSprite(p)
+              ? "Folha de sprite chibi salva na ficha — o mesmo sprite do Campo de Batalha."
+              : "Sprite gerando automaticamente — o desenho provisório não conta como arte final. A folha chibi fiel ao retrato (três-quartos para a direita, 4×5 polida, caído ajoelhado apoiado na arma) aparece aqui sozinha quando ficar pronta; ela vira o token do Campo de Batalha."}
         </span>
       </div>
-      <div className="palco-sprite relative mx-auto h-60 w-full max-w-sm overflow-hidden">
-        <div key={`${animacao}-${repeticao}`} className="absolute inset-x-0 bottom-1 top-1 mx-auto aspect-square max-h-full">
-          <SpritePersonagem p={p} animacao={animacao}
-            aoTerminar={() => setAnimacao("parado")} />
-        </div>
+      {/* Um quadro grande da folha num palco de tamanho fixo, ancorado
+          pelo centro e pela base (quadros desalinhados da folha não
+          fazem o personagem pular). Parado por padrão; tocar no sprite
+          abre a folha completa em tela cheia. */}
+      <div className="palco-sprite mx-auto w-full max-w-md p-2.5 sm:p-3 lg:max-w-lg">
+        {p.spriteUrl ? (
+          <button type="button" onClick={() => setFolhaAberta(true)}
+            aria-label={`Ver folha completa do sprite de ${p.nome} em tela cheia`}
+            className="block w-full cursor-zoom-in rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#fea61e]">
+            <SpritePersonagem p={p} animacao={animacao} tocando={tocando}
+              reinicio={repeticao} aoTerminar={aoTerminar} />
+          </button>
+        ) : (
+          <div className="mx-auto aspect-square w-full max-w-80 lg:max-w-96">
+            <SpritePersonagem p={p} animacao={animacao} tocando={tocando}
+              reinicio={repeticao} aoTerminar={aoTerminar} />
+          </div>
+        )}
       </div>
+      <p className="flex items-center justify-center gap-1.5 text-center text-sm text-[var(--dim)]">
+        {p.spriteUrl && <ZoomIn size={16} aria-hidden className="shrink-0" />}
+        <span>
+          {tocando
+            ? "Animando — toque de novo no mesmo botão para parar."
+            : "Sprite parado. Toque numa animação abaixo para tocar."}
+          {p.spriteUrl ? " Toque no sprite para ver a folha completa." : ""}
+        </span>
+      </p>
+      {folhaAberta && (
+        <FolhaSpriteTelaCheia p={p} fechar={() => setFolhaAberta(false)} />
+      )}
       <div className="flex flex-wrap justify-center gap-1.5" role="group"
         aria-label="Animações do sprite">
-        {ANIMACOES_SPRITE.map((a) => (
-          <button key={a.id} type="button" aria-pressed={animacao === a.id}
-            onClick={() => escolher(a.id)}
-            className={animacao === a.id ? btnPrimario : btnSecundario}>
-            {ICONE_ANIMACAO[a.id]} {a.rotulo}
-          </button>
-        ))}
+        {ANIMACOES_SPRITE.map((a) => {
+          const ativa = tocando && animacao === a.id;
+          return (
+            <button key={a.id} type="button" aria-pressed={ativa}
+              aria-label={ativa ? `Parar animação ${a.rotulo.toLowerCase()}` : `Tocar animação ${a.rotulo.toLowerCase()}`}
+              onClick={() => escolher(a.id)}
+              className={ativa ? btnPrimario : btnSecundario}>
+              {ICONE_ANIMACAO[a.id]} {a.rotulo}{ativa ? " ■" : ""}
+            </button>
+          );
+        })}
       </div>
-      {cutInDoPersonagem(p) && (
-        <figure className="overflow-hidden rounded-lg border-2 border-[#07131c] shadow-[0_3px_0_rgba(0,0,0,0.5)]">
-          <img src={cutInDoPersonagem(p)!.src} loading="lazy" decoding="async"
-            alt={`Cut-in de ${cutInDoPersonagem(p)!.habilidade} de ${p.nome}`}
-            className="aspect-[4/1] w-full object-cover" />
-          <figcaption className="bg-[#0a1a26] px-3 py-1.5 text-sm font-semibold text-[#7fe3f2]">
-            Cut-in — {cutInDoPersonagem(p)!.habilidade}
-          </figcaption>
-        </figure>
+      {primeiroCutIn(p) && (
+        <CutInExibicao nomePersonagem={p.nome} nome={primeiroCutIn(p)!.nome}
+          cutinUrl={primeiroCutIn(p)!.src} cutinPendente={false} />
       )}
     </section>
   );
@@ -1945,10 +2572,24 @@ function StatusTabBase({ p }: { p: Personagem }) {
   const inicio = xpInicioDoNivel(p.nivel);
   const faltam = Math.max(0, proximo - p.xp);
   const condicoes = p.condicoes.split(",").map((c) => c.trim()).filter(Boolean);
+  const calculoEfeitos = calcularModificadores(p.efeitos.map((e) => ({
+    catalogoId: e.catalogoId,
+    nome: e.nome,
+    categoria: e.categoria,
+    modificadores: Object.keys(e.modificadores).length > 0
+      ? e.modificadores
+      : (efeitoDoCatalogo(e.catalogoId)?.modificadores ?? {}),
+    pvTemporarios: e.pvTemporarios,
+  })));
+  const modDefesa = calculoEfeitos.totais.defesa ?? 0;
   const pv = estadoPV(p);
   const pm = estadoPM(p);
   const stats: { rotulo: string; valor: string; icone: string }[] = [
-    { rotulo: "Defesa", valor: String(p.defesa), icone: "hud-defesa" },
+    {
+      rotulo: modDefesa ? `Defesa (${mod(modDefesa)} de efeitos)` : "Defesa",
+      valor: String(p.defesa + modDefesa),
+      icone: "hud-defesa",
+    },
     { rotulo: "Deslocamento", valor: p.deslocamento || "—", icone: "hud-deslocamento" },
     { rotulo: "Iniciativa", valor: mod(p.iniciativa), icone: "hud-iniciativa" },
     { rotulo: "Fortitude", valor: mod(p.fortitude), icone: "hud-fortitude" },
@@ -1989,8 +2630,37 @@ function StatusTabBase({ p }: { p: Personagem }) {
           <IconePixel nome="hud-dinheiro" size={22} /> {fmt(p.dinheiroTO)} TO
         </span>
         <span className="text-[var(--dim)]">·</span>
-        {condicoes.length === 0 ? (
-          <span className="text-[var(--dim)]">Sem condições</span>
+        {p.efeitos.length === 0 && condicoes.length === 0 ? (
+          <span className="text-[var(--dim)]">Sem efeitos ativos</span>
+        ) : p.efeitos.length > 0 ? (
+          <>
+            {p.efeitos.map((e) => (
+              <span key={e.id}
+                className={`inline-flex items-center gap-1.5 rounded-md border-2 border-[#07131c] px-2 py-0.5 text-sm font-semibold text-white shadow-[0_2px_0_rgba(0,0,0,0.5)] ${e.novo ? "quadro-novo" : ""}`}
+                style={{
+                  background: e.categoria === "buff" ? "#1d7a43"
+                    : e.categoria === "condicao" ? "#6d5bd0"
+                    : e.categoria === "ambiente" ? "#14657d"
+                    : "#a03d2a",
+                }}>
+                <IconePixel
+                  nome={efeitoDoCatalogo(e.catalogoId)?.icone ?? iconeCondicaoPixel(e.nome)}
+                  size={18} />
+                {e.nome}
+                {e.duracaoRestante !== null && (
+                  <span className="text-xs font-bold opacity-90">
+                    {e.duracaoRestante}{e.duracaoTipo === "dias" ? "d" : "r"}
+                  </span>
+                )}
+              </span>
+            ))}
+            {calculoEfeitos.pvTemporarios > 0 && (
+              <span className="inline-flex items-center gap-1.5 rounded-md border-2 border-[#07131c] bg-[#1d7a43] px-2 py-0.5 text-sm font-semibold text-white shadow-[0_2px_0_rgba(0,0,0,0.5)]">
+                <IconePixel nome="hud-pv" size={18} />
+                {calculoEfeitos.pvTemporarios} PV temporários
+              </span>
+            )}
+          </>
         ) : (
           condicoes.map((c) => (
             <span key={c} className="inline-flex items-center gap-1.5 rounded-md border-2 border-[#07131c] bg-[#6d5bd0] px-2 py-0.5 text-sm font-semibold text-white shadow-[0_2px_0_rgba(0,0,0,0.5)]">
@@ -1999,6 +2669,11 @@ function StatusTabBase({ p }: { p: Personagem }) {
           ))
         )}
       </div>
+      {p.efeitos.length > 0 && (
+        <p className="text-sm text-[var(--dim)]">
+          Detalhes, durações e modificadores somados na aba <strong className="text-[#7fe3f2]">Efeitos</strong>.
+        </p>
+      )}
 
       <p className="flex items-start gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-2.5 text-sm text-[var(--dim)]">
         <Lock size={15} aria-hidden className="mt-0.5 shrink-0" />
@@ -2012,6 +2687,7 @@ function StatusTabBase({ p }: { p: Personagem }) {
 const StatusTab = memo(StatusTabBase);
 
 function AtributosTabBase({ p }: { p: Personagem }) {
+  const destaquePericias = useNovidadesVistas("pericia", p.pericias);
   const [busca, setBusca] = useState("");
   const buscaAdiada = normalizar(useDeferredValue(busca).trim());
   const pericias = p.pericias.filter((per) =>
@@ -2046,14 +2722,15 @@ function AtributosTabBase({ p }: { p: Personagem }) {
         ) : pericias.length === 0 ? (
           <Vazio texto={`Nenhuma perícia encontrada para “${busca}”.`} />
         ) : (
-          <ul className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)]">
+          <ul className="grid overflow-hidden rounded-xl border border-[var(--border)] sm:grid-cols-2">
             {pericias.map((per) => (
-              <li key={per.id} className="flex items-center gap-2 px-3 py-2.5">
+              <li key={per.id} className={`flex items-center gap-2 border-b border-[var(--border)] px-3 py-2.5 ${destaquePericias.has(per.id) ? "quadro-novo" : ""}`}>
                 <span aria-hidden className={per.treinada ? "" : "opacity-30 grayscale"}>
                   <IconePixel nome="hud-estrela" size={18} />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="font-medium">{per.nome}</span>
+                  {destaquePericias.has(per.id) && <> <SeloNovo /></>}
                   {per.atributo && <span className="text-sm text-[var(--dim)]"> ({per.atributo})</span>}
                   {!per.treinada && <span className="text-sm text-[var(--dim)]"> · não treinada</span>}
                 </span>
@@ -2074,6 +2751,7 @@ const AtributosTab = memo(AtributosTabBase);
 
 function HistoriaTabBase({ p, abrir }: { p: Personagem; abrir: AbrirModal }) {
   const secoes: { titulo: string; texto: string; icone: string }[] = [
+    { titulo: "Sexo", texto: p.sexo, icone: "hud-companhia" },
     { titulo: "Aparência", texto: p.aparencia, icone: "cond-fantasma" },
     { titulo: "Personalidade", texto: p.personalidade, icone: "atr-carisma" },
     { titulo: "Vínculo", texto: p.vinculo, icone: "cond-coracao" },
@@ -2082,11 +2760,11 @@ function HistoriaTabBase({ p, abrir }: { p: Personagem; abrir: AbrirModal }) {
   ];
   const alguma = secoes.some((sec) => sec.texto.trim());
   return (
-    <div className="space-y-3">
+    <div className="grid items-start gap-3 xl:grid-cols-2">
       {!alguma && <Vazio texto="A história ainda não foi escrita nesta ficha." />}
       {secoes.filter((sec) => sec.texto.trim()).map((sec) => (
         <details key={sec.titulo} open
-          className="border-l-2 border-[rgba(109,91,208,0.7)] bg-[linear-gradient(90deg,rgba(109,91,208,0.22),rgba(20,48,63,0.3)_75%,transparent)] px-4 py-3">
+          className="border-l-2 border-[rgba(109,91,208,0.7)] xl:last:col-span-2 bg-[linear-gradient(90deg,rgba(109,91,208,0.22),rgba(20,48,63,0.3)_75%,transparent)] px-4 py-3">
           <summary className="font-grimorio flex cursor-pointer items-center gap-2 text-xl font-bold text-[var(--leather)]">
             <IconePixel nome={sec.icone} size={24} /> {sec.titulo}
           </summary>
@@ -2271,7 +2949,7 @@ function DetalheItemInventario({ item, slot, acao, onClose, onWiki, itensLivro }
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 sm:items-center sm:p-4"
       role="dialog" aria-modal="true" aria-label={`Detalhe de ${item.nome}`}>
-      <div className="inventario-fantasia inventario-holo max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl p-5 pb-safe sm:rounded-2xl">
+      <div className="inventario-fantasia inventario-holo max-h-[92dvh] w-full max-w-lg overflow-y-auto sm:max-w-xl rounded-t-2xl p-5 pb-safe sm:rounded-2xl">
         <div className="flex items-start gap-4">
           <div className={`slot-inventario flex h-20 w-20 shrink-0 items-center justify-center rounded-md text-[#7fe3f2] ${itemMagico(item) ? "slot-magico" : ""}`}>
             <ImagemItem item={item} size={76} />
@@ -2376,6 +3054,7 @@ function DetalheItemInventario({ item, slot, acao, onClose, onWiki, itensLivro }
 }
 
 function InventarioTabBase({ p, acao, abrirWiki }: { p: Personagem; acao: Acao; abrirWiki: (nome?: string) => void }) {
+  const destaqueItens = useNovidadesVistas("item", p.itens);
   const catalogoItens = useItensCatalogo();
   const [bolsa, setBolsa] = useState<BolsaId>("mochila");
   const [itemSelecionadoId, setItemSelecionadoId] = useState<number | null>(null);
@@ -2460,11 +3139,11 @@ function InventarioTabBase({ p, acao, abrirWiki }: { p: Personagem; acao: Acao; 
         ))}
       </div>
 
-      <div className="relative mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.12fr)_minmax(330px,0.88fr)]">
+      <div className="relative mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.12fr)_minmax(330px,0.88fr)] xl:grid-cols-[minmax(0,1.3fr)_minmax(360px,0.7fr)]">
         {/* Boneco de equipamentos (acima da grade no celular) */}
         <section aria-label="Equipamentos do personagem"
           className="painel-inventario order-1 overflow-hidden rounded-lg lg:order-2">
-          <div className="relative h-[540px] sm:h-[580px]">
+          <div className="relative h-[470px] sm:h-[580px] lg:h-[640px]">
             <svg aria-hidden className="absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none">
               {SLOTS_EQUIPAMENTO.map((slot) => (
                 <line key={slot.id} x1={slot.x} y1={slot.y} x2={slot.ancoraX} y2={slot.ancoraY}
@@ -2474,26 +3153,27 @@ function InventarioTabBase({ p, acao, abrirWiki }: { p: Personagem; acao: Acao; 
                   vectorEffect="non-scaling-stroke" />
               ))}
             </svg>
-            <span aria-hidden className="retrato-moldura absolute left-1/2 top-[7%] block aspect-square h-[38%] -translate-x-1/2 overflow-hidden rounded-full opacity-95">
-              <RetratoPersonagem p={p} className="h-full w-full" />
+            {/* Boneco de equipamentos: arte vitruviana PERSONALIZADA deste
+                personagem (ele mesmo imitando O Homem Vitruviano, 100% nu
+                como no desenho original de Da Vinci, no círculo e
+                quadrado). Enquanto a arte dele gera — ou atualiza para o
+                padrão novo/seguindo uma foto nova — aparece o boneco
+                genérico; a arte antiga fica visível
+                até a nova entrar. Plano B do jogador: se o gerador não
+                conseguiu criar nu (vitruvianoMosaico), um efeito de
+                mosaico (pixelização) PEQUENO cobre só a pequena área
+                íntima censurada, o resto do corpo nu e visível. */}
+            <span aria-hidden
+              className="pointer-events-none absolute left-1/2 top-1/2 h-[98%] -translate-x-1/2 -translate-y-1/2 select-none">
+              <img src={p.vitruvianoUrl ?? bonecoVitruvianoUrl} alt="" draggable={false}
+                className="h-full w-auto max-w-none object-contain opacity-95 [mask-image:radial-gradient(ellipse_72%_68%_at_50%_50%,black_72%,transparent_99%)]" />
+              {p.vitruvianoUrl && p.vitruvianoMosaico && (
+                // Logo abaixo do espaço do cinto (que cobre a cintura no
+                // centro), para o mosaico ficar visível sobre a área
+                // íntima em vez de escondido atrás do botão do slot.
+                <span className="mosaico-vitruviano absolute left-1/2 top-[59.5%] z-[5] h-[7.5%] w-[15%] -translate-x-1/2 -translate-y-1/2 rounded-[3px]" />
+              )}
             </span>
-            <svg aria-hidden className="absolute left-1/2 top-1/2 h-[96%] -translate-x-1/2 -translate-y-1/2"
-              viewBox="0 0 200 430">
-              <g fill="none" stroke="rgba(201,164,92,0.75)" strokeWidth="10" strokeLinecap="round">
-                <path d="M76 100 L54 196 L62 284" />
-                <path d="M124 100 L146 196 L138 284" />
-                <path d="M88 252 L82 402" />
-                <path d="M112 252 L118 402" />
-              </g>
-              <g fill="rgba(20,10,3,0.78)" stroke="#35d0e6" strokeWidth="2.5">
-                <circle cx="100" cy="48" r="26" />
-                <path d="M78 88 Q100 76 122 88 L132 192 L116 200 L114 256 L86 256 L84 200 L68 192 Z" />
-              </g>
-              <g fill="none" stroke="rgba(232,199,102,0.4)" strokeWidth="2">
-                <path d="M80 122 Q100 134 120 122" />
-                <path d="M84 214 Q100 224 116 214" />
-              </g>
-            </svg>
             <span className="font-grimorio absolute left-2 top-[34%] text-[10px] font-bold uppercase tracking-[0.14em] text-[#7fe3f2]">
               Relíquias
             </span>
@@ -2501,22 +3181,25 @@ function InventarioTabBase({ p, acao, abrirWiki }: { p: Personagem; acao: Acao; 
               const item = porSlot.get(slot.id);
               return (
                 <button key={slot.id} type="button"
-                  className={`slot-inventario absolute flex h-[58px] w-[58px] -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-md sm:h-16 sm:w-16 ${item && itemMagico(item) ? "slot-magico" : ""}`}
+                  className={`slot-inventario absolute flex h-[58px] w-[58px] -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-md sm:h-16 sm:w-16 ${item && itemMagico(item) ? "slot-magico" : ""} ${item && destaqueItens.has(item.id) ? "quadro-novo" : ""}`}
                   style={{ left: `${slot.x}%`, top: `${slot.y}%` }}
                   aria-label={item
-                    ? `${slot.rotulo}: ${item.nome}${item.quantidade > 1 ? `, quantidade ${item.quantidade}` : ""}. Ver detalhe`
+                    ? `${slot.rotulo}: ${item.nome}${destaqueItens.has(item.id) ? ", item novo" : ""}${item.quantidade > 1 ? `, quantidade ${item.quantidade}` : ""}. Ver detalhe`
                     : `${slot.rotulo}: espaço vazio`}
                   onClick={() => (item ? setItemSelecionadoId(item.id) : setSlotVazio(slot))}>
                   <span className={item ? "text-[#35d0e6]" : "text-[#2a6d84]/70"}>
                     {item ? <ImagemItem item={item} size={44} /> : slot.icone(26)}
                   </span>
-                  <span className="mt-0.5 max-w-full truncate px-0.5 text-[8px] font-bold uppercase tracking-wide text-[#8fc6d4]">
+                  <span className="mt-0.5 max-w-full truncate px-0.5 text-[9px] font-bold uppercase tracking-wide text-[#8fc6d4]">
                     {slot.rotuloCurto ?? slot.rotulo}
                   </span>
                   {item && item.quantidade > 1 && (
                     <span className="absolute -right-1.5 -top-1.5 rounded-full border border-[#35d0e6] bg-[#12303f] px-1.5 py-0.5 text-[10px] font-bold leading-none text-[#eafcff]">
                       ×{item.quantidade}
                     </span>
+                  )}
+                  {item && destaqueItens.has(item.id) && (
+                    <SeloNovo className="absolute -left-1.5 -top-1.5" />
                   )}
                 </button>
               );
@@ -2536,10 +3219,11 @@ function InventarioTabBase({ p, acao, abrirWiki }: { p: Personagem; acao: Acao; 
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {excedentes.map((item) => (
                   <button key={item.id} type="button"
-                    className="inline-flex items-center gap-1.5 rounded-md border border-[#5f93a6]/70 bg-[#0a1a26]/80 px-2.5 py-1.5 text-sm font-medium text-[#cfe9ef]"
-                    aria-label={`Ver detalhe de ${item.nome}, também equipado`}
+                    className={`inline-flex items-center gap-1.5 rounded-md border border-[#5f93a6]/70 bg-[#0a1a26]/80 px-2.5 py-1.5 text-sm font-medium text-[#cfe9ef] ${destaqueItens.has(item.id) ? "quadro-novo" : ""}`}
+                    aria-label={`Ver detalhe de ${item.nome}, também equipado${destaqueItens.has(item.id) ? ", item novo" : ""}`}
                     onClick={() => setItemSelecionadoId(item.id)}>
                     <ImagemItem item={item} size={28} /> {item.nome}
+                    {destaqueItens.has(item.id) && <SeloNovo />}
                   </button>
                 ))}
               </div>
@@ -2557,11 +3241,11 @@ function InventarioTabBase({ p, acao, abrirWiki }: { p: Personagem; acao: Acao; 
               {filtrados.length} {filtrados.length === 1 ? "item" : "itens"} · equipados no boneco
             </span>
           </div>
-          <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-7">
+          <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-7 xl:grid-cols-9">
             {filtrados.map((item) => (
               <button key={item.id} type="button"
-                className={`slot-inventario relative aspect-square rounded-[4px] ${itemMagico(item) ? "slot-magico" : ""}`}
-                aria-label={`${item.nome}, ${ROTULO_CATEGORIA_ITEM[item.categoria]}${item.quantidade > 1 ? `, quantidade ${item.quantidade}` : ""}. Ver detalhe`}
+                className={`slot-inventario relative aspect-square rounded-[4px] ${itemMagico(item) ? "slot-magico" : ""} ${destaqueItens.has(item.id) ? "quadro-novo" : ""}`}
+                aria-label={`${item.nome}, ${ROTULO_CATEGORIA_ITEM[item.categoria]}${destaqueItens.has(item.id) ? ", item novo" : ""}${item.quantidade > 1 ? `, quantidade ${item.quantidade}` : ""}. Ver detalhe`}
                 onClick={() => setItemSelecionadoId(item.id)}>
                 <span className="absolute inset-0 flex items-center justify-center pb-5 text-[#35d0e6]">
                   <ImagemItem item={item} size={54} className="max-h-[82%] max-w-[94%]" />
@@ -2577,10 +3261,13 @@ function InventarioTabBase({ p, acao, abrirWiki }: { p: Personagem; acao: Acao; 
                 {itemMagico(item) && (
                   <IconePixel nome="hud-estrela" size={14} className="absolute left-0.5 top-0.5" />
                 )}
+                {destaqueItens.has(item.id) && (
+                  <SeloNovo className="absolute left-1/2 top-0.5 -translate-x-1/2" />
+                )}
               </button>
             ))}
             {Array.from({ length: totalEspacos - filtrados.length }, (_, i) => (
-              <div key={`vazio-${i}`} aria-hidden className={`slot-inventario slot-vazio aspect-square rounded-[4px] opacity-70 ${totalEspacos === 45 && filtrados.length + i >= 42 ? "sm:hidden" : ""}`} />
+              <div key={`vazio-${i}`} aria-hidden className={`slot-inventario slot-vazio aspect-square rounded-[4px] opacity-70 ${totalEspacos === 45 && filtrados.length + i >= 42 ? "sm:max-xl:hidden" : ""}`} />
             ))}
           </div>
           <div className="mt-3 grid grid-cols-4" role="tablist" aria-label="Bolsas do inventário">
@@ -2594,7 +3281,7 @@ function InventarioTabBase({ p, acao, abrirWiki }: { p: Personagem; acao: Acao; 
                   aria-label={`Bolsa ${b.rotulo}, ${quantidade} ${quantidade === 1 ? "item" : "itens"}`}
                   onClick={() => setBolsa(b.id)}>
                   <span className="flex justify-center"><IconePixel nome={b.icone} size={22} /></span>
-                  <span className="font-grimorio block text-[9px] font-bold uppercase leading-tight tracking-normal sm:text-xs">
+                  <span className="font-grimorio block text-[10px] font-bold uppercase leading-tight tracking-normal sm:text-xs">
                     {b.rotulo}
                   </span>
                   <span className="block text-[10px] font-semibold opacity-80">{quantidade}</span>
@@ -2969,7 +3656,7 @@ function WikiItensInterno({ p, acao, buscaInicial, dadosItens }: {
           <Vazio texto="Nenhum item da Wiki com esses filtros. Limpe a busca ou troque categoria, proficiência e preço." />
         </div>
       ) : (
-        <ul className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
           {visiveis.map((i) => {
             const planejado = planejados.has(i.nome);
             const possui = possuidos.has(normalizarNome(i.nome));
@@ -3038,7 +3725,7 @@ function WikiItensInterno({ p, acao, buscaInicial, dadosItens }: {
       {detalhe && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 sm:items-center sm:p-4"
           role="dialog" aria-modal="true" aria-label={`Wiki: detalhe de ${detalhe.nome}`}>
-          <div className="inventario-fantasia max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl p-5 pb-safe sm:rounded-2xl">
+          <div className="inventario-fantasia max-h-[92dvh] w-full max-w-lg overflow-y-auto sm:max-w-xl rounded-t-2xl p-5 pb-safe sm:rounded-2xl">
             <div className="flex items-start gap-4">
               <div className="slot-inventario flex h-20 w-20 shrink-0 items-center justify-center rounded-md text-[#7fe3f2]">
                 {detalhe.imagem ? <IconeItem sprite={detalhe.imagem} size={76} /> : <IconePixel nome="saco" size={68} />}
@@ -3452,6 +4139,7 @@ function ArvoreHabilidades({ p, acao }: { p: Personagem; acao: Acao }) {
 function ArvoreHabilidadesInterna({ p, acao, regras }: {
   p: Personagem; acao: Acao; regras: DadosRegras;
 }) {
+  const destaqueHabilidades = useNovidadesVistas("habilidade", p.habilidades);
   const nosTodos = useMemo(() => montarNosArvore(p, regras), [p, regras]);
   const [busca, setBusca] = useState("");
   const [mostrarTodas, setMostrarTodas] = useState(false);
@@ -3989,7 +4677,7 @@ function ArvoreHabilidadesInterna({ p, acao, regras }: {
       <section
         ref={secaoRef}
         aria-label="Árvore de habilidades"
-        className="arvore-habilidades relative h-[540px] overflow-hidden rounded-2xl border border-[#22304f] shadow-inner sm:h-[620px]"
+        className="arvore-habilidades relative h-[68dvh] min-h-[430px] overflow-hidden rounded-2xl border border-[#22304f] shadow-inner sm:h-[620px] lg:h-[min(800px,calc(100dvh-14rem))]"
         style={{
           background:
             "radial-gradient(ellipse at 50% 115%, #1d2c4e 0%, #0a0f1e 55%, #05070f 100%)",
@@ -4389,9 +5077,9 @@ function ArvoreHabilidadesInterna({ p, acao, regras }: {
           <p className="mt-0.5 text-sm text-[var(--dim)]">
             Quem cumpre os requisitos vem primeiro. Toque numa habilidade para ler o que ela faz por completo.
           </p>
-          <ul className="mt-2 divide-y divide-[var(--border)] rounded-xl border border-[var(--border)]">
+          <ul className="mt-2 grid overflow-hidden rounded-xl border border-[var(--border)] xl:grid-cols-2">
             {resultados.slice(0, limiteLista).map((no) => (
-              <li key={no.chave}>
+              <li key={no.chave} className="border-b border-[var(--border)]">
                 <button
                   type="button"
                   className="flex w-full items-start gap-2 px-3 py-3 text-left"
@@ -4447,17 +5135,20 @@ function ArvoreHabilidadesInterna({ p, acao, regras }: {
         {p.habilidades.length === 0 ? (
           <p className="mt-2 text-sm text-[var(--dim)]">Nenhuma habilidade registrada na ficha ainda.</p>
         ) : (
-          <ul className="mt-2 divide-y divide-[var(--border)] rounded-xl border border-[var(--border)]">
+          <ul className="mt-2 grid overflow-hidden rounded-xl border border-[var(--border)] xl:grid-cols-2">
             {p.habilidades.map((h) => (
-              <li key={h.id}>
+              <li key={h.id} className={`border-b border-[var(--border)] ${destaqueHabilidades.has(h.id) ? "quadro-novo" : ""}`}>
                 <button
                   type="button"
                   className="flex w-full items-center gap-2.5 px-3 py-3 text-left"
-                  aria-label={`Ver o que faz ${h.nome}, ${ROTULO_STATUS_HABILIDADE[h.status]}`}
+                  aria-label={`Ver o que faz ${h.nome}, ${ROTULO_STATUS_HABILIDADE[h.status]}${destaqueHabilidades.has(h.id) ? ", habilidade nova" : ""}`}
                   onClick={() => { setSelecionadoChave(null); setFichaSelecionada(h); }}
                 >
                   <span className="min-w-0 flex-1">
-                    <span className="block font-semibold leading-snug">{h.nome}</span>
+                    <span className="flex flex-wrap items-center gap-1.5 font-semibold leading-snug">
+                      {h.nome}
+                      {destaqueHabilidades.has(h.id) && <SeloNovo />}
+                    </span>
                     <span className="mt-0.5 line-clamp-2 block text-sm leading-snug text-[var(--dim)]">
                       {resumoCurtoHabilidade(h.descricao || descricaoPorNome.get(normalizar(h.nome)) || "")
                         || "Toque para ver os detalhes."}
@@ -4472,6 +5163,12 @@ function ArvoreHabilidadesInterna({ p, acao, regras }: {
                     {ROTULO_STATUS_HABILIDADE[h.status]}
                   </span>
                 </button>
+                {(h.cutinUrl || h.cutinPendente) && (
+                  <div className="px-3 pb-3">
+                    <CutInExibicao nomePersonagem={p.nome} nome={h.nome}
+                      cutinUrl={h.cutinUrl} cutinPendente={h.cutinPendente} />
+                  </div>
+                )}
               </li>
             ))}
           </ul>
@@ -4482,6 +5179,7 @@ function ArvoreHabilidadesInterna({ p, acao, regras }: {
 }
 
 function HabilidadesTabBase({ p, acao }: { p: Personagem; acao: Acao }) {
+  const destaqueMagias = useNovidadesVistas("magia", p.magias);
   const [buscaMagia, setBuscaMagia] = useState("");
   const buscaMagiaAdiada = normalizar(useDeferredValue(buscaMagia).trim());
   const magias = p.magias.filter((m) =>
@@ -4518,20 +5216,29 @@ function HabilidadesTabBase({ p, acao }: { p: Personagem; acao: Acao }) {
         ) : (
           <ul className="space-y-2">
             {magias.map((m) => (
-              <li key={m.id} className="flex items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-2.5">
-                <span className="slot-inventario flex h-12 w-12 shrink-0 items-center justify-center rounded-md">
-                  <IconePixel nome={iconeMagiaPixel(m.nome, m.escola, m.descricao)} size={40} />
-                </span>
-                <div className="min-w-0 flex-1">
-                <p className="font-semibold leading-snug">
-                  {m.nome}
-                  <span className="ml-2 rounded-full border border-[var(--mana)] px-2 py-0.5 text-xs font-bold text-[var(--mana)]">
-                    {m.circulo}º círculo · {m.custoPM} PM
+              <li key={m.id} className={`rounded-xl border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-2.5 ${destaqueMagias.has(m.id) ? "quadro-novo" : ""}`}>
+                <div className="flex items-start gap-3">
+                  <span className="slot-inventario flex h-12 w-12 shrink-0 items-center justify-center rounded-md">
+                    <IconePixel nome={iconeMagiaPixel(m.nome, m.escola, m.descricao)} size={40} />
                   </span>
-                </p>
-                {m.escola && <p className="text-sm text-[var(--dim)]">{m.escola}</p>}
-                {m.descricao && <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed">{m.descricao}</p>}
+                  <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-1.5 font-semibold leading-snug">
+                    {m.nome}
+                    {destaqueMagias.has(m.id) && <SeloNovo />}
+                    <span className="ml-2 rounded-full border border-[var(--mana)] px-2 py-0.5 text-xs font-bold text-[var(--mana)]">
+                      {m.circulo}º círculo · {m.custoPM} PM
+                    </span>
+                  </p>
+                  {m.escola && <p className="text-sm text-[var(--dim)]">{m.escola}</p>}
+                  {m.descricao && <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed">{m.descricao}</p>}
+                  </div>
                 </div>
+                {(m.cutinUrl || m.cutinPendente) && (
+                  <div className="mt-2.5">
+                    <CutInExibicao nomePersonagem={p.nome} nome={m.nome}
+                      cutinUrl={m.cutinUrl} cutinPendente={m.cutinPendente} />
+                  </div>
+                )}
               </li>
             ))}
           </ul>
@@ -4667,7 +5374,7 @@ function PainelAtributosBase({ p }: { p: Personagem }) {
     },
   ];
   return (
-    <section className="painel-jrpg h-fit p-4 lg:sticky lg:top-4" aria-label={`Atributos de ${p.nome}`}>
+    <section className="painel-jrpg hidden h-fit p-4 lg:sticky lg:top-4 lg:block" aria-label={`Atributos de ${p.nome}`}>
       <h3 className="mb-2 flex items-center justify-center gap-2 text-center text-lg font-light tracking-wide"><IconePixel nome="hud-atributos" size={24} /> Atributos</h3>
       <RadarAtributos p={p} />
       <ul className="mt-3 space-y-1.5">
@@ -4684,19 +5391,21 @@ function PainelAtributosBase({ p }: { p: Personagem }) {
 }
 const PainelAtributos = memo(PainelAtributosBase);
 
-function MenuSecoesBase({ aba, onEscolher, compacto = false }: {
+function MenuSecoesBase({ aba, onEscolher, compacto = false, novidades }: {
   aba: Aba; onEscolher: (a: Aba) => void; compacto?: boolean;
+  novidades?: Partial<Record<Aba, number>>;
 }) {
   return (
     <nav aria-label="Seções da ficha"
-      className={compacto ? "grid grid-cols-1 gap-0.5" : "grid grid-cols-2 gap-1 lg:grid-cols-1 lg:gap-0.5"}>
+      className={compacto ? "grid grid-cols-1 gap-0.5" : "rolagem-grupo -mx-1 flex gap-1 overflow-x-auto px-1 pb-1.5 lg:mx-0 lg:grid lg:grid-cols-1 lg:gap-0.5 lg:overflow-visible lg:px-0 lg:pb-0"}>
       {ABAS.map((a) => (
         <button key={a.id} type="button" aria-pressed={aba === a.id}
           onClick={() => onEscolher(a.id)}
           className={`faixa-menu flex min-h-11 items-center font-light tracking-wide ${
-            compacto ? "gap-1 px-1.5 py-2 text-[11px] leading-tight lg:gap-2 lg:px-3 lg:text-[15px]" : "gap-2 px-3 py-2 text-[15px]"}`}>
+            compacto ? "gap-1 px-1.5 py-2 text-[11px] leading-tight lg:gap-2 lg:px-3 lg:text-[15px] xl:text-base" : "shrink-0 gap-2 whitespace-nowrap px-3 py-2 text-[15px] lg:shrink xl:text-base"}`}>
           <IconePixel nome={a.icone} size={compacto ? 18 : 22} />
-          <span className={compacto ? "min-w-0 break-words" : "min-w-0 truncate"}>{a.rotulo}</span>
+          <span className={compacto ? "min-w-0 [overflow-wrap:normal]" : "min-w-0 truncate"}>{a.rotulo}</span>
+          <ContadorNovidades quantidade={novidades?.[a.id] ?? 0} rotulo={a.rotulo} />
         </button>
       ))}
     </nav>
@@ -4704,14 +5413,48 @@ function MenuSecoesBase({ aba, onEscolher, compacto = false }: {
 }
 const MenuSecoes = memo(MenuSecoesBase);
 
-function CartaoGrupoBase({ p, onAbrir, prioridade = false }: {
+// Pedido do jogador: nada de quadros amarelos de aviso sobre os retratos,
+// na ficha ou no inventário. Arte pendente continua gerando em segundo
+// plano; na ficha fica só este botão discreto para cancelar a geração
+// atual e começar uma nova, sem caixa cobrindo a arte.
+function BotaoGerarArtesPendentes({ p, acao }: { p: Personagem; acao: Acao }) {
+  const [disparou, setDisparou] = useState(false);
+  useEffect(() => { setDisparou(false); }, [p.id]);
+  const cutinsPendentes =
+    p.habilidades.filter((h) => h.cutinPendente).length
+    + p.magias.filter((m) => m.cutinPendente).length;
+  const artePendente = p.artePendente || p.spritePendente || p.novaArtePedida || p.vitruvianoPendente;
+  if (!artePendente && cutinsPendentes === 0) return null;
+  return (
+    <span className="mt-3 flex flex-wrap items-center gap-2">
+      <button type="button" className={btnSecundario}
+        aria-label={`Cancelar a geração atual e gerar as artes pendentes de ${p.nome} de novo`}
+        onClick={() => {
+          setDisparou(true);
+          acao(async () => { await api.gerarArtesPendentes({ id: p.id }); });
+        }}>
+        <Sparkles size={16} aria-hidden /> Cancelar e gerar artes de novo
+      </button>
+      {disparou && (
+        <span role="status" className="text-[13px] text-[var(--dim)]">
+          Nova geração disparada — as artes aparecem sozinhas quando ficarem prontas.
+        </span>
+      )}
+    </span>
+  );
+}
+
+function CartaoGrupoBase({ p, onAbrir, prioridade = false, destaqueNovo = false }: {
   p: Personagem; onAbrir: (p: Personagem) => void; prioridade?: boolean;
+  destaqueNovo?: boolean;
 }) {
   const pv = estadoPV(p);
   const pm = estadoPM(p);
+  const novidades = totalNovidades(p);
   return (
-    <button type="button" onClick={() => onAbrir(p)} aria-label={`Abrir ficha de ${p.nome}`}
-      className="cartao-companhia group relative block h-full min-w-[calc(100vw-8.25rem)] flex-1 snap-start overflow-hidden border-l border-[rgba(96,178,205,0.35)] bg-[#08141d] text-left last:border-r sm:min-w-[46%] lg:min-w-[230px]">
+    <button type="button" onClick={() => onAbrir(p)}
+      aria-label={`Abrir ficha de ${p.nome}${destaqueNovo ? ", personagem novo" : ""}${novidades > 0 ? `, ${novidades} ${novidades === 1 ? "novidade" : "novidades"} na ficha` : ""}`}
+      className={`cartao-companhia group relative block h-full min-w-[calc(100vw-7.75rem)] flex-1 snap-start overflow-hidden border-l border-[rgba(96,178,205,0.35)] bg-[#08141d] text-left last:border-r sm:min-w-[44%] lg:min-w-[185px] xl:min-w-[235px] 2xl:min-w-[290px] ${destaqueNovo ? "quadro-novo" : ""}`}>
       {/* Arte em altura cheia sangrando até as bordas da coluna, sem
           cartão nem moldura, como na referência */}
       <RetratoPersonagem p={p} prioridade={prioridade} className="absolute inset-0 h-full w-full transition-transform duration-300 group-hover:scale-[1.02]" />
@@ -4719,6 +5462,16 @@ function CartaoGrupoBase({ p, onAbrir, prioridade = false }: {
       {p.papel === "principal" && (
         <span className="absolute right-3 top-3 drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]" aria-label="Personagem principal">
           <IconePixel nome="hud-coroa" size={30} />
+        </span>
+      )}
+      {(destaqueNovo || novidades > 0) && (
+        <span className="absolute left-3 top-3 flex flex-col items-start gap-1">
+          {destaqueNovo && <SeloNovo />}
+          {novidades > 0 && (
+            <span className="inline-flex items-center rounded-full border-2 border-[#07131c] bg-[#fea61e] px-1.5 py-px text-[11px] font-black leading-tight text-[#24313a] shadow-[0_2px_0_rgba(0,0,0,0.55)]">
+              {novidades} {novidades === 1 ? "novidade" : "novidades"}
+            </span>
+          )}
         </span>
       )}
       {/* Informações sobrepostas na base da coluna, sem caixa atrás:
@@ -4781,6 +5534,21 @@ export function App() {
 
   const personagens = painel.data?.personagens ?? [];
   const selecionado = personagens.find((p) => p.id === selecionadoId) ?? personagens[0];
+  const destaquePersonagens = useNovidadesVistas(
+    "personagem", personagens, tela === "grupo" && personagens.length > 0,
+  );
+  const novidadesDiario = painel.data?.novidadesDiario;
+  const novidadesPorAba: Partial<Record<Aba, number>> = selecionado ? {
+    atributos: contarNovos(selecionado.pericias),
+    efeitos: contarNovos(selecionado.efeitos),
+    inventario: contarNovos(selecionado.itens),
+    habilidades: contarNovos(selecionado.habilidades) + contarNovos(selecionado.magias),
+    conquistas: contarNovos(selecionado.conquistas)
+      + (novidadesDiario
+        ? novidadesDiario.criaturas + novidadesDiario.missoes
+          + novidadesDiario.batalhas + novidadesDiario.npcs
+        : 0),
+  } : {};
   const temPrincipal = personagens.some((p) => p.papel === "principal");
   const totalTO = personagens.reduce((soma, p) => soma + p.dinheiroTO, 0);
   const abrirFicha = useCallback((p: Personagem, secao?: Aba) => {
@@ -4795,10 +5563,10 @@ export function App() {
   return (
     <div className="fundo-jrpg min-h-screen text-[var(--text)]">
       <SafeAreaTopScrim backgroundColor="#08141d" />
-      <main className={`mx-auto w-full max-w-7xl px-3 pt-4 sm:px-6 ${
-        tela === "grupo" && personagens.length > 0 ? "pb-16" : "pb-28"}`}>
-        <div className="mb-4 flex flex-wrap items-center gap-2">
-          <h1 className="inline-flex items-center gap-2 text-2xl font-light tracking-wide">
+      <main className={`mx-auto w-full max-w-[1680px] px-3 pt-3 sm:px-6 sm:pt-4 xl:px-10 ${
+        tela === "grupo" && personagens.length > 0 ? "pb-14" : "pb-24"}`}>
+        <div className="mb-3 flex flex-wrap items-center gap-2 sm:mb-4">
+          <h1 className="inline-flex items-center gap-2 text-2xl font-light tracking-wide lg:text-[28px]">
             <IconePixel nome={tela === "ficha" && selecionado ? (ABAS.find((a) => a.id === aba)?.icone ?? "hud-companhia") : "hud-companhia"} size={30} />
             {tela === "ficha" && selecionado ? ABAS.find((a) => a.id === aba)?.rotulo : "Companhia"}
           </h1>
@@ -4877,9 +5645,9 @@ export function App() {
             </p>
           </section>
         ) : tela === "grupo" || !selecionado ? (
-          <div className="entrar-ficha grid h-[calc(100dvh-12.5rem)] min-h-[440px] grid-cols-[118px_minmax(0,1fr)] lg:h-[calc(100dvh-8.75rem)] lg:min-h-[500px] lg:grid-cols-[215px_minmax(0,1fr)]">
-            <div className="min-w-0 pt-1 lg:pt-2">
-              <MenuSecoes compacto aba={aba} onEscolher={abrirSecaoDoGrupo} />
+          <div className="entrar-ficha grid h-[calc(100dvh-10.75rem)] min-h-[420px] grid-cols-[108px_minmax(0,1fr)] sm:grid-cols-[150px_minmax(0,1fr)] lg:h-[calc(100dvh-8.5rem)] lg:min-h-[520px] lg:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[250px_minmax(0,1fr)]">
+            <div className="min-w-0 pr-1.5 pt-1 lg:pr-3 lg:pt-2">
+              <MenuSecoes compacto aba={aba} onEscolher={abrirSecaoDoGrupo} novidades={novidadesPorAba} />
               <p className="mt-4 hidden px-3 text-sm leading-relaxed text-[var(--dim)] lg:block">
                 Toque num personagem para abrir a ficha dele, ou escolha uma seção
                 para ir direto a ela.
@@ -4890,17 +5658,18 @@ export function App() {
             <div className="rolagem-grupo flex min-w-0 snap-x snap-mandatory overflow-x-auto overflow-y-hidden"
               role="list" aria-label="Personagens da companhia">
               {personagens.map((p) => (
-                <CartaoGrupo key={p.id} p={p} onAbrir={abrirFicha} prioridade={p.id === personagens[0]?.id} />
+                <CartaoGrupo key={p.id} p={p} onAbrir={abrirFicha} prioridade={p.id === personagens[0]?.id}
+                  destaqueNovo={destaquePersonagens.has(p.id)} />
               ))}
             </div>
           </div>
         ) : (
-          <div key={selecionado.id} className="entrar-ficha grid gap-4 lg:grid-cols-[255px_minmax(0,1fr)_300px]">
+          <div key={selecionado.id} className="entrar-ficha grid gap-4 lg:grid-cols-[250px_minmax(0,1fr)_290px] xl:grid-cols-[300px_minmax(0,1fr)_340px] xl:gap-6 2xl:grid-cols-[330px_minmax(0,1fr)_370px]">
             <aside>
               {/* Apresentação grande no mesmo padrão da referência: arte
                   sangrando sem moldura, cintura pra cima com a arma, e
                   nível/nome/barras sobrepostos na base */}
-              <div className="relative aspect-[4/5] w-full overflow-hidden bg-[#08141d] sm:aspect-[3/4] lg:aspect-auto lg:h-[560px]">
+              <div className="relative aspect-square w-full overflow-hidden bg-[#08141d] sm:aspect-[16/10] lg:aspect-auto lg:h-[560px] xl:h-[640px]">
                 <RetratoPersonagem p={selecionado} prioridade className="absolute inset-0 h-full w-full" />
                 <span className="absolute inset-0 bg-[linear-gradient(180deg,rgba(5,13,20,0.18)_0%,transparent_22%,transparent_50%,rgba(5,13,20,0.55)_78%,rgba(5,13,20,0.92)_100%)]" aria-hidden />
                 <BotaoFoto p={selecionado} acao={acao} />
@@ -4934,9 +5703,10 @@ export function App() {
                   {[selecionado.raca, selecionado.papel === "principal" ? "Personagem principal" : "Aliado"]
                     .filter(Boolean).join(" · ")}
                 </p>
-                {(selecionado.origem || selecionado.devocao || selecionado.alinhamento || selecionado.tamanho) && (
+                {(selecionado.sexo || selecionado.origem || selecionado.devocao || selecionado.alinhamento || selecionado.tamanho) && (
                   <p className="text-sm text-[var(--dim)]">
                     {[
+                      selecionado.sexo && `Sexo: ${selecionado.sexo}`,
                       selecionado.origem && `Origem: ${selecionado.origem}`,
                       selecionado.devocao && `Devoção: ${selecionado.devocao}`,
                       selecionado.alinhamento,
@@ -4969,24 +5739,26 @@ export function App() {
                   </button>
                 </span>
               </div>
+              <BotaoGerarArtesPendentes p={selecionado} acao={acao} />
               <p className="mt-2 text-xs text-[var(--dim)]">
                 {selecionado.retratoUrl
-                  ? "Foto na ficha — toque na câmera do retrato para trocar."
-                  : "Retrato em arte simples clássica de Tormenta gerado por raça, classe e aparência — toque na câmera para pôr uma foto."}
+                  ? "Foto/retrato na ficha — toque na câmera do retrato para trocar. Foto enviada por você tem prioridade."
+                  : "Sem retrato/foto definido ainda — o desenho provisório não conta como arte final. O retrato está gerando automaticamente no molde obrigatório; ou toque na câmera para pôr uma foto sua."}
               </p>
 
               <div className="mt-4 hidden lg:block">
-                <MenuSecoes aba={aba} onEscolher={setAba} />
+                <MenuSecoes aba={aba} onEscolher={setAba} novidades={novidadesPorAba} />
               </div>
             </aside>
 
             <section className="min-w-0" aria-label={`Ficha de ${selecionado.nome}`}>
               <div className="mb-3 lg:hidden">
-                <MenuSecoes aba={aba} onEscolher={setAba} />
+                <MenuSecoes aba={aba} onEscolher={setAba} novidades={novidadesPorAba} />
               </div>
-              <div key={`${selecionado.id}-${aba}`} className="entrar-ficha painel-jrpg p-3 sm:p-5">
+              <div key={`${selecionado.id}-${aba}`} className="entrar-ficha painel-jrpg p-3 sm:p-5 xl:p-6">
                 {aba === "status" && <StatusTab p={selecionado} />}
                 {aba === "atributos" && <AtributosTab p={selecionado} />}
+                {aba === "efeitos" && <EfeitosTab p={selecionado} acao={acao} />}
                 {aba === "historia" && <HistoriaTab p={selecionado} abrir={setModal} />}
                 {aba === "inventario" && <InventarioTab p={selecionado} acao={acao} abrirWiki={abrirWiki} />}
                 {aba === "wiki" && <WikiItensTab p={selecionado} acao={acao} buscaInicial={wikiBusca} />}
@@ -5011,7 +5783,7 @@ export function App() {
       </main>
 
       <footer className="barra-inferior fixed inset-x-0 bottom-0 z-30 pb-safe">
-        <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center gap-x-5 gap-y-1 px-4 py-2.5 text-sm sm:px-6">
+        <div className="mx-auto flex w-full max-w-[1680px] flex-wrap items-center gap-x-5 gap-y-1 px-4 py-2.5 text-sm sm:px-6 xl:px-10">
           <span className="inline-flex items-center gap-1.5 tabular-nums">
             <IconePixel nome="hud-dinheiro" size={20} /> {fmt(totalTO)} TO
             <span className="text-[var(--dim)]">do grupo</span>
@@ -5030,7 +5802,7 @@ export function App() {
           )}
           {tela === "ficha" && personagens.length > 0 && (
             <button type="button" onClick={() => setTela("grupo")}
-              className="ml-auto inline-flex min-h-9 items-center gap-1.5 px-2 font-light tracking-wide text-[#cfe6ec] hover:text-white">
+              className="ml-auto inline-flex min-h-11 items-center gap-1.5 px-2 font-light tracking-wide text-[#cfe6ec] hover:text-white sm:min-h-9">
               <IconePixel nome="hud-seta" size={16} className="-scale-x-100" /> Voltar ao grupo
             </button>
           )}
