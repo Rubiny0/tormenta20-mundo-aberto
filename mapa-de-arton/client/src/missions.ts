@@ -1,6 +1,13 @@
-// Missões secundárias do Mural: só as 34 do documento do jogador
-// "Aventuras Adaptadas para Tormenta RPG" (níveis 1–14), passadas por NPCs
-// ou pegas no mural. As aventuras dos livros Só Aventuras vol. 1–4 NÃO são
+// Missões secundárias do Mural: as 34 do documento do jogador
+// "Aventuras Adaptadas para Tormenta RPG" (níveis 1–14), as 6 da série
+// gratuita "Aventuras Breves" da Jambô Editora (níveis 1 e 4) e
+// "A Voz das Marés", aventura introdutória nível 1 do Kit Introdutório
+// gratuito de Tormenta20 da Jambô, "Barganhas Profanas", aventura
+// homebrew níveis 5–7 cujo PDF o jogador anexou, e as 10 aventuras da
+// campanha seriada "Duelo de Dragões" da Revista Tormenta20 (coleção
+// completa, edições 01–20, níveis 1–20; PDFs na biblioteca da
+// campanha) — 62 cartazes no total, passadas por
+// NPCs ou pegas no mural. As aventuras dos livros Só Aventuras vol. 1–4 NÃO são
 // cartazes: são missões principais que acontecem espontaneamente pelo
 // mundo, introduzidas pelo mestre (regra da mesa; ver prompt.ts).
 // Só entra aqui o que o contratante anunciaria no cartaz: título, nível
@@ -9,11 +16,17 @@
 // estão neste arquivo de propósito — o jogador não lê spoiler no mural.
 // `placeId` é o mural onde o cartaz aparece (sugestão temática de mesa; o
 // mestre pode anunciar o mesmo cartaz em qualquer cidade).
+// O Covil da Serpente NÃO é cartaz deste mural: é a campanha principal
+// atual do jogador (MAIN_CAMPAIGN abaixo), com destaque próprio no mapa
+// e na aba Missões — os 62 cartazes secundários continuam os mesmos.
 export type Difficulty = "Fácil" | "Média" | "Difícil" | "Mortal";
+
+export type MissionSource = "adaptadas" | "breves" | "kit" | "homebrew" | "revista";
 
 export interface BoardMission {
   id: string;
-  n: number; // número no documento do jogador
+  n: number; // número no documento do jogador (adaptadas) ou na série (breves)
+  source?: MissionSource; // ausente = aventuras adaptadas
   title: string;
   levelMin: number;
   levelMax: number;
@@ -23,7 +36,39 @@ export interface BoardMission {
   objective: string;
   reward: string;
   placeId: string;
+  seriesNote?: string; // campanha seriada (Revista Tormenta20): parte/edição
 }
+
+
+// ── Campanha principal atual do jogador: O Covil da Serpente ─────────────
+// Campanha diferenciada, imersiva e de mistério colossal, criada pelo
+// jogador sobre seis origens contraditórias da Serpente. Não é cartaz do
+// Mural (não entra em BOARD_MISSIONS): aparece em destaque no mapa e na
+// aba Missões, e ao ativar vira alfinete de missão principal no Covil
+// (boardMissionId = MAIN_CAMPAIGN.id, que a aba Missões rotula
+// "principal"). A verdade sobre a Serpente é mistério a descobrir
+// jogando — nada aqui revela qual origem é a certa.
+export const MAIN_CAMPAIGN = {
+  id: "campanha-covil-da-serpente",
+  title: "O Covil da Serpente",
+  placeId: "covil-da-serpente",
+  tagline: "Seis verdades, uma fenda colossal — e um coração enterrado batendo sob a mata.",
+  objective: "Descer ao Covil, enfrentar os cultos rivais e descobrir jogando qual das seis origens da Serpente é a verdade.",
+  truths: [
+    "Ela era a deusa original da força e da submissão — e Tauron a derrubou.",
+    "Ela é apenas um aspecto de Tauron.",
+    "Ela foi Obassa, esposa de Galron (líder dos eiradaan e ex-babá de Lena): virou cobra, acasalou com dinossauros e deu à luz as primeiras dragoas-caçadoras.",
+    "Tauron é que é um aspecto dela.",
+    "As Divinas Serpentes são uma raça extraplanar do reino de Tauron — e esta, de tão famosa, passou a ser cultuada como deusa menor.",
+    "Tauron era o original — e ela tentou usurpar o lugar dele.",
+  ],
+  hooks: [
+    { title: "A aldeia dos sinos", text: "A aldeia próxima acordou com todos os sinos tocando sozinhos e os animais ajoelhados, virados para a fenda." },
+    { title: "Os cultos em marcha", text: "Cultistas de Tauron e sacerdotisas da Serpente marcham para o Covil — cada lado jurando que a verdade é a sua, e dispostos a matar por ela." },
+    { title: "A escama que pulsa", text: "Uma escama do tamanho de um escudo, ainda quente, com seis símbolos em círculo, pulsa no ritmo do coração enterrado — e a cada batida um símbolo brilha mais forte, como se o Covil estivesse votando." },
+  ],
+  note: "Campanha principal atual — O Covil da Serpente (mistério colossal; não é cartaz do Mural). Seis origens contraditórias da Serpente: (1) deusa original da força e da submissão derrubada por Tauron; (2) aspecto de Tauron; (3) Obassa, esposa de Galron, virada cobra que acasalou com dinossauros e gerou as primeiras dragoas-caçadoras; (4) Tauron é aspecto dela; (5) Divina Serpente extraplanar do reino de Tauron cultuada como deusa menor; (6) Tauron original, ela tentou usurpar o lugar dele. A verdade se descobre jogando. Ganchos: aldeia dos sinos, cultos de Tauron e da Serpente em marcha, escama com seis símbolos pulsando.",
+} as const;
 
 export const BOARD_MISSIONS: BoardMission[] = [
   { id: "cripta-de-khorval", n: 1, title: "A Cripta de Khorval", levelMin: 1, levelMax: 3, difficulty: "Média", sessions: "1 sessão", placeId: "zakharov",
@@ -162,4 +207,150 @@ export const BOARD_MISSIONS: BoardMission[] = [
     hook: "Uma cidade espelhada aparece no horizonte ao anoitecer. Quem entra vê a si mesmo vivendo uma vida diferente.",
     objective: "Atravessar a cidade espelhada e encontrar a saída.",
     reward: "3.500 PO, Escudo Pesado +2 (4.000 PO) e 3.800 XP." },
+
+  // ── Aventuras Breves (Jambô Editora) ───────────────────────────────────
+  // Ganchos em palavras próprias, só com o que o contratante anunciaria:
+  // antagonista e reviravolta continuam segredo do mestre.
+  { id: "breves-ataque-dos-goblins", n: 1, source: "breves", title: "O Ataque dos Goblins", levelMin: 1, levelMax: 1, difficulty: "Fácil", sessions: "aventura breve", placeId: "caverna-dos-goblins",
+    hook: "Goblins assaltantes vêm atacando viajantes na mata perto de uma vila do Reinado. A autoridade local procura quem siga o rastro deles.",
+    objective: "Rastrear os goblins até o esconderijo na mata e acabar com os assaltos.",
+    reward: "A combinar com a autoridade local." },
+  { id: "breves-capturados-pelos-puristas", n: 2, source: "breves", title: "Capturados pelos Puristas", levelMin: 1, levelMax: 1, difficulty: "Média", sessions: "aventura breve", placeId: "fazenda-abandonada",
+    hook: "Uma célula purista infiltrada anda capturando gente no interior. Quem acorda preso na fazenda abandonada precisa escapar por conta própria.",
+    objective: "Escapar do cativeiro purista e sair vivo da fazenda.",
+    reward: "Sem pagamento em dinheiro: a liberdade — e pistas de uma conspiração." },
+  { id: "breves-cripta-da-cavaleira", n: 3, source: "breves", title: "A Cripta da Cavaleira Esquecida", levelMin: 1, levelMax: 1, difficulty: "Média", sessions: "aventura breve", placeId: "vila-de-oricalco",
+    hook: "Na Vila de Oricalco, interior de Aslothia, mineiros mortos se ergueram. A vila precisa de quem desça à mina e descubra o que está acontecendo.",
+    objective: "Investigar a Mina de Oricalco e pôr fim aos mortos que se erguem.",
+    reward: "T$ 30 e 4 bálsamos restauradores." },
+  { id: "breves-templo-do-deus-dragao", n: 4, source: "breves", title: "O Templo do Deus Dragão", levelMin: 1, levelMax: 1, difficulty: "Fácil", sessions: "aventura breve", placeId: "templo-deus-dragao",
+    hook: "Kobolds pacíficos vizinhos a uma vila saquearam ferramentas de escavação. Por trás disso, um templo antigo enterrado está sendo desenterrado.",
+    objective: "Resolver o saque das ferramentas e explorar o templo em escavação.",
+    reward: "O tesouro do templo, para quem o alcançar." },
+  { id: "breves-grande-roubo-do-cassino", n: 5, source: "breves", title: "O Grande Roubo do Cassino", levelMin: 4, levelMax: 4, difficulty: "Média", sessions: "aventura breve", placeId: "cassino-jatenour",
+    hook: "Em Ahlen, um item mágico guardado na sala segura do Cassino Jatenour vai a leilão. Um contato procura quem o tire de lá antes da venda.",
+    objective: "Infiltrar o Cassino Jatenour e tirar o item mágico da sala segura antes do leilão.",
+    reward: "Parte do valor do item — comissão do contato, negociável." },
+  { id: "breves-sussurros-carmesins", n: 6, source: "breves", title: "Sussurros Carmesins", levelMin: 4, levelMax: 4, difficulty: "Média", sessions: "aventura breve", placeId: "vila-de-loydd",
+    hook: "Nos feudos de Trebuck, uma fidalga contrata aventureiros para investigar o desaparecimento do filho, visto por último a caminho da distante Vila de Loydd.",
+    objective: "Ir à Vila de Loydd e descobrir o que aconteceu com o filho da fidalga.",
+    reward: "100 TO por aventureiro." },
+
+  // ── Kit Introdutório de Tormenta20 (Jambô Editora, gratuito) ───────────
+  { id: "kit-voz-das-mares", n: 1, source: "kit", title: "A Voz das Marés", levelMin: 1, levelMax: 1, difficulty: "Fácil", sessions: "aventura introdutória", placeId: "nova-malpetrim",
+    hook: "Em Nova Malpetrim, uma briga de taverna chama a atenção de um sujeito misterioso, que procura quem recupere um objeto para ele — a jornada leva até a Velha Malpetrim.",
+    objective: "Recuperar o objeto pedido pelo contratante, viajando de Nova Malpetrim até a Velha Malpetrim.",
+    reward: "A combinar com o contratante." },
+
+  // ── Homebrew (PDF anexado pelo jogador, na biblioteca da campanha) ─────
+  { id: "homebrew-barganhas-profanas", n: 1, source: "homebrew", title: "Barganhas Profanas", levelMin: 5, levelMax: 7, difficulty: "Difícil", sessions: "aventura homebrew", placeId: "vilarejo-percyval",
+    hook: "Um nobre de Yuvalin procura escolta para viajar até um vilarejo de Ahlen e fechar um acordo comercial de madeira e minérios. No destino, coisas estranhas vêm acontecendo — e ninguém quer falar sobre isso.",
+    objective: "Escoltar o nobre de Yuvalin até o Vilarejo de Lorde Percyval, em Ahlen, e garantir que o acordo comercial seja fechado.",
+    reward: "A combinar com o contratante." },
+
+  // ── Revista Tormenta20: campanha seriada "Duelo de Dragões" ───────────
+  // Coleção completa anexada pelo jogador (edições 01–20, PDFs na
+  // biblioteca da campanha), em sequência: parte = número da edição.
+  // Gancho/objetivo só com o que o contratante anunciaria, sem spoiler
+  // de antagonista ou reviravolta; recompensa a combinar.
+  { id: "revista-01-inverno-inesperado", n: 1, source: "revista", title: "Inverno Inesperado", levelMin: 1, levelMax: 1, difficulty: "Fácil", sessions: "campanha seriada", placeId: "selentine",
+    seriesNote: "Duelo de Dragões — parte 1 · Revista Tormenta20, edição 01",
+    hook: "Em Selentine, Deheon, um inverno chegou cedo e severo demais. Uma caravana de vidreiros procura escolta para atravessar o frio.",
+    objective: "Escoltar a caravana de vidreiros de Selentine em meio ao inverno inesperado.",
+    reward: "A combinar com o contratante." },
+  { id: "revista-02-chama-na-escarcha", n: 2, source: "revista", title: "Uma Chama na Escarcha", levelMin: 2, levelMax: 2, difficulty: "Média", sessions: "campanha seriada", placeId: "acampamento-pesquisa-uivantes",
+    seriesNote: "Duelo de Dragões — parte 2 · Revista Tormenta20, edição 02",
+    hook: "Na fronteira das Montanhas Uivantes, um acampamento de pesquisa precisa de ajuda — e de quem recupere registros perdidos no frio.",
+    objective: "Ajudar o acampamento de pesquisa e recuperar os registros perdidos na escarcha.",
+    reward: "A combinar com o contratante." },
+  { id: "revista-03-maldicao-algida", n: 3, source: "revista", title: "Maldição Álgida", levelMin: 3, levelMax: 3, difficulty: "Média", sessions: "campanha seriada", placeId: "acampamento-pesquisa-uivantes",
+    seriesNote: "Duelo de Dragões — parte 3 · Revista Tormenta20, edição 03",
+    hook: "Do acampamento nas Montanhas Uivantes à Terra dos Pequenos: um aliado sofre uma maldição de frio, e a cura passa por ajudar os hynne contra saqueadores.",
+    objective: "Buscar a cura para a maldição de frio do aliado, ajudando os hynne da Terra dos Pequenos contra os saqueadores.",
+    reward: "A combinar com o contratante." },
+  { id: "revista-04-resposta-fria", n: 4, source: "revista", title: "Resposta Fria", levelMin: 4, levelMax: 4, difficulty: "Média", sessions: "campanha seriada", placeId: "vardugg",
+    seriesNote: "Duelo de Dragões — parte 4 · Revista Tormenta20, edição 04",
+    hook: "Nas Uivantes, perto da vila de Vardugg, procura-se gelo eterno para um experimento — mas há quem também queira o minério.",
+    objective: "Buscar gelo eterno perto de Vardugg para o experimento, lidando com quem também quer o minério.",
+    reward: "A combinar com o contratante." },
+  { id: "revista-05-vibora-enjaulada", n: 5, source: "revista", title: "Víbora Enjaulada", levelMin: 5, levelMax: 5, difficulty: "Média", sessions: "campanha seriada", placeId: "villent",
+    seriesNote: "Duelo de Dragões — parte 5 · Revista Tormenta20, edição 05",
+    hook: "Em Villent, na fronteira com a Supremacia Purista, uma cavaleira desapareceu em território purista. Procura-se quem a resgate.",
+    objective: "Resgatar a cavaleira desaparecida em território purista, a partir de Villent.",
+    reward: "A combinar com o contratante." },
+  { id: "revista-06-promessas-na-brisa", n: 6, source: "revista", title: "Promessas Sopradas na Brisa", levelMin: 6, levelMax: 6, difficulty: "Média", sessions: "campanha seriada", placeId: "castelo-monteclaro",
+    seriesNote: "Duelo de Dragões — parte 6 · Revista Tormenta20, edição 06",
+    hook: "No Castelo Monteclaro, em Svalas, sede de uma ordem de cavaleiros voadores, é preciso consertar um item essencial para a jornada.",
+    objective: "Visitar o Castelo Monteclaro e conseguir o conserto do item essencial.",
+    reward: "A combinar com o contratante." },
+  { id: "revista-07-sombra-do-deus-dragao", n: 7, source: "revista", title: "Sombra do Deus Dragão", levelMin: 7, levelMax: 7, difficulty: "Difícil", sessions: "campanha seriada", placeId: "caverna-de-svalas",
+    seriesNote: "Duelo de Dragões — parte 7 · Revista Tormenta20, edição 07",
+    hook: "Em Svalas, uma caverna perigosa ligada a um culto espera exploradores. Masmorra clássica: entrar é fácil, sair é outra história.",
+    objective: "Explorar a caverna de Svalas ligada ao culto e voltar vivo.",
+    reward: "A combinar com o contratante." },
+  { id: "revista-08-aguas-turvas", n: 8, source: "revista", title: "Águas Turvas", levelMin: 8, levelMax: 8, difficulty: "Difícil", sessions: "campanha seriada", placeId: "ermos-purpuras",
+    seriesNote: "Duelo de Dragões — parte 8 · Revista Tormenta20, edição 08",
+    hook: "Pelos Ermos Púrpuras e pelo Rio dos Deuses, um navio fluvial ruma a Sckharshantallas — com piratas e tempestades pelo caminho.",
+    objective: "Viajar de navio fluvial rumo a Sckharshantallas, enfrentando piratas e tempestades.",
+    reward: "A combinar com o contratante." },
+  { id: "revista-09-ultimo-sorriso", n: 9, source: "revista", title: "O Último Sorriso", levelMin: 8, levelMax: 8, difficulty: "Difícil", sessions: "campanha seriada", placeId: "fross",
+    seriesNote: "Duelo de Dragões — parte 9 · Revista Tormenta20, edição 09 · nível impresso 8, a sequência sugere 9",
+    hook: "Em Fross, a Cidade dos Dois Portos, pertences foram confiscados pelo chefão do crime local. Procura-se quem os recupere.",
+    objective: "Recuperar os pertences confiscados pelo chefão do crime de Fross.",
+    reward: "A combinar com o contratante." },
+  { id: "revista-10-castelo-escarlate", n: 10, source: "revista", title: "Castelo Escarlate", levelMin: 10, levelMax: 10, difficulty: "Difícil", sessions: "campanha seriada", placeId: "castelo-escarlate",
+    seriesNote: "Duelo de Dragões — parte 10 · Revista Tormenta20, edição 10",
+    hook: "No Feudo de Tyros, em Trebuck, na fronteira com Sckharshantallas, a passagem para o Reino do Dragão depende de investigar cultistas e um suposto dragão fantasma no Castelo Escarlate.",
+    objective: "Investigar os cultistas e o suposto dragão fantasma do Castelo Escarlate para garantir passagem para Sckharshantallas.",
+    reward: "A combinar com o contratante." },
+  { id: "revista-11-bruma-ardente", n: 11, source: "revista", title: "Bruma Ardente", levelMin: 11, levelMax: 11, difficulty: "Difícil", sessions: "campanha seriada", placeId: "thenarallan",
+    seriesNote: "Duelo de Dragões — parte 11 · Revista Tormenta20, edição 11",
+    hook: "Em Thenarallan, já em Sckharshantallas, a chegada ao Reino do Dragão acontece em meio a um movimento revolucionário e à rivalidade entre duas princesas.",
+    objective: "Chegar a Sckharshantallas por Thenarallan, lidando com o movimento revolucionário e a rivalidade das princesas.",
+    reward: "A combinar com o contratante." },
+  { id: "revista-12-casa-oculta", n: 12, source: "revista", title: "A Casa Oculta", levelMin: 12, levelMax: 12, difficulty: "Difícil", sessions: "campanha seriada", placeId: "lago-allinthonarid",
+    seriesNote: "Duelo de Dragões — parte 12 · Revista Tormenta20, edição 12",
+    hook: "No Lago Allinthonarid, em Sckharshantallas, druidas de uma casa oculta no lago pedem ajuda — e as plantações do reino precisam de proteção.",
+    objective: "Ajudar os druidas da casa oculta do Lago Allinthonarid e proteger as plantações do reino.",
+    reward: "A combinar com o contratante." },
+  { id: "revista-13-ninho-calido", n: 13, source: "revista", title: "Ninho Cálido", levelMin: 13, levelMax: 13, difficulty: "Mortal", sessions: "campanha seriada", placeId: "khershandallas",
+    seriesNote: "Duelo de Dragões — parte 13 · Revista Tormenta20, edição 13",
+    hook: "Em Khershandallas, Sckharshantallas, uma dragoa foi avistada no reino. As princesas pedem a caçada — com ordens conflitantes.",
+    objective: "Caçar a dragoa avistada em Khershandallas a pedido das princesas, lidando com as ordens conflitantes.",
+    reward: "A combinar com o contratante." },
+  { id: "revista-14-contos-de-durtras", n: 14, source: "revista", title: "Contos de Durtras", levelMin: 14, levelMax: 14, difficulty: "Mortal", sessions: "campanha seriada", placeId: "durtras",
+    seriesNote: "Duelo de Dragões — parte 14 · Revista Tormenta20, edição 14",
+    hook: "Em Durtras, coração político de Sckharshantallas, a audiência com o Dragão-Rei demora — e casos na capital esperam resolução enquanto isso.",
+    objective: "Aguardar a audiência com o Dragão-Rei resolvendo casos em Durtras.",
+    reward: "A combinar com o contratante." },
+  { id: "revista-15-fortaleza-sanguinaria", n: 15, source: "revista", title: "Fortaleza Sanguinária", levelMin: 15, levelMax: 15, difficulty: "Mortal", sessions: "campanha seriada", placeId: "forte-curanthor",
+    seriesNote: "Duelo de Dragões — parte 15 · Revista Tormenta20, edição 15",
+    hook: "No Forte Curanthor, junto às Montanhas Sanguinárias, é hora de treinar com a Lança de Sckharshantallas e invadir a fortaleza-covil do culto.",
+    objective: "Treinar com a Lança de Sckharshantallas no Forte Curanthor e invadir a fortaleza-covil do culto nas Montanhas Sanguinárias.",
+    reward: "A combinar com o contratante." },
+  { id: "revista-16-coroa-de-fogo", n: 16, source: "revista", title: "Coroa de Fogo", levelMin: 16, levelMax: 16, difficulty: "Mortal", sessions: "campanha seriada", placeId: "ghallystrix",
+    seriesNote: "Duelo de Dragões — parte 16 · Revista Tormenta20, edição 16",
+    hook: "Em Ghallystrix, capital de Sckharshantallas, intriga palaciana cerca o Dia do Tributo, quando a pesquisa do inverno será apresentada ao Dragão-Rei.",
+    objective: "Atravessar a intriga palaciana de Ghallystrix e apresentar a pesquisa do inverno ao Dragão-Rei no Dia do Tributo.",
+    reward: "A combinar com o contratante." },
+  { id: "revista-17-rei-rainha-intruso", n: 17, source: "revista", title: "O Rei, A Rainha e O Intruso", levelMin: 17, levelMax: 17, difficulty: "Mortal", sessions: "campanha seriada", placeId: "montanhas-uivantes",
+    seriesNote: "Duelo de Dragões — parte 17 · Revista Tormenta20, edição 17",
+    hook: "Nas Montanhas Uivantes, refugiados e velhos aliados se reúnem — e o acampamento precisa de defesa enquanto dragões-reais se enfrentam nos céus.",
+    objective: "Reunir refugiados e velhos aliados e defender o acampamento nas Montanhas Uivantes.",
+    reward: "A combinar com o contratante." },
+  { id: "revista-18-das-nuvens-para-o-mar", n: 18, source: "revista", title: "Das Nuvens Para o Mar", levelMin: 18, levelMax: 18, difficulty: "Mortal", sessions: "campanha seriada", placeId: "castelo-monteclaro",
+    seriesNote: "Duelo de Dragões — parte 18 · Revista Tormenta20, edição 18",
+    hook: "Do Castelo Monteclaro, em Svalas, a Khubar, o Reino Arquipélago: é preciso buscar o sopro de dois Dragões-Reais para carregar um artefato essencial.",
+    objective: "Buscar o sopro de dois Dragões-Reais, de Svalas a Khubar, para carregar o artefato essencial.",
+    reward: "A combinar com o contratante." },
+  { id: "revista-19-trevas-alem-da-floresta", n: 19, source: "revista", title: "As Trevas Jazem Além da Floresta", levelMin: 19, levelMax: 19, difficulty: "Mortal", sessions: "campanha seriada", placeId: "floresta-escamas-verdes",
+    seriesNote: "Duelo de Dragões — parte 19 · Revista Tormenta20, edição 19",
+    hook: "Na Floresta das Escamas Verdes, em Sambúrdia, e no Pântano dos Vermes, a busca por mais dois sopros atravessa os domínios da Dragoa-Rainha e do Dragão-Rei das Trevas.",
+    objective: "Desbravar a Floresta das Escamas Verdes e o Pântano dos Vermes em busca de mais dois sopros.",
+    reward: "A combinar com o contratante." },
+  { id: "revista-20-duelo-de-dragoes", n: 20, source: "revista", title: "Duelo de Dragões", levelMin: 20, levelMax: 20, difficulty: "Mortal", sessions: "campanha seriada · final", placeId: "montanhas-uivantes",
+    seriesNote: "Duelo de Dragões — parte 20, final da campanha · Revista Tormenta20, edição 20",
+    hook: "Nas Montanhas Uivantes, chegou a hora de reunir aliados para o ataque derradeiro contra a era glacial que ameaça Arton.",
+    objective: "Reunir aliados e partir para o ataque derradeiro nas Montanhas Uivantes.",
+    reward: "A combinar com o contratante." },
 ];

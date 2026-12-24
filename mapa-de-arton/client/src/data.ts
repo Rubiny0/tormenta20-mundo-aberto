@@ -5,6 +5,30 @@
 // Lamnor só mostra a costa norte na borda sul; Vectora deriva pelo céu.
 // Escala: a escala gráfica impressa no mapa marca 1.000 km em ~189 unidades,
 // ou seja ~5,3 km por unidade.
+// Os locais das Aventuras Breves (série gratuita da Jambô Editora) entram
+// como vilas/masmorras/locais de aventura sobre este mesmo mapa, nas regiões
+// indicadas por cada aventura (Aslothia, Ahlen, Trebuck e interior do
+// Reinado), com ícone pixel-art próprio — sem redesenhar o mapa de fundo.
+// Nova Malpetrim e Velha Malpetrim (Kit Introdutório gratuito da Jambô,
+// "A Voz das Marés") entram do mesmo jeito, na costa de Fortuna, sobre o
+// ponto de Malpetrim impresso no mapa. O Vilarejo de Lorde Percyval
+// ("Barganhas Profanas", aventura homebrew cujo PDF o jogador anexou e
+// está na biblioteca da campanha) entra do mesmo jeito, em Ahlen. Os
+// locais da campanha seriada "Duelo de Dragões" (Revista Tormenta20,
+// edições anexadas pelo jogador, PDFs na biblioteca da campanha) entram
+// do mesmo jeito nas suas regiões: Selentine e Villent (Deheon),
+// fronteira e vila das Uivantes, Castelo Monteclaro e caverna (Svalas),
+// Ermos Púrpuras e Rio dos Deuses, Fross (Petrynia), Khershandallas,
+// Thenarallan, Lago Allinthonarid, Durtras e Ghallystrix
+// (Sckharshantallas), Castelo Escarlate (Tyros, Trebuck), Forte
+// Curanthor e Montanhas Sanguinárias, Terra dos Pequenos (Khubar) e
+// Floresta das Escamas Verdes (Sambúrdia) com o Pântano dos Vermes.
+// O Covil da Serpente é a campanha principal atual criada pelo jogador:
+// fica sobre a área impressa "O covil da Divina Serpente" do mapa, na
+// ilha de Galrasia (x132, y730), com pino em destaque (featured) e ficha
+// com as seis verdades contraditórias da Serpente — a verdade é mistério
+// a descobrir jogando.
+import type { IconName } from "./sprites";
 export const KM_PER_UNIT = 5.3;
 export const MAP_W = 1000;
 export const MAP_H = 853;
@@ -16,7 +40,9 @@ export interface Place {
   name: string;
   epithet: string;
   region: Region;
-  kind: "reino" | "cidade" | "região" | "perigo";
+  kind: "reino" | "cidade" | "região" | "perigo" | "vila" | "masmorra" | "local de aventura";
+  icon?: IconName; // ícone pixel-art próprio (locais de aventura)
+  source?: string; // fonte exibida na ficha (padrão: O Mundo de Arton)
   x: number;
   y: number;
   capital?: string;
@@ -27,6 +53,7 @@ export interface Place {
   gods?: string;
   description: string;
   major?: boolean;
+  featured?: boolean; // campanha principal atual: pino e ficha em destaque
 }
 
 export const PLACES: Place[] = [
@@ -90,7 +117,7 @@ export const PLACES: Place[] = [
     ruler: "Beldrad Isontorn", gods: "Allihanna, Khalmyr, Wynna",
     description: "A maior produção agrícola do Reinado: enormes fazendas e uma grande extensão florestal. Allihanna é a deusa mais popular, e clérigos e druidas têm voz forte no reino." },
   { id: "sckharshantallas", name: "Sckharshantallas", epithet: "O Reino do Dragão", region: "Reinado", kind: "reino", x: 758, y: 262,
-    capital: "Ghallistryx", cities: "Khershandallas",
+    capital: "Ghallystrix", cities: "Khershandallas, Durtras, Thenarallan",
     terrain: "Terras quentes sob a sombra de um dragão", climate: "Quente",
     ruler: "Sckhar, o dragão", gods: "Megalokk, Keenn, Khalmyr, Sckhar",
     description: "Governado por Sckhar, um dragão antigo e poderoso, sem Conselho que o limite. O povo vive com conforto — e ninguém ousa imaginar as consequências se Sckhar decidir fazer guerra ao resto do Reinado." },
@@ -129,6 +156,159 @@ export const PLACES: Place[] = [
     gods: "Wynna, Tanna-Toh, Valkaria",
     description: "A cidade voadora dos magos, suspensa sobre as nuvens, alcançável por balões e magia. Ela deriva pelo céu do Reinado seguindo sua rota (o mapa da página 119 traz a nota “Rota de Vectora”) — o círculo marca onde ela está agora na sua campanha, e o mestre pode movê-la. Mercados de itens mágicos, guildas arcanas e segredos em cada beco — quem sobe a Vectora raramente volta igual." },
 
+  // ── Locais das Aventuras Breves (Jambô Editora) ────────────────────────
+  { id: "caverna-dos-goblins", name: "Caverna dos Goblins", epithet: "Refúgio de assaltantes na mata", region: "Reinado", kind: "masmorra", icon: "dagger", x: 505, y: 645,
+    terrain: "Mata fechada perto de uma vila do Reinado", climate: "Temperado",
+    source: "Aventuras Breves nº 01 — O Ataque dos Goblins (Jambô Editora).",
+    description: "Uma caverna escondida na mata, perto de uma vila do Reinado que vem sofrendo assaltos de goblins nas estradas. A autoridade local procura quem rastreie os saqueadores até o esconderijo deles." },
+  { id: "fazenda-abandonada", name: "Fazenda Abandonada", epithet: "Cativeiro purista", region: "Reinado", kind: "local de aventura", icon: "key", x: 545, y: 525,
+    terrain: "Terras de fazenda vazias no interior do Reinado", climate: "Temperado",
+    source: "Aventuras Breves nº 02 — Capturados pelos Puristas (Jambô Editora).",
+    description: "Uma fazenda abandonada no interior, usada em segredo por uma célula purista infiltrada. Quem cai nas mãos deles acorda preso aqui — e precisa achar um jeito de escapar." },
+  { id: "vila-de-oricalco", name: "Vila de Oricalco", epithet: "Vila mineira de Aslothia", region: "Reinado", kind: "vila", icon: "house", x: 640, y: 505,
+    terrain: "Interior de Aslothia, perto da mina", climate: "Temperado",
+    source: "Aventuras Breves nº 03 — A Cripta da Cavaleira Esquecida (Jambô Editora).",
+    description: "Vila mineira no interior de Aslothia. Mineiros mortos se ergueram recentemente, e ninguém na vila entende o porquê — a mina precisa ser investigada." },
+  { id: "mina-de-oricalco", name: "Mina de Oricalco", epithet: "A mina da vila de Oricalco", region: "Reinado", kind: "masmorra", icon: "pickaxe", x: 626, y: 476,
+    terrain: "Galerias de mina em Aslothia", climate: "Frio e úmido nas profundezas",
+    source: "Aventuras Breves nº 03 — A Cripta da Cavaleira Esquecida (Jambô Editora).",
+    description: "A mina que sustenta a Vila de Oricalco. Desde que mineiros mortos começaram a se erguer, os trabalhos pararam e ninguém quer descer às galerias." },
+  { id: "templo-deus-dragao", name: "Templo do Deus Dragão", epithet: "Templo antigo em escavação", region: "Reinado", kind: "masmorra", icon: "gemRed", x: 718, y: 302,
+    terrain: "Ruínas enterradas perto de uma vila e de kobolds pacíficos", climate: "Quente",
+    source: "Aventuras Breves nº 04 — O Templo do Deus Dragão (Jambô Editora).",
+    description: "Um templo antigo enterrado, sendo desenterrado aos poucos. Uma vila vizinha acusa kobolds pacíficos de saquear ferramentas de escavação — e o tesouro do templo atrai todo tipo de interessado." },
+  { id: "cassino-jatenour", name: "Cassino Jatenour", epithet: "A casa de jogos de Ahlen", region: "Reinado", kind: "local de aventura", icon: "goblet", x: 416, y: 652,
+    terrain: "Salões de jogo e sala segura em Ahlen", climate: "Subtropical",
+    gods: "Nimb, Hyninn",
+    source: "Aventuras Breves nº 05 — O Grande Roubo do Cassino (Jambô Editora).",
+    description: "Cassino de Ahlen, reino da intriga, onde um item mágico guardado na sala segura vai a leilão. Gente poderosa joga — e vigia — cada mesa da casa." },
+  { id: "vila-de-loydd", name: "Vila de Loydd", epithet: "Vila distante dos feudos de Trebuck", region: "Reinado", kind: "vila", icon: "house", x: 640, y: 298,
+    terrain: "Feudos de Trebuck, sob céu avermelhado", climate: "Tropical",
+    source: "Aventuras Breves nº 06 — Sussurros Carmesins (Jambô Editora).",
+    description: "Vila distante nos feudos de Trebuck. Uma fidalga procura quem investigue o desaparecimento do filho, visto por último a caminho daqui." },
+
+  // ── Kit Introdutório de Tormenta20 (Jambô Editora, gratuito) ───────────
+  { id: "nova-malpetrim", name: "Nova Malpetrim", epithet: "Cidade costeira de Fortuna", region: "Império de Tauron", kind: "cidade", icon: "compassBlue", x: 237, y: 628,
+    terrain: "Costa de Fortuna, junto ao Mar Negro", climate: "Temperado",
+    source: "Kit Introdutório de Tormenta20 — A Voz das Marés (Jambô Editora, material gratuito).",
+    description: "Cidade costeira de Fortuna onde começa A Voz das Marés: uma briga de taverna chama a atenção de um sujeito misterioso, que contrata o grupo para recuperar um objeto — a jornada leva até a Velha Malpetrim." },
+  { id: "velha-malpetrim", name: "Velha Malpetrim", epithet: "A antiga Malpetrim", region: "Império de Tauron", kind: "local de aventura", icon: "scroll", x: 226, y: 610,
+    terrain: "Interior costeiro de Fortuna", climate: "Temperado",
+    source: "Kit Introdutório de Tormenta20 — A Voz das Marés (Jambô Editora, material gratuito).",
+    description: "A antiga Malpetrim, destino da jornada de A Voz das Marés a partir de Nova Malpetrim, em busca do objeto pedido pelo contratante misterioso." },
+
+  // ── Homebrew: Barganhas Profanas (PDF na biblioteca da campanha) ──────
+  { id: "vilarejo-percyval", name: "Vilarejo de Lorde Percyval (Ahlen)", epithet: "Vilarejo de Ahlen", region: "Reinado", kind: "vila", icon: "house", x: 455, y: 625,
+    terrain: "Vales e colinas de Ahlen, em rota de comércio de madeira e minérios", climate: "Subtropical",
+    ruler: "Lorde Percyval", gods: "Nimb, Hyninn, Marah, Tanna-Toh",
+    source: "Barganhas Profanas — aventura homebrew para Tormenta20 (PDF anexado pelo jogador, na biblioteca da campanha).",
+    description: "Vilarejo de Ahlen, destino de uma escolta vinda de Yuvalin: um nobre viaja até aqui para fechar um acordo comercial de madeira e minérios com Lorde Percyval. Coisas estranhas vêm acontecendo por aqui — e os moradores evitam falar sobre isso." },
+
+  // ── Revista Tormenta20: Duelo de Dragões (PDFs na biblioteca) ─────────
+  { id: "selentine", name: "Selentine", epithet: "Cidade dos vidreiros de Deheon", region: "Reinado", kind: "cidade", icon: "gemCyan", x: 430, y: 560,
+    terrain: "Planície de Deheon, de fornos e oficinas de vidro", climate: "Subtropical; temperado a oeste",
+    gods: "Valkaria, Khalmyr, Tanna-Toh",
+    source: "Revista Tormenta20, edição 01 — Inverno Inesperado (Duelo de Dragões, parte 1; PDF na biblioteca da campanha).",
+    description: "Cidade de Deheon conhecida pelos vidreiros. Um inverno que chegou cedo e severo demais ameaça as caravanas que partem daqui — escoltas são bem-vindas." },
+  { id: "acampamento-pesquisa-uivantes", name: "Acampamento de Pesquisa (Uivantes)", epithet: "Acampamento na fronteira das Uivantes", region: "Reinado", kind: "local de aventura", icon: "bookPurple", x: 375, y: 532,
+    terrain: "Encostas frias na fronteira das Montanhas Uivantes", climate: "Frio, com escarcha e nevascas",
+    source: "Revista Tormenta20, edição 02 — Uma Chama na Escarcha (Duelo de Dragões, parte 2; PDF na biblioteca da campanha).",
+    description: "Acampamento de pesquisa na fronteira das Montanhas Uivantes. Registros importantes se perderam no frio, e o acampamento precisa de ajuda para recuperá-los." },
+  { id: "vardugg", name: "Vardugg", epithet: "Vila das Montanhas Uivantes", region: "Reinado", kind: "vila", icon: "house", x: 408, y: 482,
+    terrain: "Vila entre picos nevados das Uivantes", climate: "Glacial",
+    gods: "Beluhga (deusa menor, morta), Allihanna, Lena, Khalmyr, Ragnar",
+    source: "Revista Tormenta20, edição 04 — Resposta Fria (Duelo de Dragões, parte 4; PDF na biblioteca da campanha).",
+    description: "Vila das Montanhas Uivantes. Nos arredores há gelo eterno, procurado para um experimento — e há quem também queira esse minério." },
+  { id: "villent", name: "Villent", epithet: "Fronteira com a Supremacia Purista", region: "Reinado", kind: "cidade", icon: "shieldOrange", x: 488, y: 548,
+    terrain: "Planície de Deheon junto à fronteira purista", climate: "Subtropical",
+    gods: "Valkaria, Khalmyr, Tanna-Toh",
+    source: "Revista Tormenta20, edição 05 — Víbora Enjaulada (Duelo de Dragões, parte 5; PDF na biblioteca da campanha).",
+    description: "Cidade de Deheon na fronteira com a Supremacia Purista. Uma cavaleira desapareceu em território purista, e o resgate parte daqui." },
+  { id: "castelo-monteclaro", name: "Castelo Monteclaro (Svalas)", epithet: "Sede de cavaleiros voadores", region: "Reinado", kind: "local de aventura", icon: "shieldBlue", x: 468, y: 462,
+    terrain: "Castelo em Svalas, entre montanhas e ventos altos", climate: "Temperado, de ventos fortes",
+    source: "Revista Tormenta20, edição 06 — Promessas Sopradas na Brisa (Duelo de Dragões, parte 6; PDF na biblioteca da campanha).",
+    description: "Castelo Monteclaro, em Svalas, sede de uma ordem de cavaleiros voadores. Quem precisa consertar um item essencial para a jornada vem bater a esta porta." },
+  { id: "caverna-de-svalas", name: "Caverna de Svalas", epithet: "Caverna perigosa ligada a um culto", region: "Reinado", kind: "masmorra", icon: "gemRed", x: 478, y: 438,
+    terrain: "Galerias escuras sob as terras de Svalas", climate: "Frio e úmido nas profundezas",
+    source: "Revista Tormenta20, edição 07 — Sombra do Deus Dragão (Duelo de Dragões, parte 7; PDF na biblioteca da campanha).",
+    description: "Uma caverna perigosa em Svalas, ligada a um culto. Masmorra clássica, daquelas em que entrar é fácil — sair é outra história." },
+  { id: "ermos-purpuras", name: "Ermos Púrpuras", epithet: "Terras ermas a caminho de Sckharshantallas", region: "Reinado", kind: "região", icon: "starPurple", x: 688, y: 348,
+    terrain: "Ermos e margens de rio rumo a Sckharshantallas", climate: "Quente",
+    source: "Revista Tormenta20, edição 08 — Águas Turvas (Duelo de Dragões, parte 8; PDF na biblioteca da campanha).",
+    description: "Os Ermos Púrpuras, atravessados pela viagem de navio fluvial pelo Rio dos Deuses rumo a Sckharshantallas — com piratas e tempestades pelo caminho." },
+  { id: "rio-dos-deuses", name: "Rio dos Deuses", epithet: "Rota fluvial para Sckharshantallas", region: "Reinado", kind: "região", icon: "orbBlue", x: 715, y: 270,
+    terrain: "Rio largo de navegação fluvial", climate: "Quente",
+    gods: "Grande Oceano",
+    source: "Revista Tormenta20, edição 08 — Águas Turvas (Duelo de Dragões, parte 8; PDF na biblioteca da campanha).",
+    description: "O Rio dos Deuses, rota de navios fluviais rumo a Sckharshantallas. Piratas e tempestades tornam a viagem tudo, menos tranquila." },
+  { id: "fross", name: "Fross", epithet: "A Cidade dos Dois Portos", region: "Império de Tauron", kind: "cidade", icon: "compassRose", x: 248, y: 552,
+    capital: "Capital de Petrynia",
+    terrain: "Cidade portuária de Petrynia, de dois portos", climate: "Temperado",
+    gods: "Tauron, Tanna-Toh, Marah",
+    source: "Revista Tormenta20, edição 09 — O Último Sorriso (Duelo de Dragões, parte 9; PDF na biblioteca da campanha).",
+    description: "Fross, a Cidade dos Dois Portos, capital de Petrynia. O chefão do crime local confiscou pertences de viajantes — e recuperá-los não vai ser simples." },
+  { id: "khershandallas", name: "Khershandallas", epithet: "Cidade de Sckharshantallas", region: "Reinado", kind: "cidade", icon: "gemOrange", x: 748, y: 292,
+    terrain: "Terras quentes sob a sombra de um dragão", climate: "Quente",
+    ruler: "Sckhar, o dragão", gods: "Megalokk, Keenn, Khalmyr, Sckhar",
+    source: "Revista Tormenta20, edição 13 — Ninho Cálido (Duelo de Dragões, parte 13; PDF na biblioteca da campanha).",
+    description: "Cidade de Sckharshantallas. Uma dragoa foi avistada no reino, e as princesas pedem a caçada — com ordens conflitantes." },
+
+  { id: "terra-dos-pequenos", name: "Terra dos Pequenos", epithet: "Lar dos hynne em Khubar", region: "Reinado", kind: "vila", icon: "house", x: 622, y: 638,
+    terrain: "Ilhas e vilas hynne do arquipélago de Khubar", climate: "Tropical",
+    gods: "Allihanna, Grande Oceano",
+    source: "Revista Tormenta20, edição 03 — Maldição Álgida (Duelo de Dragões, parte 3; PDF na biblioteca da campanha).",
+    description: "A Terra dos Pequenos, lar dos hynne em Khubar. Saqueadores vêm incomodando os pequenos — e ajudar os hynne pode ser o caminho para a cura de uma maldição de frio." },
+  { id: "castelo-escarlate", name: "Castelo Escarlate (Tyros)", epithet: "Castelo do Feudo de Tyros, em Trebuck", region: "Reinado", kind: "local de aventura", icon: "shieldBlue", x: 698, y: 292,
+    terrain: "Feudo de Tyros, na fronteira de Trebuck com Sckharshantallas", climate: "Tropical",
+    gods: "Khalmyr, Keenn",
+    source: "Revista Tormenta20, edição 10 — Castelo Escarlate (Duelo de Dragões, parte 10; PDF na biblioteca da campanha).",
+    description: "O Castelo Escarlate, no Feudo de Tyros, em Trebuck, na fronteira com Sckharshantallas. Cultistas e um suposto dragão fantasma rondam o castelo — e a passagem para o Reino do Dragão depende de investigar isso." },
+  { id: "thenarallan", name: "Thenarallan", epithet: "Cidade de Sckharshantallas", region: "Reinado", kind: "cidade", icon: "gemCyan", x: 732, y: 238,
+    terrain: "Terras quentes sob a sombra de um dragão", climate: "Quente",
+    ruler: "Sckhar, o dragão", gods: "Megalokk, Keenn, Khalmyr, Sckhar",
+    source: "Revista Tormenta20, edição 11 — Bruma Ardente (Duelo de Dragões, parte 11; PDF na biblioteca da campanha).",
+    description: "Cidade de Sckharshantallas, porta de chegada ao Reino do Dragão. Um movimento revolucionário e a rivalidade entre duas princesas agitam as ruas." },
+  { id: "lago-allinthonarid", name: "Lago Allinthonarid", epithet: "Lago da casa oculta dos druidas", region: "Reinado", kind: "local de aventura", icon: "clover", x: 775, y: 315,
+    terrain: "Lago e plantações de Sckharshantallas", climate: "Quente",
+    gods: "Allihanna, Megalokk, Sckhar",
+    source: "Revista Tormenta20, edição 12 — A Casa Oculta (Duelo de Dragões, parte 12; PDF na biblioteca da campanha).",
+    description: "O Lago Allinthonarid, em Sckharshantallas, onde druidas mantêm uma casa oculta. As plantações do reino ao redor do lago precisam de proteção." },
+  { id: "durtras", name: "Durtras", epithet: "Coração político de Sckharshantallas", region: "Reinado", kind: "cidade", icon: "crown", x: 765, y: 240,
+    terrain: "Cidade política sob a sombra de um dragão", climate: "Quente",
+    ruler: "Sckhar, o dragão", gods: "Megalokk, Keenn, Khalmyr, Sckhar",
+    source: "Revista Tormenta20, edição 14 — Contos de Durtras (Duelo de Dragões, parte 14; PDF na biblioteca da campanha).",
+    description: "Durtras, coração político de Sckharshantallas. Quem aguarda audiência com o Dragão-Rei encontra casos para resolver na capital enquanto espera." },
+  { id: "forte-curanthor", name: "Forte Curanthor", epithet: "Forte junto às Montanhas Sanguinárias", region: "Reinado", kind: "local de aventura", icon: "helmet", x: 798, y: 348,
+    terrain: "Fortificação ao pé das Montanhas Sanguinárias", climate: "Quente e seco",
+    gods: "Keenn, Khalmyr, Sckhar",
+    source: "Revista Tormenta20, edição 15 — Fortaleza Sanguinária (Duelo de Dragões, parte 15; PDF na biblioteca da campanha).",
+    description: "O Forte Curanthor, junto às Montanhas Sanguinárias, onde treina a Lança de Sckharshantallas. Daqui parte a invasão à fortaleza-covil do culto." },
+  { id: "montanhas-sanguinarias", name: "Montanhas Sanguinárias", epithet: "Cordilheira da fortaleza-covil", region: "Reinado", kind: "perigo", icon: "skull", x: 822, y: 382,
+    terrain: "Cordilheira áspera e perigosa", climate: "Quente e seco",
+    source: "Revista Tormenta20, edição 15 — Fortaleza Sanguinária (Duelo de Dragões, parte 15; PDF na biblioteca da campanha).",
+    description: "As Montanhas Sanguinárias, onde se ergue a fortaleza-covil do culto. Terreno de guerra para quem treina com a Lança de Sckharshantallas." },
+  { id: "ghallystrix", name: "Ghallystrix", epithet: "Capital de Sckharshantallas", region: "Reinado", kind: "cidade", icon: "gemRed", x: 740, y: 265,
+    terrain: "Capital sob a sombra de um dragão", climate: "Quente",
+    ruler: "Sckhar, o dragão", gods: "Megalokk, Keenn, Khalmyr, Sckhar",
+    source: "Revista Tormenta20, edição 16 — Coroa de Fogo (Duelo de Dragões, parte 16; PDF na biblioteca da campanha).",
+    description: "Ghallystrix, capital de Sckharshantallas. No Dia do Tributo, a pesquisa do inverno será apresentada ao Dragão-Rei — em meio a intriga palaciana." },
+  { id: "floresta-escamas-verdes", name: "Floresta das Escamas Verdes", epithet: "Floresta da Dragoa-Rainha, em Sambúrdia", region: "Reinado", kind: "região", icon: "clover", x: 695, y: 460,
+    terrain: "Floresta imensa de Sambúrdia", climate: "Tropical a oeste, subtropical a leste",
+    gods: "Allihanna, Khalmyr, Wynna",
+    source: "Revista Tormenta20, edição 19 — As Trevas Jazem Além da Floresta (Duelo de Dragões, parte 19; PDF na biblioteca da campanha).",
+    description: "A Floresta das Escamas Verdes, em Sambúrdia, domínio da Dragoa-Rainha. Desbravá-la faz parte da busca por mais dois sopros de Dragões-Reais." },
+  { id: "pantano-dos-vermes", name: "Pântano dos Vermes", epithet: "Pântano do Dragão-Rei das Trevas", region: "Reinado", kind: "perigo", icon: "mushroom", x: 725, y: 505,
+    terrain: "Pântano escuro além da floresta", climate: "Úmido e sufocante",
+    source: "Revista Tormenta20, edição 19 — As Trevas Jazem Além da Floresta (Duelo de Dragões, parte 19; PDF na biblioteca da campanha).",
+    description: "O Pântano dos Vermes, domínio do Dragão-Rei das Trevas, além da Floresta das Escamas Verdes. Um dos sopros procurados jaz por aqui." },
+
+  // ── Campanha principal atual do jogador: O Covil da Serpente ──────────
+  { id: "covil-da-serpente", name: "Covil da Divina Serpente", epithet: "O Covil da Serpente — seis verdades, um coração enterrado", region: "Além do Reinado", kind: "perigo", icon: "gemRed", x: 132, y: 730, major: true, featured: true,
+    terrain: "Ilha selvagem de Galrasia: mata fechada e montanha escura cortada por uma fenda colossal, com trilha de árvores tombadas", climate: "Tropical, quente e úmido; da fenda sobe ar quente com cheiro de enxofre e flores antigas",
+    ruler: "Nenhum — cultos rivais marcham para cá", gods: "A Serpente (?) e Tauron — seis origens contraditórias em disputa",
+    source: "Campanha principal criada pelo jogador — O Covil da Serpente, sobre a área “O covil da Divina Serpente” impressa no mapa, em Galrasia (mistério colossal; a verdade se descobre jogando).",
+    description: "No coração de Galrasia, onde o mapa escreve “O covil da Divina Serpente”, uma fenda colossal se abre na mata sob a montanha escura: a boca do Covil. O chão treme num ritmo lento e pesado, como um coração enterrado batendo sob as árvores, e uma trilha de árvores tombadas aponta para a abertura de onde sobe ar quente com cheiro de enxofre e flores antigas. Perto daqui fica a aldeia dos sinos, onde os sinos tocaram sozinhos ao amanhecer e os animais amanheceram ajoelhados, virados para a fenda. Uma escama do tamanho de um escudo, ainda quente, traz seis símbolos gravados em círculo — e cada um sussurra uma verdade diferente sobre quem é a Serpente. Cultistas de Tauron e sacerdotisas da Serpente marcham para o Covil, cada lado jurando que a verdade é a sua. Qual das seis origens é a certa — se é que alguma é — só se descobre jogando." },
+
   // ── Império de Tauron ──────────────────────────────────────────────────
   { id: "tapista", name: "Tapista", epithet: "Coração do Império de Tauron", region: "Império de Tauron", kind: "reino", x: 238, y: 462, major: true,
     capital: "Tiberus", cities: "Cidades de pedra e arenas de gladiadores",
@@ -136,7 +316,7 @@ export const PLACES: Place[] = [
     ruler: "Imperator Aurakas", gods: "Tauron, Khalmyr",
     description: "Império dos minotauros, nascido da cisão do Reinado após as Guerras Táuricas. Ordem, hierarquia e escravidão: condenados e prisioneiros são vendidos em leilões e lutam nas arenas. A devoção a Tauron move tudo." },
   { id: "fortuna", name: "Fortuna", epithet: "O Reino da Praga Coral", region: "Império de Tauron", kind: "reino", x: 325, y: 605,
-    capital: "Altrim", cities: "Malpetrim, Fauchard",
+    capital: "Altrim", cities: "Nova Malpetrim, Velha Malpetrim, Fauchard",
     terrain: "Costa e terras marcadas pela doença", climate: "Frio ao norte, temperado ao sul",
     ruler: "Godin Idelphatt, governador Marcus Tiberius", gods: "Tauron, Khalmyr, Allihanna, Grande Oceano",
     description: "Terra assolada pela Praga Coral, doença mágica que petrifica o corpo aos poucos. Muitos tentam fugir; poucos conseguem. Superstição e lendas cercam cada vila." },

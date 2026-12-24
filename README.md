@@ -36,8 +36,21 @@ joga igual, só sem música. Nunca envie senha/código no chat.
   liberdade total. Livros mandam (Livro Básico vence conflitos), dados
   sempre mostrados, mestre nunca decide pelo seu personagem.
 - **Missões:** *Só Aventuras* vol. 1–4 são as **principais espontâneas**
-  pelo mundo (sem cartaz, sem spoiler); *Aventuras Adaptadas* (34) são as
-  **secundárias** de NPC/mural, convertidas para T20.
+  pelo mundo (sem cartaz, sem spoiler). O **Mural do mapa tem 62
+  cartazes secundários** com filtro de origem: *Aventuras Adaptadas*
+  (34), *Aventuras Breves* oficiais gratuitas da Jambô (6), *A Voz das
+  Marés* do Kit Introdutório gratuito, *Barganhas Profanas* (homebrew,
+  nível 5–7, Ahlen) e as 20 aventuras da campanha seriada *Duelo de
+  Dragões* (Revista Tormenta20, edições 01–20) — tudo sem spoiler no
+  cartaz. O mapa tem **64 lugares** clicáveis.
+- **Campanha principal — O Covil da Serpente:** em destaque no mapa,
+  fora do Mural, no **Covil da Divina Serpente** impresso no mapa, na
+  montanha escura no coração de **Galrasia**. Mistério colossal sobre
+  seis origens contraditórias da Serpente (deusa original derrubada
+  por Tauron; aspecto de Tauron; Obassa, esposa de Galron, virada
+  cobra mãe das dragoas-caçadoras; Tauron aspecto dela; Divina
+  Serpente extraplanar cultuada; usurpadora de Tauron) — a verdade se
+  descobre jogando.
 - **Criação pelo livro:** atributos por 10 pontos, perícias por fonte,
   sexo obrigatório, randomizar sempre válido, equipamento inicial legal.
 - **Artes automáticas:** salvou/trocou foto/pediu outra arte/escolheu
@@ -76,7 +89,10 @@ joga igual, só sem música. Nunca envie senha/código no chat.
 - **Os livros não estão neste repositório** (direitos autorais): forneça os
   seus exemplares/PDFs — Livro Básico T20 Jogo do Ano, O Mundo de Arton,
   Bestiário vol. 1–2, Manual do Combate, Guia de Armas/Armaduras/Escudos,
-  Só Aventuras vol. 1–4 e, se tiver, Aventuras Adaptadas.
+  Só Aventuras vol. 1–4 e, se tiver, Aventuras Adaptadas, as Aventuras
+  Breves e o Kit Introdutório (gratuitos no site/blog oficial da
+  Jambô), Barganhas Profanas e as revistas Tormenta20 (Duelo de
+  Dragões). Nenhum PDF vem neste repositório.
 - Cada jogador começa do zero, na própria conta, com banco vazio.
 - Se o código das pastas/ZIPs for anterior a alguma definição deste
   README/prompt, vale a definição: os `INSTALAR.md` mandam aplicá-la

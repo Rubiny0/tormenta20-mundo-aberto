@@ -28,8 +28,14 @@ O que vem no pacote:
 Definições já embutidas, sem você pedir de novo:
 - Campanha nova em mundo aberto, livros mandando (Livro Básico vence),
   dados mostrados, 3 ganchos iniciais, liberdade total.
-- Só Aventuras = missões principais espontâneas pelo mundo;
-  Aventuras Adaptadas (34) = secundárias de NPC/mural, sem spoiler.
+- Só Aventuras = missões principais espontâneas pelo mundo. Mural do
+  mapa com 62 cartazes secundários (34 Adaptadas + 6 Aventuras Breves
+  oficiais gratuitas + A Voz das Marés do Kit Introdutório + Barganhas
+  Profanas homebrew + 20 Duelo de Dragões da Revista Tormenta20),
+  filtro de origem, sem spoiler; 64 lugares no mapa.
+- Campanha principal em destaque: O Covil da Serpente, no Covil da
+  Divina Serpente em Galrasia — seis origens contraditórias da
+  Serpente, verdade descoberta jogando.
 - Criação pelo livro: 10 pontos de atributo, perícias por fonte, sexo
   obrigatório, randomizar válido, equipamento inicial legal.
 - Artes automáticas ao salvar/trocar foto/pedir outra arte/escolher

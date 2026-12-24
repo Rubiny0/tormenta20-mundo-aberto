@@ -36,6 +36,13 @@
       "when": 1798083701462,
       "tag": "0005_party_sincronizada_do_painel_cabecinha_automatica",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798100530716,
+      "tag": "0006_covil_da_divina_serpente_em_galrasia",
+      "breakpoints": true
     }
   ]
 }

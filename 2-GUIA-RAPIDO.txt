@@ -31,10 +31,12 @@ O KIT (montado sozinho, desktop e celular)
   atacar o zoom te deixa exatamente no centro da tela durante todo o
   golpe. Você só controla seu personagem; aliados pelo mestre
   (autocontrole desligável), inimigos nunca controláveis.
-- Mapa Interativo de Arton: 33 lugares clicáveis, sua posição com
+- Mapa Interativo de Arton: 64 lugares clicáveis, sua posição com
   cabecinha chibi de adesivo (party inteira, você no centro), rotas e
-  dias de viagem, alfinetes, névoa de guerra opcional e Mural só com as
-  34 missões secundárias. Marcações agrupam de longe e separam com zoom.
+  dias de viagem, alfinetes, névoa de guerra opcional e Mural com 62
+  cartazes secundários (filtro de origem). Marcações agrupam de longe
+  e separam com zoom. Campanha principal O Covil da Serpente em
+  destaque fora do Mural, no Covil da Divina Serpente (Galrasia).
 
 ARTES (automáticas, sem cobrar no chat)
 Salvou personagem, trocou a foto, pediu outra arte ou escolheu poder:
@@ -58,8 +60,13 @@ sem salvar até você confirmar; reroll sorteia outro e editar é livre.
 
 MISSÕES
 Só Aventuras vol. 1-4 = principais espontâneas pelo mundo (sem cartaz,
-sem spoiler, sem trilho). Aventuras Adaptadas (34) = secundárias de NPC
-ou Mural, convertidas para T20, reviravolta secreta. Mural local com 3-6
+sem spoiler, sem trilho). Secundárias de NPC/Mural (62 cartazes, filtro
+de origem): Aventuras Adaptadas (34, convertidas para T20), Aventuras
+Breves oficiais gratuitas (6), A Voz das Marés (Kit Introdutório),
+Barganhas Profanas (homebrew 5-7, Ahlen) e Duelo de Dragões (Revista
+Tormenta20 01-20, em sequência). Reviravolta sempre secreta. Campanha
+principal O Covil da Serpente em destaque no mapa (Galrasia), seis
+origens contraditórias, verdade descoberta jogando. Mural local com 3-6
 cartazes ao chegar a lugar novo; pegar vira missão ativa com alfinete;
 ignorar tem consequência.
 

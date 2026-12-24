@@ -35,9 +35,10 @@ const stateResponse = z.object({
 
 const headStyle = z.enum(["guerreiro", "maga", "elfa", "anao", "ladino", "cleriga", "barbaro", "druida"]);
 
-// Nenhuma cabecinha de personagem vem embutida: toda cabecinha é gerada
-// automaticamente a partir do retrato do Painel de Personagens.
-const CABECINHAS_PRONTAS = new Set<string>();
+// Personagens do painel que já têm cabecinha adesivo chibi pronta no
+// cliente (client/src/assets/chibi/*.png, casadas pelo primeiro nome):
+// não precisam de geração até a foto deles trocar no painel.
+const CABECINHAS_PRONTAS = new Set<string>([]); // pacote nasce vazio
 function normalizarNome(nome: string): string {
   return nome.normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
 }
@@ -578,11 +579,14 @@ export const Actions = {
   }),
 
   montarPartyDoPainel: defineAction({
-    description: "Monta a party do mapa a partir dos personagens do Painel de Personagens, disparando a sincronização automática (principal no centro, aliados ao redor, cabecinha adesivo chibi gerada fiel ao retrato de cada um). Sem personagens no painel, a party nasce vazia. Para a party acompanhar o painel sozinha (personagem novo, foto trocada), use gerarCabecinhasPendentes/sincronizarPartyDoPainel.",
+    description: "Compatibilidade: no pacote público a party nasce vazia e acompanha o Painel de Personagens sozinha; use gerarCabecinhasPendentes/sincronizarPartyDoPainel. Não semeia nenhum personagem.",
     request: z.object({}),
     response: ok,
     async handler(ctx): Promise<z.infer<typeof ok>> {
-      await dispararSincronizacaoParty(ctx, "montar a party a partir do Painel de Personagens", { forcar: true });
+      const db = ctx.db<typeof schema>();
+      const existing = await db.select().from(schema.partyMembers);
+      if (existing.length > 0) return { ok: true };
+      // Pacote público: party nasce vazia; sincronização com o painel monta a party real.
       ctx.invalidateQueries();
       return { ok: true };
     },

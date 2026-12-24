@@ -15,9 +15,13 @@ campanha, sem você precisar explicar nada.
 5. **Guia Completo de Armas, Armaduras e Escudos** (23 páginas) — variedade; valores finais pelo Livro Básico/conversão legal.
 6. **Só Aventuras vol. 1** (82 pág.), **vol. 2** (82 pág.), **vol. 3** (66 pág.), **vol. 4** (66 pág.) — as 14 missões **principais espontâneas** pelo mundo, desmontadas em peças vivas, sem condução linear e sem spoilers.
 7. **Aventuras Adaptadas para Tormenta RPG** (documento com 34 missões) — missões **secundárias** de NPC/mural, convertendo monstros, XP, ouro e itens para T20; antagonista oculto e reviravolta nunca aparecem no cartaz.
+7-A. **Aventuras Breves** (6, oficiais e gratuitas no blog da Jambô) — secundárias de mural/NPC: O Ataque dos Goblins, Capturados pelos Puristas, A Cripta da Cavaleira Esquecida, O Templo do Deus Dragão, O Grande Roubo do Cassino, Sussurros Carmesins.
+7-B. **Material gratuito oficial da Jambô** — Kit Introdutório (Resumo de Regras, Personagens Prontos, A Voz das Marés; "Um Passeio por Arton" pode exigir cadastro na loja), errata, Heróis de Bolso 01–09 e fichas oficiais. A Voz das Marés é missão secundária de mural. Baixe só dos sites oficiais da editora.
+7-C. **Barganhas Profanas** (aventura homebrew, nível 5–7, Ahlen) — secundária de mural, se o jogador fornecer.
+7-D. **Revista Tormenta20, edições 01–20** (assinatura paga) — campanha seriada Duelo de Dragões, secundária em sequência no mural, se o jogador fornecer as edições.
 8. **Campo de Batalha** (programa deste kit) — ferramenta oficial de combate tático.
 
-Total de referência: 10 livros, 1.252 páginas + Aventuras Adaptadas.
+Total de referência: 10 livros, 1.252 páginas + Aventuras Adaptadas + Breves/Kit/material gratuito oficial + Barganhas Profanas e revistas, quando fornecidos pelo jogador. Nenhum PDF (nem gratuito) vem neste repositório.
 
 ## Como o mestre usa
 - Nunca inventa página, tabela ou texto de livro. Em dúvida, consulta os

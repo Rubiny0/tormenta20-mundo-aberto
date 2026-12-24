@@ -1,16 +1,19 @@
 // Cabecinhas chibi da party: o ícone que representa o jogador (e cada
-// companheiro) no mapa, no design de adesivo — só a cabeça, olhos enormes
-// e brilhantes, bochechas rosadas, contorno escuro grosso e borda branca
-// de adesivo recortado. A cabecinha de cada personagem do Painel de
-// Personagens é gerada automaticamente, fiel ao retrato dele, nesse
-// design (headUrl com headOrigem "gerada"); enquanto ela não chega, ou
-// para companheiros manuais, valem os estilos prontos em SVG no mesmo
-// espírito, ou a arte enviada pelo jogador (headUrl), recortada em círculo.
+// companheiro) no mapa, no design de adesivo pedido pelo jogador — só a
+// cabeça, olhos enormes e brilhantes, bochechas rosadas, contorno escuro
+// grosso e borda branca de adesivo recortado. Os personagens do Painel de
+// Personagens têm arte própria gerada fiel ao retrato de cada
+// um nesse design (cabecinha automática ao salvar); os demais usam os estilos prontos
+// em SVG no mesmo espírito, ou a arte enviada pelo jogador (headUrl),
+// recortada em círculo.
 
-// Sem artes de personagem embutidas nesta cópia: toda cabecinha vem da
-// geração automática a partir do retrato do painel (ou do estilo pronto).
-export function panelHeadFor(_name: string): string | null {
-  return null;
+// Artes adesivo chibi prontas por personagem (pacote nasce vazio: a
+// cabecinha de cada personagem é gerada automaticamente ao salvar no painel).
+const PANEL_HEADS: Record<string, string> = {};
+export function panelHeadFor(name: string): string | null {
+  const first = name.normalize("NFD").replace(/[̀-ͯ]/g, "")
+    .trim().toLowerCase().split(/\s+/)[0] ?? "";
+  return PANEL_HEADS[first] ?? null;
 }
 export const HEAD_STYLES = [
   { id: "guerreiro", label: "Guerreiro" },

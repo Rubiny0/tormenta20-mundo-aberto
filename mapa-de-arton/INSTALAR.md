@@ -30,13 +30,21 @@ setPartyHead, montarPartyDoPainel) se faltarem. Cumpra TODAS as
 definições do 1-PROMPT-COMPLETO.txt, em especial:
 - Arrastar 1:1, pinça/botões centrados, sem fundo fantasma; marcações
   GPS que agrupam de longe, separam com zoom, leque com linha-guia,
-  rótulos sem colisão; 33 lugares clicáveis com ficha; posição, névoa de
+  rótulos sem colisão; 64 lugares clicáveis com ficha; posição, névoa de
   guerra opcional, alfinetes missão/aliado/inimigo/objetivo/perigo, rotas
   com distância/dias; abas Mapa/Lugares/Mural/Missões/Rota/Prompt (Prompt
   com o 1-PROMPT-COMPLETO.txt atual para copiar).
-- MURAL só com as 34 missões SECUNDÁRIAS de Aventuras Adaptadas, sem
+- MURAL com 62 cartazes SECUNDÁRIOS e filtro de origem: 34 Aventuras
+  Adaptadas + 6 Aventuras Breves oficiais gratuitas + A Voz das Marés
+  (Kit Introdutório) + Barganhas Profanas (homebrew 5–7, Ahlen) + 20
+  Duelo de Dragões (Revista Tormenta20 01–20, em sequência), sem
   antagonista oculto/reviravolta no cartaz. Só Aventuras (principais
   espontâneas) NUNCA em cartaz — remover qualquer cartaz delas.
+- CAMPANHA PRINCIPAL em destaque fora do Mural: O Covil da Serpente,
+  lugar Covil da Divina Serpente sobre o nome impresso no mapa
+  (montanha escura no coração de Galrasia), pino pulsante, ficha com
+  as seis origens contraditórias e três ganchos, alfinete de missão
+  principal ao ativar; verdade descoberta jogando, sem spoiler.
 - ÍCONE DO JOGADOR = CABECINHA CHIBI DE ADESIVO (exceção de estilo do
   mapa; nada de Record of Lodoss War nem estrela aqui): só a cabeça,
   olhos enormes brilhantes, bochechas rosadas, contorno escuro grosso,

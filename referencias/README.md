@@ -15,9 +15,9 @@ precisar descrever o estilo de novo.
 Regras que acompanham: arte gera sozinha ao salvar personagem, trocar
 foto, pedir outra arte ou escolher poder; trocou a foto, sprite, cut-in,
 vitruviano e cabecinha do mapa seguem a foto nova; vitruviano do
-inventário personalizado, seminua apenas com panos cobrindo as partes
-íntimas, gerado assim que o personagem é salvo; foto enviada pelo jogador tem prioridade e
-fica intocada.
+inventário personalizado, seminua apenas com panos cobrindo as partes,
+gerado ao salvar, slots transparentes sobre a imagem; foto enviada
+pelo jogador tem prioridade e fica intocada.
 
-> As imagens de referência vão junto nesta pasta, no repositório e no
-> pacote completo — é só anexar a pasta na instalação.
+> As imagens desta pasta vão junto no repositório e no pacote
+> completo.

@@ -7,7 +7,7 @@ import { api, type ApiResponse } from "./api";
 
 const FIELDS = actionFields<typeof Actions>();
 import { MAP_H, MAP_W, PLACES, TRANSPORTS, distanceKm, type Place } from "./data";
-import { BOARD_MISSIONS, type BoardMission, type Difficulty } from "./missions";
+import { BOARD_MISSIONS, MAIN_CAMPAIGN, type BoardMission, type Difficulty } from "./missions";
 import { MASTER_PROMPT } from "./prompt";
 import mapaArton from "./assets/mapa-arton.jpg";
 import { ICONS, type IconName } from "./sprites";
@@ -26,7 +26,14 @@ function Corners() {
     <Icon name="cornerBr" size={18} className="pointer-events-none absolute bottom-1 right-1 opacity-90" />
   </>);
 }
-const PLACE_ICON: Record<Place["kind"], IconName> = { reino: "crown", cidade: "house", "região": "clover", perigo: "skull" };
+const PLACE_ICON: Record<Place["kind"], IconName> = {
+  reino: "crown", cidade: "house", "região": "clover", perigo: "skull",
+  vila: "house", masmorra: "pickaxe", "local de aventura": "scroll",
+};
+const placeIcon = (p: Place): IconName => p.icon ?? PLACE_ICON[p.kind];
+const missionSource = (m: BoardMission) => m.source ?? "adaptadas";
+const SOURCE_LABEL = { adaptadas: "Aventuras Adaptadas", breves: "Aventuras Breves", kit: "Kit Introdutório", homebrew: "Homebrew", revista: "Revista Tormenta20" } as const;
+const levelLabel = (m: BoardMission) => (m.levelMin === m.levelMax ? `${m.levelMin}` : `${m.levelMin}–${m.levelMax}`);
 
 type State = ApiResponse<typeof api, "getState">;
 type Pin = State["pins"][number];
@@ -109,13 +116,28 @@ export function App() {
       return api.addPin({
         title: m.title, kind: "missao", placeId: m.placeId,
         x: place?.x ?? 500, y: place?.y ?? 450, boardMissionId: m.id,
-        note: `Missão secundária do mural (cartaz nº ${m.n}, nível ${m.levelMin}–${m.levelMax}, ${m.difficulty.toLowerCase()}). Objetivo: ${m.objective} Recompensa anunciada: ${m.reward}`,
+        note: `Missão secundária do mural (${missionSource(m) === "breves" ? `Aventuras Breves nº ${m.n}` : missionSource(m) === "kit" ? "Kit Introdutório de Tormenta20" : missionSource(m) === "homebrew" ? "aventura homebrew — PDF na biblioteca da campanha" : missionSource(m) === "revista" ? `Revista Tormenta20, edição ${String(m.n).padStart(2, "0")} — Duelo de Dragões, parte ${m.n}; PDF na biblioteca da campanha` : `aventuras adaptadas, cartaz nº ${m.n}`}, nível ${levelLabel(m)}, ${m.difficulty.toLowerCase()}). Objetivo: ${m.objective} Recompensa anunciada: ${m.reward}`,
       });
     },
     onSuccess: (_r, m) => { setNotice(`Cartaz pegado: “${m.title}” virou missão ativa e alfinete no mapa. Boa caçada!`); invalidate(); },
     onError: (e: Error) => setNotice(`Não deu: ${e.message}`),
   });
   const addCustom = useMutation(mut((v: Parameters<typeof api.addCustomPlace>[0]) => api.addCustomPlace(v), "Lugar novo descoberto e marcado."));
+  // Campanha principal atual (O Covil da Serpente): ativar finca o
+  // alfinete de missão principal no Covil, como nas demais missões —
+  // mas ela não é cartaz do Mural (boardMissionId próprio, fora dos 62).
+  const takeCampaign = useMutation({
+    mutationFn: () => {
+      const place = PLACES.find((pl) => pl.id === MAIN_CAMPAIGN.placeId);
+      return api.addPin({
+        title: MAIN_CAMPAIGN.title, kind: "missao", placeId: MAIN_CAMPAIGN.placeId,
+        x: place?.x ?? 132, y: place?.y ?? 730, boardMissionId: MAIN_CAMPAIGN.id,
+        note: MAIN_CAMPAIGN.note,
+      });
+    },
+    onSuccess: () => { setNotice("Campanha principal ativada: “O Covil da Serpente” virou alfinete no mapa. Seis verdades — descubra a certa jogando."); invalidate(); },
+    onError: (e: Error) => setNotice(`Não deu: ${e.message}`),
+  });
 
   function onMapTap(x: number, y: number) {
     if (mode === "posicao") {
@@ -153,6 +175,13 @@ export function App() {
               ? <>{effectiveParty(data).map((m) => m.name).join(", ")}{currentPlace ? <> {data.party.length > 1 ? "estão" : "está"} em <strong className="not-italic">{currentPlace.name}</strong></> : data?.posX != null ? " em algum lugar dos ermos" : " ainda não foi jogado no mundo"}</>
               : "Crie seu personagem, escolha onde ele desperta — e o mundo é seu."}
           </p>
+          <button onClick={() => { setSelectedId(MAIN_CAMPAIGN.placeId); setTab("mapa"); }}
+            aria-label="Abrir a ficha do Covil da Serpente, campanha principal atual"
+            className="hud-btn mt-2 inline-flex min-h-[44px] items-center gap-2 rounded-md px-4 py-1.5 font-display text-sm font-semibold uppercase text-[#fdf6e3]"
+            style={{ background: "linear-gradient(90deg, #7f1d1d, #9a3412 55%, #7c2d12)" }}>
+            <Icon name="gemRed" size={20} />Campanha Principal — O Covil da Serpente<Icon name="starGold" size={18} />
+          </button>
+          <p className="mt-1 text-xs italic text-[var(--dim)]">Seis verdades contraditórias sobre a Serpente. A certa, só jogando.</p>
         </header>
 
         {state.isPending && <p className="py-10 text-center italic">Desenrolando o pergaminho…</p>}
@@ -173,7 +202,10 @@ export function App() {
 
             {notice && <p role="status" className="hud-band mb-2 flex items-center gap-2 px-4 py-2 text-sm italic"><Icon name="uiCheckBox" size={18} />{notice}</p>}
 
-            {tab === "mapa" && (
+            {tab === "mapa" && (<>
+              <MainCampaignCard data={data} busy={takeCampaign.isPending} compact
+                onActivate={() => takeCampaign.mutate()}
+                onGoPlace={(id) => setSelectedId(id)} />
               <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_330px] lg:items-start lg:gap-4">
                 <div className="lg:order-2 lg:sticky lg:top-24">
                 <div className="mb-2 flex flex-wrap items-center gap-1.5 lg:flex-col lg:items-stretch lg:gap-2" aria-label="Ferramentas do mapa">
@@ -211,19 +243,19 @@ export function App() {
                 <div className="lg:hidden"><Legend party={effectiveParty(data)} /></div>
                 </div>
               </div>
-            )}
+            </>)}
 
             {tab === "lugares" && (
               <section aria-label="Lista de lugares">
                 <div className="relative mb-3">
                   <Icon name="magnifier" size={20} className="absolute left-2.5 top-1/2 -translate-y-1/2" />
-                  <input aria-label="Buscar lugar" placeholder="Buscar reino, cidade, região…" value={search}
+                  <input aria-label="Buscar lugar" placeholder="Buscar reino, cidade, vila, local de aventura…" value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     className="w-full rounded-md border border-[var(--border)] bg-[var(--surface)] py-2.5 pl-10 pr-3 lg:max-w-xl" />
                 </div>
                 <div className="lg:grid lg:grid-cols-2 lg:items-start lg:gap-x-6">
                 {(["Reinado", "Império de Tauron", "Liga Independente", "Além do Reinado"] as const).map((region) => {
-                  const list = PLACES.filter((p) => p.region === region && p.name.toLowerCase().includes(search.toLowerCase()));
+                  const list = PLACES.filter((p) => p.region === region && `${p.name} ${p.epithet} ${p.kind}`.toLowerCase().includes(search.toLowerCase()));
                   if (!list.length) return null;
                   return (
                     <div key={region} className="mb-4">
@@ -236,11 +268,12 @@ export function App() {
                             <li key={p.id}>
                               <button className="flex min-h-[52px] w-full items-center gap-2 px-3 py-2.5 text-left transition-colors hover:bg-[rgba(20,184,212,0.12)]"
                                 onClick={() => { setSelectedId(p.id); setTab("mapa"); }}>
-                                <Icon name={PLACE_ICON[p.kind]} size={26} />
+                                <Icon name={placeIcon(p)} size={26} />
                                 <span className="flex-1">
                                   <span className="font-display font-bold">{hidden ? "Terra desconhecida" : p.name}</span>
                                   {!hidden && <span className="block text-sm italic text-[var(--dim)]">{p.epithet}{p.capital ? ` · capital ${p.capital}` : ""}</span>}
                                 </span>
+                                {p.featured && <span className="flex shrink-0 items-center gap-1 rounded-sm bg-[#7f1d1d] px-2 py-0.5 font-display text-[11px] font-semibold uppercase text-[#fdf6e3]"><Icon name="gemRed" size={14} />Campanha principal</span>}
                                 {data.currentPlaceId === p.id && <span className="flex items-center gap-1 text-sm font-bold text-[var(--gold)]"><PartyHeads party={effectiveParty(data)} size={26} />{data.party.length > 1 ? "party" : "você"}</span>}
                                 {m?.status === "visited" && <span className="text-sm text-[var(--dim)]">visitado</span>}
                                 {m?.status === "known" && <span className="text-sm text-[var(--dim)]">por rumor</span>}
@@ -277,6 +310,7 @@ export function App() {
               onGoPlace={(id) => { setSelectedId(id); setTab("mapa"); }} />}
             {tab === "prompt" && <PromptTab onNotice={setNotice} />}
             {tab === "missoes" && <Missions data={data} onChanged={invalidate} onNotice={setNotice}
+              campaignBusy={takeCampaign.isPending} onActivateCampaign={() => takeCampaign.mutate()}
               onGoPlace={(id) => { setSelectedId(id); setTab("mapa"); }} />}
 
             {tab === "rota" && (
@@ -294,6 +328,7 @@ export function App() {
           pins={data.pins.filter((p) => p.placeId === selected.id)}
           boardPins={data.pins.filter((p) => p.boardMissionId)}
           onTakeBoard={(m) => takeMission.mutate(m)} boardBusy={takeMission.isPending}
+          onActivateCampaign={() => takeCampaign.mutate()} campaignBusy={takeCampaign.isPending}
           onOpenBoard={() => { setSelectedId(null); setTab("mural"); }}
           onClose={() => setSelectedId(null)} onChanged={invalidate} onNotice={setNotice}
           onImHere={() => { setPosition.mutate({ placeId: selected.id, x: selected.x, y: selected.y }); }}
@@ -320,7 +355,9 @@ function Legend({ party }: { party: PartyMemberLike[] }) {
       <span className="flex items-center gap-1"><Icon name="house" size={18} />cidade</span>
       <span className="flex items-center gap-1"><Icon name="clover" size={18} />região</span>
       <span className="flex items-center gap-1"><Icon name="skull" size={18} />área de Tormenta</span>
+      <span className="flex items-center gap-1"><Icon name="scroll" size={18} />vila/masmorra/local das Aventuras Breves, do Kit Introdutório, da homebrew e da Revista Tormenta20</span>
       <span className="flex items-center gap-1"><PartyHeads party={party} size={24} />{party.length > 1 ? "sua party" : "você"}</span>
+      <span className="flex items-center gap-1"><Icon name="gemRed" size={18} />Covil da Serpente (campanha principal)</span>
       <span className="flex items-center gap-1"><Icon name="swordsCross" size={18} />missão</span>
       <span className="flex items-center gap-1"><Icon name="heartGreen" size={18} />aliado</span>
       <span className="flex items-center gap-1"><Icon name="crossRed" size={18} />perigo</span>
@@ -786,9 +823,9 @@ function MapView({ data, party, marks, fog, selectedId, onSelect, onTap, mode }:
     const hidden = fog && !m;
     pushItem({
       key: `place-${p.id}`, type: "place", place: p, x: p.x, y: p.y, sx: 0, sy: 0, dx: 0, dy: 0,
-      priority: selectedId === p.id ? 96 : data.currentPlaceId === p.id ? 94 : p.major ? 62 : m?.status === "visited" ? 56 : m ? 52 : 42,
+      priority: selectedId === p.id ? 96 : data.currentPlaceId === p.id ? 94 : p.featured ? 93 : p.major ? 62 : m?.status === "visited" ? 56 : m ? 52 : 42,
       label: hidden ? "Terra desconhecida" : p.name,
-      half: (p.major ? 6.2 : 5) + zoomT * 3.4 + (data.currentPlaceId === p.id ? 1.2 : 0),
+      half: (p.featured ? 11 : p.major ? 6.2 : p.icon ? 7 : 5) + zoomT * (p.featured ? 4.5 : 3.4) + (data.currentPlaceId === p.id ? 1.2 : 0),
     });
   }
   for (const c of data.customPlaces) {
@@ -944,11 +981,11 @@ function MapView({ data, party, marks, fog, selectedId, onSelect, onTap, mode }:
     } else if (item.type === "place") {
       const m = marks.get(item.place.id);
       const hidden = fog && !m;
-      force = selectedId === item.place.id || data.currentPlaceId === item.place.id;
-      eligible = !hidden && (force || (item.place.major && zoomRatio >= 1.3) || (!!m && zoomRatio >= 1.75) || zoomRatio >= 2.6);
+      force = selectedId === item.place.id || data.currentPlaceId === item.place.id || !!item.place.featured;
+      eligible = !hidden && (force || (item.place.major && zoomRatio >= 1.3) || (!!m && zoomRatio >= 1.75) || (!!item.place.icon && zoomRatio >= 2.3) || zoomRatio >= 2.6);
       fontSize = item.place.major ? 13 : 12;
       weight = item.place.major || force ? 900 : 700;
-      priority = force ? 105 : item.place.major ? 70 : m ? 65 : 60;
+      priority = item.place.featured ? 104 : force ? 105 : item.place.major ? 70 : m ? 65 : 60;
     } else if (item.type === "custom") {
       eligible = selectedMarkerKey === item.key || zoomRatio >= 1.7;
       fontSize = 12; priority = 90;
@@ -1083,11 +1120,12 @@ function MapView({ data, party, marks, fog, selectedId, onSelect, onTap, mode }:
       const fill = top.type === "pin"
         ? (PIN_KINDS.find((k) => k.id === top.pin.kind) ?? PIN_KINDS[0]).color
         : top.type === "place"
-          ? (top.place.kind === "perigo" ? "#a62b1f" : REGION_COLORS[top.place.region])
+          ? (top.place.featured ? "#7f1d1d" : top.place.kind === "perigo" ? "#a62b1f" : REGION_COLORS[top.place.region])
           : "#0b3444";
       const icon: IconName | null = hasPosition ? null
         : top.type === "pin" ? (PIN_KINDS.find((k) => k.id === top.pin.kind) ?? PIN_KINDS[0]).icon
         : top.type === "custom" ? "diamondBlue"
+        : top.type === "place" && top.place.featured ? "gemRed"
         : null;
       const iconSize = r * 1.05;
       return (
@@ -1132,8 +1170,14 @@ function MapView({ data, party, marks, fog, selectedId, onSelect, onTap, mode }:
           <title>{label}</title>
           <circle r="22" fill="transparent" />
           {isCurrent && !posPoint && <circle className="pos-pulse" r={r + 2} fill="none" stroke="#b8860b" strokeWidth="3" />}
-          <circle r={r} fill="#fdf6e3" fillOpacity="0.3" stroke={isCurrent ? "#b8860b" : color} strokeWidth="2.6" />
-          <circle r={Math.max(2.8, r * 0.38)} fill={isCurrent ? "#b8860b" : color} stroke="#fdf6e3" strokeWidth="1.4" />
+          {p.featured && !hidden && (<>
+            <circle className="pos-pulse" r={r + 3} fill="none" stroke="#c0392b" strokeWidth="3" />
+            <rect x={-(r + 4)} y={-(r + 4)} width={(r + 4) * 2} height={(r + 4) * 2} rx="4" fill="none" stroke="#ffb020" strokeWidth="2.4" transform="rotate(45)" />
+          </>)}
+          <circle r={r} fill={p.featured ? "#7f1d1d" : "#fdf6e3"} fillOpacity={p.featured ? 0.95 : p.icon ? 0.85 : 0.3} stroke={isCurrent ? "#b8860b" : p.featured ? "#ffb020" : color} strokeWidth={p.featured ? 3 : 2.6} />
+          {p.icon && !hidden
+            ? <image href={ICONS[p.icon]} x={-r * 0.78} y={-r * 0.78} width={r * 1.56} height={r * 1.56} style={{ imageRendering: "pixelated" }} />
+            : <circle r={Math.max(2.8, r * 0.38)} fill={isCurrent ? "#b8860b" : color} stroke="#fdf6e3" strokeWidth="1.4" />}
           {selectedId === p.id && <circle r={r + 5} fill="none" stroke="#a62b1f" strokeWidth="2.4" strokeDasharray="5 4" />}
           {hidden && (
             <text y="5" textAnchor="middle" className="font-display" fontSize="14" fontWeight="900" fill="#3b2a1a"
@@ -1310,9 +1354,10 @@ function MapView({ data, party, marks, fog, selectedId, onSelect, onTap, mode }:
 }
 
 // ── Ficha do lugar ─────────────────────────────────────────────────────────
-function PlaceSheet({ place, party, mark, fog, isCurrent, pins, boardPins, onTakeBoard, boardBusy, onOpenBoard, onClose, onChanged, onNotice, onImHere, onRoute }: {
+function PlaceSheet({ place, party, mark, fog, isCurrent, pins, boardPins, onTakeBoard, boardBusy, onActivateCampaign, campaignBusy, onOpenBoard, onClose, onChanged, onNotice, onImHere, onRoute }: {
   place: Place; party: PartyMemberLike[]; mark?: Mark; fog: boolean; isCurrent: boolean; pins: Pin[];
-  boardPins: Pin[]; onTakeBoard: (m: BoardMission) => void; boardBusy: boolean; onOpenBoard: () => void;
+  boardPins: Pin[]; onTakeBoard: (m: BoardMission) => void; boardBusy: boolean;
+  onActivateCampaign: () => void; campaignBusy: boolean; onOpenBoard: () => void;
   onClose: () => void; onChanged: () => void; onNotice: (s: string) => void;
   onImHere: () => void; onRoute: () => void;
 }) {
@@ -1338,11 +1383,14 @@ function PlaceSheet({ place, party, mark, fog, isCurrent, pins, boardPins, onTak
         <div aria-hidden className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-[var(--border)] sm:hidden" />
         <Corners />
         <div className="flex items-start gap-3">
-          <Icon name={hidden ? "gemCyan" : PLACE_ICON[place.kind]} size={44} className="mt-1" />
+          <Icon name={hidden ? "gemCyan" : placeIcon(place)} size={44} className="mt-1" />
           <div className="flex-1">
             <p className="font-display flex items-center gap-2 text-xs font-semibold uppercase tracking-widest" style={{ color: REGION_COLORS[place.region] }}><span className="diamond" aria-hidden />{place.region} · {place.kind}</p>
             <h2 className="font-display text-3xl font-bold uppercase">{hidden ? "Terra desconhecida" : place.name}</h2>
             {!hidden && <p className="italic text-[var(--dim)]">{place.epithet}</p>}
+            {!hidden && place.featured && (
+              <p className="mt-1.5"><span className="flex w-fit items-center gap-1.5 rounded-sm bg-[#7f1d1d] px-2 py-1 font-display text-xs font-semibold uppercase text-[#fdf6e3]"><Icon name="gemRed" size={16} />Campanha Principal — O Covil da Serpente</span></p>
+            )}
           </div>
           <button aria-label="Fechar ficha" onClick={onClose} className="hud-btn flex h-10 w-10 items-center justify-center rounded-md bg-[var(--surface2)]"><Icon name="uiCrossBox" size={22} /></button>
         </div>
@@ -1360,7 +1408,42 @@ function PlaceSheet({ place, party, mark, fog, isCurrent, pins, boardPins, onTak
               {place.ruler && <div><dt className="font-display font-bold">Governo</dt><dd>{place.ruler}</dd></div>}
               {place.gods && <div><dt className="font-display font-bold">Divindades principais</dt><dd>{place.gods}</dd></div>}
             </dl>
-            <p className="mt-2 text-xs italic text-[var(--dim)]">Fonte: O Mundo de Arton (livro da mesa).</p>
+            <p className="mt-2 text-xs italic text-[var(--dim)]">Fonte: {place.source ?? "O Mundo de Arton (livro da mesa)."}</p>
+
+            {place.featured && (() => {
+              const pin = boardPins.find((pl) => pl.boardMissionId === MAIN_CAMPAIGN.id && pl.status === "ativa");
+              const done = boardPins.some((pl) => pl.boardMissionId === MAIN_CAMPAIGN.id && pl.status === "concluida");
+              const hookIcons: IconName[] = ["house", "swordsCross", "gemRed"];
+              return (
+                <div className="mt-3 border border-[rgba(255,176,32,0.5)] bg-[rgba(69,10,10,0.45)] p-3 [clip-path:polygon(8px_0,100%_0,100%_calc(100%-8px),calc(100%-8px)_100%,0_100%,0_8px)]">
+                  <p className="font-display flex items-center gap-2 font-semibold uppercase text-[#ffb020]"><Icon name="bookPurple" size={20} />As seis verdades da Serpente</p>
+                  <p className="mt-1 text-sm italic text-[var(--dim)]">Cada símbolo da escama sussurra uma origem. Qual é a certa — se é que alguma é — só se descobre jogando.</p>
+                  <ol className="mt-2 space-y-1.5 text-sm">
+                    {MAIN_CAMPAIGN.truths.map((t, i) => (
+                      <li key={t} className="flex gap-2">
+                        <span aria-hidden className="font-display flex h-6 w-6 shrink-0 rotate-45 items-center justify-center border border-[#ffb020] bg-[#7f1d1d] text-xs font-bold text-[#fdf6e3]"><span className="-rotate-45">{i + 1}</span></span>
+                        <span>{t}</span>
+                      </li>
+                    ))}
+                  </ol>
+                  <ul className="mt-3 space-y-1.5 text-sm">
+                    {MAIN_CAMPAIGN.hooks.map((h, i) => (
+                      <li key={h.title} className="flex gap-2"><Icon name={hookIcons[i] ?? "scroll"} size={20} className="mt-0.5" /><span><strong className="font-display uppercase">{h.title}:</strong> {h.text}</span></li>
+                    ))}
+                  </ul>
+                  {pin ? (
+                    <p className="mt-3 flex items-center gap-1.5 text-sm font-bold text-[#8fd07a]"><Icon name="swordsCross" size={19} />Campanha ativa — alfinete de missão principal fincado aqui.</p>
+                  ) : (
+                    <button disabled={campaignBusy} onClick={onActivateCampaign}
+                      aria-label={done ? "Reativar campanha principal no Covil da Serpente" : "Ativar campanha principal no Covil da Serpente"}
+                      className="hud-btn mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-md px-4 py-2.5 font-display font-semibold uppercase text-[#fdf6e3] disabled:opacity-50"
+                      style={{ background: "linear-gradient(90deg, #991b1b, #9a3412)" }}>
+                      <Icon name="swordGold" size={20} />{done ? "Reativar a campanha principal" : "Ativar a campanha principal"}
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
 
             {(mark?.danger || mark?.services || mark?.rumor || mark?.note) && !editing && (
               <div className="mt-3 border border-dashed border-[var(--border)] bg-[rgba(124,92,214,0.16)] p-3 text-sm [clip-path:polygon(8px_0,100%_0,100%_calc(100%-8px),calc(100%-8px)_100%,0_100%,0_8px)]">
@@ -1385,7 +1468,7 @@ function PlaceSheet({ place, party, mark, fog, isCurrent, pins, boardPins, onTak
               if (!posters.length) return null;
               return (
                 <div className="mt-3 border border-dashed border-[var(--border)] bg-[rgba(20,184,212,0.12)] p-3 [clip-path:polygon(8px_0,100%_0,100%_calc(100%-8px),calc(100%-8px)_100%,0_100%,0_8px)]">
-                  <p className="font-display flex items-center gap-2 font-semibold uppercase"><Icon name="scroll" size={20} />Mural de missões daqui</p>
+                  <p className="font-display flex items-center gap-2 font-semibold uppercase"><Icon name="scroll" size={20} />{posters.some((m) => missionSource(m) !== "adaptadas") ? "Cartaz de aventura daqui" : "Mural de missões daqui"}</p>
                   <ul className="mt-1 space-y-1.5 text-sm">
                     {posters.map((m) => {
                       const pin = boardPins.find((p) => p.boardMissionId === m.id && p.status === "ativa");
@@ -1393,7 +1476,7 @@ function PlaceSheet({ place, party, mark, fog, isCurrent, pins, boardPins, onTak
                       return (
                         <li key={m.id} className="flex items-center gap-2">
                           <span className="flex-1"><strong>{m.title}</strong>
-                            <span className="block text-xs italic text-[var(--dim)]">nível {m.levelMin}–{m.levelMax} · {m.difficulty.toLowerCase()} · {m.sessions}</span></span>
+                            <span className="block text-xs italic text-[var(--dim)]">{missionSource(m) !== "adaptadas" ? `${SOURCE_LABEL[missionSource(m)]} · ` : ""}nível {levelLabel(m)} · {m.difficulty.toLowerCase()} · {m.sessions}</span></span>
                           {pin
                             ? <span className="flex shrink-0 items-center gap-1 text-xs font-bold text-[var(--accent)]"><Icon name="uiCheck" size={15} />pegada</span>
                             : done
@@ -1543,17 +1626,94 @@ function CustomPlaceForm({ point, onCancel, onSave }: {
   );
 }
 
+
+// ── Campanha principal atual: O Covil da Serpente ─────────────────────────
+// Destaque próprio (não é cartaz do Mural): etiqueta de campanha
+// principal, as seis origens contraditórias resumidas e os três ganchos
+// iniciais. Ativar finca o alfinete de missão principal no Covil.
+function MainCampaignCard({ data, busy, compact, onActivate, onGoPlace }: {
+  data: State; busy: boolean; compact?: boolean;
+  onActivate: () => void; onGoPlace: (id: string) => void;
+}) {
+  const pin = data.pins.find((pl) => pl.boardMissionId === MAIN_CAMPAIGN.id && pl.status === "ativa");
+  const done = data.pins.some((pl) => pl.boardMissionId === MAIN_CAMPAIGN.id && pl.status === "concluida");
+  const hookIcons: IconName[] = ["house", "swordsCross", "gemRed"];
+  const truths = (
+    <ol className="mt-2 grid gap-1.5 text-sm sm:grid-cols-2">
+      {MAIN_CAMPAIGN.truths.map((t, i) => (
+        <li key={t} className="flex gap-2 border border-[rgba(255,176,32,0.35)] bg-[rgba(0,0,0,0.28)] p-2 [clip-path:polygon(6px_0,100%_0,100%_calc(100%-6px),calc(100%-6px)_100%,0_100%,0_6px)]">
+          <span aria-hidden className="font-display flex h-6 w-6 shrink-0 rotate-45 items-center justify-center border border-[#ffb020] bg-[#7f1d1d] text-xs font-bold text-[#fdf6e3]"><span className="-rotate-45">{i + 1}</span></span>
+          <span>{t}</span>
+        </li>
+      ))}
+    </ol>
+  );
+  return (
+    <section aria-label="Campanha principal: O Covil da Serpente" className="relative mb-3 p-4"
+      style={{ background: "linear-gradient(160deg, rgba(69,10,10,0.96), rgba(41,16,32,0.96) 55%, rgba(7,36,48,0.98))", border: "2px solid rgba(255,176,32,0.65)", boxShadow: "inset 0 -6px 0 rgba(0,0,0,0.35), 0 12px 28px rgba(0,0,0,0.45)", clipPath: "polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px)" }}>
+      <Corners />
+      <p className="font-display flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-widest text-[#ffb020]">
+        <span className="flex items-center gap-1.5 rounded-sm bg-[#7f1d1d] px-2 py-1 text-[#fdf6e3]"><Icon name="gemRed" size={16} />Campanha Principal — O Covil da Serpente</span>
+        <span className="italic normal-case tracking-normal text-[var(--dim)]">mistério colossal · não é cartaz do Mural</span>
+      </p>
+      <h2 className="font-display mt-2 flex items-center gap-2 text-3xl font-bold uppercase leading-none"><Icon name="gemRed" size={34} />O Covil da Serpente</h2>
+      <p className="mt-1 italic text-[var(--dim)]">{MAIN_CAMPAIGN.tagline}</p>
+      <p className="mt-2 flex gap-1.5 text-sm"><Icon name="uiArrowBox" size={17} className="mt-0.5" /><span><strong className="font-display uppercase">Objetivo:</strong> {MAIN_CAMPAIGN.objective}</span></p>
+      {compact ? (
+        <details className="mt-2">
+          <summary className="flex min-h-[44px] cursor-pointer items-center gap-2 font-display font-semibold uppercase text-[#ffb020]">
+            <Icon name="bookPurple" size={20} />As seis verdades e os três ganchos
+          </summary>
+          {truths}
+          <ul className="mt-2 space-y-1.5 text-sm">
+            {MAIN_CAMPAIGN.hooks.map((h, i) => (
+              <li key={h.title} className="flex gap-2"><Icon name={hookIcons[i] ?? "scroll"} size={20} className="mt-0.5" /><span><strong className="font-display uppercase">{h.title}:</strong> {h.text}</span></li>
+            ))}
+          </ul>
+        </details>
+      ) : (<>
+        <p className="font-display mt-3 flex items-center gap-2 font-semibold uppercase text-[#ffb020]"><Icon name="bookPurple" size={20} />As seis verdades — só uma pode estar certa, se é que alguma está</p>
+        {truths}
+        <ul className="mt-3 space-y-1.5 text-sm">
+          {MAIN_CAMPAIGN.hooks.map((h, i) => (
+            <li key={h.title} className="flex gap-2"><Icon name={hookIcons[i] ?? "scroll"} size={20} className="mt-0.5" /><span><strong className="font-display uppercase">{h.title}:</strong> {h.text}</span></li>
+          ))}
+        </ul>
+      </>)}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {pin ? (
+          <p className="flex items-center gap-1.5 text-sm font-bold text-[#8fd07a]"><Icon name="swordsCross" size={19} />Campanha ativa — alfinete de missão principal no Covil da Serpente.</p>
+        ) : (
+          <button disabled={busy} onClick={onActivate}
+            aria-label={done ? "Reativar campanha principal: O Covil da Serpente" : "Ativar campanha principal: O Covil da Serpente"}
+            className="hud-btn flex min-h-[44px] items-center gap-2 rounded-md px-4 py-2 font-display font-semibold uppercase text-[#fdf6e3] disabled:opacity-50"
+            style={{ background: "linear-gradient(90deg, #991b1b, #9a3412)" }}>
+            <Icon name="swordGold" size={20} />{done ? "Reativar a campanha" : "Ativar a campanha principal"}
+          </button>
+        )}
+        <button onClick={() => onGoPlace(MAIN_CAMPAIGN.placeId)}
+          aria-label="Ver o Covil da Serpente no mapa"
+          className="hud-btn flex min-h-[44px] items-center gap-2 rounded-md bg-[var(--surface2)] px-4 py-2 font-display font-semibold uppercase">
+          <Icon name="starGold" size={19} />Ver o Covil no mapa
+        </button>
+      </div>
+    </section>
+  );
+}
+
 // ── Missões ────────────────────────────────────────────────────────────────
-function Missions({ data, onChanged, onNotice, onGoPlace }: {
+function Missions({ data, onChanged, onNotice, onGoPlace, campaignBusy, onActivateCampaign }: {
   data: State; onChanged: () => void; onNotice: (s: string) => void; onGoPlace: (id: string) => void;
+  campaignBusy: boolean; onActivateCampaign: () => void;
 }) {
   if (!data.pins.length) {
-    return (
+    return (<>
+      <MainCampaignCard data={data} busy={campaignBusy} onActivate={onActivateCampaign} onGoPlace={onGoPlace} />
       <section className="hud-panel relative p-6 text-center" aria-label="Missões">
         <Corners />
         <Icon name="swordsCross" size={44} className="mx-auto" />
         <p className="font-display mt-1 text-xl font-bold uppercase">Nenhum alfinete no mapa ainda</p>
-        <p className="mt-1 italic text-[var(--dim)]">As missões principais (Só Aventuras vol. 1–4) acontecem espontaneamente pelo mundo, introduzidas pelo mestre — quando uma cruzar seu caminho, ou você arrumar um inimigo, um aliado ou um objetivo, finque um alfinete na aba Mapa, com a ferramenta “Fincar alfinete”. Missões secundárias (aventuras adaptadas) são passadas por NPCs ou pegas nos cartazes da aba Mural. Ou comece por um gancho inicial (opcional, nada é obrigatório neste mundo):</p>
+        <p className="mt-1 italic text-[var(--dim)]">A campanha principal atual é <strong>O Covil da Serpente</strong> (acima): ative para fincar o alfinete no Covil. As demais missões principais (Só Aventuras vol. 1–4) acontecem espontaneamente pelo mundo, introduzidas pelo mestre — quando uma cruzar seu caminho, ou você arrumar um inimigo, um aliado ou um objetivo, finque um alfinete na aba Mapa, com a ferramenta “Fincar alfinete”. Missões secundárias (aventuras adaptadas, Aventuras Breves, A Voz das Marés, do Kit Introdutório, Barganhas Profanas, aventura homebrew, e a campanha seriada Duelo de Dragões, da Revista Tormenta20) são passadas por NPCs ou pegas nos cartazes da aba Mural. Ou comece por um gancho inicial (opcional, nada é obrigatório neste mundo):</p>
         <ul className="mt-4 space-y-2 text-left">
           {HOOKS.map((h) => (
             <li key={h.title} className="flex items-center gap-2 border border-[var(--border)] bg-[rgba(124,92,214,0.14)] p-3 [clip-path:polygon(8px_0,100%_0,100%_calc(100%-8px),calc(100%-8px)_100%,0_100%,0_8px)]">
@@ -1569,11 +1729,12 @@ function Missions({ data, onChanged, onNotice, onGoPlace }: {
           ))}
         </ul>
       </section>
-    );
+    </>);
   }
   const order = { ativa: 0, concluida: 1, falhou: 2 } as const;
   const pins = [...data.pins].sort((a, b) => order[a.status] - order[b.status] || a.id - b.id);
-  return (
+  return (<>
+    <MainCampaignCard data={data} busy={campaignBusy} onActivate={onActivateCampaign} onGoPlace={onGoPlace} />
     <section aria-label="Missões e alfinetes">
       <ul className="grid items-start gap-2 lg:grid-cols-2">
         {pins.map((p) => {
@@ -1586,7 +1747,7 @@ function Missions({ data, onChanged, onNotice, onGoPlace }: {
                   <span className="-rotate-45"><Icon name={kind.icon} size={24} /></span>
                 </span>
                 <strong className={`font-display flex-1 text-lg uppercase ${p.status !== "ativa" ? "line-through opacity-60" : ""}`}>{p.title}</strong>
-                <span className="flex items-center gap-1 text-xs italic text-[var(--dim)]">{p.boardMissionId && <Icon name="scroll" size={16} />}{p.boardMissionId ? (BOARD_MISSIONS.some((m) => m.id === p.boardMissionId) ? "mural · " : "principal · ") : ""}{kind.label} · {p.status}</span>
+                <span className="flex items-center gap-1 text-xs italic text-[var(--dim)]">{p.boardMissionId && <Icon name="scroll" size={16} />}{p.boardMissionId ? (p.boardMissionId === MAIN_CAMPAIGN.id ? "campanha principal · " : BOARD_MISSIONS.some((m) => m.id === p.boardMissionId) ? "mural · " : "principal · ") : ""}{kind.label} · {p.status}</span>
               </div>
               {place && <button className="mt-1 flex items-center gap-1 text-sm text-[var(--accent)] underline" onClick={() => onGoPlace(place.id)}><Icon name="starGold" size={16} />{place.name}</button>}
               {p.note && <p className="mt-1 text-sm">{p.note}</p>}
@@ -1608,12 +1769,17 @@ function Missions({ data, onChanged, onNotice, onGoPlace }: {
         })}
       </ul>
     </section>
-  );
+  </>);
 }
 
 // ── Mural de Missões ───────────────────────────────────────────────────────
-// Cartazes de missões secundárias (documento do jogador, 34 aventuras
-// adaptadas). O cartaz mostra só o que o contratante anunciaria — nível,
+// Cartazes de missões secundárias (34 aventuras adaptadas do documento do
+// jogador + 6 Aventuras Breves + A Voz das Marés, do Kit Introdutório —
+// material gratuito da Jambô Editora — + Barganhas Profanas, aventura
+// homebrew, + as 20 partes de Duelo de Dragões, campanha seriada da
+// Revista Tormenta20, coleção completa edições 01–20; 62 cartazes).
+// O cartaz mostra só o que
+// o contratante anunciaria — nível,
 // dificuldade, gancho, objetivo e recompensa. Antagonista oculto e
 // reviravolta são segredo do mestre e não aparecem aqui.
 const DIFFICULTY_COLORS: Record<Difficulty, string> = {
@@ -1624,6 +1790,20 @@ const DIFFICULTY_COLORS: Record<Difficulty, string> = {
 // recortados das folhas de itens/armas/armaduras do jogador.
 function missionIcon(m: BoardMission): IconName {
   const t = `${m.title} ${m.hook} ${m.objective}`.toLowerCase();
+  if (/inverno|escarcha|gelo eterno|maldição de frio|era glacial/.test(t)) return "crystal";
+  if (/víbora|cavaleira desaparecida|monteclaro|cavaleiros voadores|castelo escarlate|forte curanthor|lança de sckharshantallas/.test(t)) return "shieldBlue";
+  if (/águas turvas|navio fluvial|rio dos deuses/.test(t)) return "fork";
+  if (/último sorriso|chefão do crime/.test(t)) return "dagger";
+  if (/ninho|dragoa|dragões-reais|dragão-rei|duelo de dragões|sombra do deus dragão|sopro/.test(t)) return "gemRed";
+  if (/casa oculta|lago allinthonarid|druidas|floresta das escamas/.test(t)) return "clover";
+  if (/coroa de fogo|dia do tributo|ghallystrix|durtras|audiência/.test(t)) return "crown";
+  if (/bruma ardente|thenarallan|revolucionário/.test(t)) return "starPurple";
+  if (/barganhas|acordo comercial|escolta/.test(t)) return "coins";
+  if (/cassino|leilão/.test(t)) return "goblet";
+  if (/malpetrim|voz das marés/.test(t)) return "compassBlue";
+  if (/goblin/.test(t)) return "dagger";
+  if (/purista|cativeiro|fazenda/.test(t)) return "key";
+  if (/sussurros|desaparecimento/.test(t)) return "flower";
   if (/casamento|noivos|casal/.test(t)) return "hearts";
   if (/biblioteca|livro/.test(t)) return "bookPurple";
   if (/espelho/.test(t)) return "orbBlue";
@@ -1655,7 +1835,8 @@ function rewardIcon(m: BoardMission): IconName {
   if (/cimitarra|florete|espada/.test(t)) return "swordGold";
   if (/adaga/.test(t)) return "dagger";
   if (/tacape/.test(t)) return "axe";
-  if (/água benta|fogo alquímico|pó de|bolsa/.test(t)) return "potion";
+  if (/água benta|fogo alquímico|pó de|bolsa|bálsamo/.test(t)) return "potion";
+  if (/tesouro/.test(t)) return "chest";
   if (/espelho/.test(t)) return "orbBlue";
   return "coins";
 }
@@ -1666,6 +1847,7 @@ function MissionBoard({ data, busy, onTake, onChanged, onNotice, onGoPlace }: {
 }) {
   const [level, setLevel] = useState("todos");
   const [difficulty, setDifficulty] = useState("todas");
+  const [source, setSource] = useState("todas");
   const [onlyFree, setOnlyFree] = useState(false);
   const [search, setSearch] = useState("");
 
@@ -1682,8 +1864,9 @@ function MissionBoard({ data, busy, onTake, onChanged, onNotice, onGoPlace }: {
   const list = BOARD_MISSIONS
     .filter((m) => levelOk(m)
       && (difficulty === "todas" || m.difficulty === difficulty)
+      && (source === "todas" || missionSource(m) === source)
       && (!onlyFree || (!pinOf(m) && !doneOf(m)))
-      && (m.title + m.hook).toLowerCase().includes(search.toLowerCase()))
+      && `${m.title} ${m.hook} ${PLACES.find((p) => p.id === m.placeId)?.name ?? ""}`.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => a.levelMin - b.levelMin || a.levelMax - b.levelMax || a.n - b.n);
 
   const selectCls = "mt-1 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-normal";
@@ -1700,12 +1883,22 @@ function MissionBoard({ data, busy, onTake, onChanged, onNotice, onGoPlace }: {
           O cartaz conta só o que o contratante anuncia — o resto você descobre jogando.
           Pegar um cartaz vira missão ativa e alfinete no mapa; dá para devolver ou concluir quando quiser.
           Nada é obrigatório: cartaz ignorado pode sumir do mural, e pegar acima do seu nível é por sua conta e risco.
-          Estes são só os trabalhos <strong>secundários</strong> (as aventuras adaptadas), que também podem ser passados por NPCs.
+          Estes são só os trabalhos <strong>secundários</strong> — as 34 aventuras adaptadas, as 6 <strong>Aventuras Breves</strong>, <strong>A Voz das Marés</strong>, do Kit Introdutório gratuito da Jambô Editora, <strong>Barganhas Profanas</strong>, aventura homebrew, e as 20 partes de <strong>Duelo de Dragões</strong>, campanha seriada da <strong>Revista Tormenta20</strong> (coleção completa, edições 01–20, em sequência) —, que também podem ser passados por NPCs.
           As aventuras dos livros <strong>Só Aventuras vol. 1–4</strong> são as <strong>missões principais</strong>: acontecem
           espontaneamente pelo mundo, introduzidas pelo mestre por acontecimentos, NPCs, rumores e consequências — não são
           cartazes e não se pegam num quadro.
+          A campanha principal atual, <strong>O Covil da Serpente</strong>, também não é cartaz: ela tem destaque próprio nas abas Mapa e Missões, com alfinete no Covil ao ativar.
         </p>
-        <div className="mt-3 grid grid-cols-2 gap-2">
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <label className="block text-sm font-bold">Origem
+            <select aria-label="Filtrar por origem" value={source} onChange={(e) => setSource(e.target.value)} className={selectCls}>
+              <option value="todas">Todas as origens</option>
+              <option value="adaptadas">Aventuras Adaptadas</option>
+              <option value="breves">Aventuras Breves</option>
+              <option value="kit">Kit Introdutório</option>
+              <option value="homebrew">Homebrew</option>
+              <option value="revista">Revista Tormenta20</option>
+            </select></label>
           <label className="block text-sm font-bold">Nível recomendado
             <select aria-label="Filtrar por nível" value={level} onChange={(e) => setLevel(e.target.value)} className={selectCls}>
               <option value="todos">Todos os níveis</option>
@@ -1713,6 +1906,7 @@ function MissionBoard({ data, busy, onTake, onChanged, onNotice, onGoPlace }: {
               <option value="4-6">Níveis 4–6</option>
               <option value="7-9">Níveis 7–9</option>
               <option value="10-14">Níveis 10–14</option>
+              <option value="15-20">Níveis 15–20</option>
             </select></label>
           <label className="block text-sm font-bold">Dificuldade
             <select aria-label="Filtrar por dificuldade" value={difficulty} onChange={(e) => setDifficulty(e.target.value)} className={selectCls}>
@@ -1733,8 +1927,8 @@ function MissionBoard({ data, busy, onTake, onChanged, onNotice, onGoPlace }: {
           </label>
         </div>
         <p className="mt-2 text-xs italic text-[var(--dim)]">
-          Recompensas como anunciadas no cartaz (PO/XP do documento de aventuras adaptadas) — o mestre converte aos valores da mesa ao pagar.
-          O lugar indicado é o mural onde o cartaz aparece; o mestre pode anunciá-lo em qualquer cidade.
+          Recompensas como anunciadas no cartaz (PO/XP das aventuras adaptadas; T$/TO das Aventuras Breves; a combinar no Kit Introdutório, na homebrew e na Revista Tormenta20) — o mestre converte aos valores da mesa ao pagar.
+          O lugar indicado é o mural onde o cartaz aparece (nas Breves, no Kit Introdutório, na homebrew e na Revista Tormenta20, o local da aventura); o mestre pode anunciá-lo em qualquer cidade ou por um NPC.
         </p>
       </div>
 
@@ -1754,10 +1948,19 @@ function MissionBoard({ data, busy, onTake, onChanged, onNotice, onGoPlace }: {
               <span aria-hidden className="absolute left-1/2 top-1 h-3 w-3 -translate-x-1/2 rotate-45 border border-black/40 shadow"
                 style={{ background: DIFFICULTY_COLORS[m.difficulty] }} />
               <div className="flex flex-wrap items-center gap-1.5 font-display text-[11px] font-semibold uppercase">
-                <span className="flex items-center gap-1 rounded-sm border border-[#b98d4f] bg-[#f7ead0] px-2 py-0.5"><Icon name="starGold" size={14} />Nível {m.levelMin}–{m.levelMax}</span>
+                <span className="flex items-center gap-1 rounded-sm border border-[#b98d4f] bg-[#f7ead0] px-2 py-0.5"><Icon name="starGold" size={14} />Nível {levelLabel(m)}</span>
                 <span className="rounded-sm px-2 py-0.5 text-[#fdf6e3]" style={{ background: DIFFICULTY_COLORS[m.difficulty] }}>{m.difficulty}</span>
                 <span className="rounded-sm border border-[#b98d4f] bg-[#f7ead0] px-2 py-0.5">{m.sessions}</span>
-                <span className="cartaz-dim ml-auto italic normal-case">cartaz nº {m.n}</span>
+                {missionSource(m) === "breves"
+                  ? <span className="flex items-center gap-1 rounded-sm bg-[#7c5cd6] px-2 py-0.5 text-[#fdf6e3]"><Icon name="scroll" size={14} />Aventuras Breves</span>
+                  : missionSource(m) === "kit"
+                    ? <span className="flex items-center gap-1 rounded-sm bg-[#0e7490] px-2 py-0.5 text-[#fdf6e3]"><Icon name="compassBlue" size={14} />Kit Introdutório</span>
+                    : missionSource(m) === "homebrew"
+                      ? <span className="flex items-center gap-1 rounded-sm bg-[#9a3412] px-2 py-0.5 text-[#fdf6e3]"><Icon name="bookGreen" size={14} />Homebrew</span>
+                      : missionSource(m) === "revista"
+                        ? <span className="flex items-center gap-1 rounded-sm bg-[#9f1239] px-2 py-0.5 text-[#fdf6e3]"><Icon name="bookPurple" size={14} />Revista Tormenta20</span>
+                        : <span className="rounded-sm border border-[#b98d4f] bg-[#f7ead0] px-2 py-0.5">Aventuras Adaptadas</span>}
+                <span className="cartaz-dim ml-auto italic normal-case">{missionSource(m) === "breves" ? `breve nº ${m.n}` : missionSource(m) === "kit" ? "aventura introdutória" : missionSource(m) === "homebrew" ? "aventura homebrew" : missionSource(m) === "revista" ? `edição ${String(m.n).padStart(2, "0")} · parte ${m.n}` : `cartaz nº ${m.n}`}</span>
               </div>
               <div className="mt-2 flex items-start gap-2.5">
                 <span className="flex h-12 w-12 shrink-0 rotate-45 items-center justify-center rounded-[7px] border-2 border-[#8a6a3b] bg-[#0b3444] shadow">
@@ -1767,13 +1970,16 @@ function MissionBoard({ data, busy, onTake, onChanged, onNotice, onGoPlace }: {
                   <h3 className="font-display text-xl font-bold uppercase leading-tight">{m.title}</h3>
                   {place && (
                     <button className="mt-0.5 flex items-center gap-1 text-sm font-semibold text-[#8a4b12] underline" onClick={() => onGoPlace(place.id)}
-                      aria-label={`Ver ${place.name} no mapa`}><Icon name="starGold" size={16} />Mural de {place.name}</button>
+                      aria-label={`Ver ${place.name} no mapa`}><Icon name="starGold" size={16} />{missionSource(m) !== "adaptadas" ? `Local: ${place.name}` : `Mural de ${place.name}`}</button>
                   )}
                 </div>
               </div>
               <p className="mt-2 text-sm leading-relaxed italic">“{m.hook}”</p>
               <p className="mt-2 flex gap-1.5 text-sm"><Icon name="uiArrowBox" size={17} className="mt-0.5" /><span><strong className="font-display uppercase">Objetivo:</strong> {m.objective}</span></p>
               <p className="mt-1.5 flex gap-1.5 text-sm"><Icon name={rewardIcon(m)} size={20} className="mt-0.5" /><span><strong className="font-display uppercase">Recompensa anunciada:</strong> {m.reward}</span></p>
+              {m.seriesNote && (
+                <p className="mt-1.5 flex gap-1.5 text-sm"><Icon name="bookPurple" size={18} className="mt-0.5" /><span><strong className="font-display uppercase">Campanha seriada:</strong> {m.seriesNote}. Coleção completa na biblioteca da campanha — jogue as partes em sequência.</span></p>
+              )}
 
               {pin ? (
                 <div className="mt-3">
@@ -1901,7 +2107,7 @@ function PromptTab({ onNotice }: { onNotice: (s: string) => void }) {
       <img src={ICONS.uiSliderOrange} alt="" aria-hidden className="pixel mt-1 h-2.5 w-44 object-fill opacity-90" />
       <p className="mt-1 text-sm leading-relaxed">
         É este prompt que comanda a campanha: você só cria o personagem (raça, classe, origem e atributos
-        conforme o Livro Básico) e é jogado livre em Arton, com o mestre dando rumo inicial, missões e rumores — principais de Só Aventuras vol. 1–4 acontecendo espontaneamente pelo mundo e secundárias adaptadas via NPCs ou mural
+        conforme o Livro Básico) e é jogado livre em Arton, com o mestre dando rumo inicial, missões e rumores — a campanha principal atual <strong>O Covil da Serpente</strong> (seis origens contraditórias da Serpente, a verdade a descobrir jogando), principais de Só Aventuras vol. 1–4 acontecendo espontaneamente pelo mundo e secundárias (adaptadas, Aventuras Breves, Kit Introdutório, homebrew e a campanha seriada Duelo de Dragões, da Revista Tormenta20) via NPCs ou mural
         a partir dos livros — severidade total com as regras, Livro Básico vencendo conflitos e livros antigos
         convertidos. O combate tático usa a mesma mecânica do Campo de Batalha do seu outro chat
         (grade, alcance, obstáculos e visão), e este mapa é a referência viva de posição, missões e rotas.

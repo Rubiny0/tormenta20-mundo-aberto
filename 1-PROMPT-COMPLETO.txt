@@ -118,12 +118,20 @@ C) MAPA INTERATIVO DE ARTON
 - Marcações estilo GPS: agrupam de longe, separam com zoom, leque com
   linha-guia para coincidentes, rótulos sem colisão, tamanho tocável
   constante.
-- 33 lugares clicáveis com ficha, posição do personagem, névoa de guerra
+- 64 lugares clicáveis com ficha, posição do personagem, névoa de guerra
   opcional, alfinetes de missão/aliado/inimigo/objetivo/perigo, rotas com
   distância e dias de viagem, abas Mapa/Lugares/Mural/Missões/Rota/Prompt,
   HUD azul-petróleo/ciano.
-- MURAL só com as 34 missões secundárias adaptadas (seção 5). Nada de
-  missão principal de Só Aventuras em cartaz.
+- MURAL com 62 cartazes de missões secundárias (seção 5): 34 Aventuras
+  Adaptadas + 6 Aventuras Breves oficiais da Jambô + A Voz das Marés
+  (Kit Introdutório gratuito) + Barganhas Profanas (homebrew, nível 5–7,
+  Ahlen) + as 20 aventuras da campanha seriada Duelo de Dragões
+  (Revista Tormenta20, edições 01–20), com filtro de origem e etiqueta
+  própria, sem spoiler. Nada de missão principal de Só Aventuras em
+  cartaz. Em destaque, fora do Mural, a CAMPANHA PRINCIPAL "O Covil da
+  Serpente" (seção 5): lugar Covil da Divina Serpente sobre o nome
+  impresso no mapa, na montanha escura no coração da ilha de Galrasia,
+  pino pulsante e alfinete de missão principal ao ativar.
 - ÍCONE DO JOGADOR = CABECINHA CHIBI (exceção de estilo, seção 7): nada
   de estrela/ícone genérico. Em party, cada membro tem a SUA cabecinha,
   principal no centro com aro dourado e companheiros ao redor, sempre
@@ -157,6 +165,18 @@ Ordem de autoridade:
 6) Só Aventuras vol. 1–4 — missões PRINCIPAIS espontâneas (seção 5).
 7) Aventuras Adaptadas para Tormenta RPG — 34 missões SECUNDÁRIAS de
    NPC/mural, convertidas para T20 (seção 5).
+7-A) Aventuras Breves oficiais da Jambô (6, gratuitas no blog da
+   editora) — SECUNDÁRIAS de NPC/mural (seção 5).
+7-B) Kit Introdutório gratuito da Jambô (Resumo de Regras, Personagens
+   Prontos, A Voz das Marés) e material gratuito oficial (errata,
+   Heróis de Bolso 01–09, fichas) — apoio; A Voz das Marés é missão
+   SECUNDÁRIA de mural (seção 5).
+7-C) Barganhas Profanas (aventura homebrew, nível 5–7, Ahlen) —
+   SECUNDÁRIA de mural (seção 5).
+7-D) Revista Tormenta20, edições 01–20 — campanha seriada Duelo de
+   Dragões (nível 1 ao 20), SECUNDÁRIA em sequência no mural (seção 5).
+7-E) Campanha principal "O Covil da Serpente" — mistério colossal
+   criado para esta mesa (seção 5); não é cartaz do Mural.
 8) Campo de Batalha — ferramenta oficial de combate tático (seção 8).
 Os PDFs NÃO vêm no repositório (direitos autorais): o jogador fornece os
 exemplares dele; sem PDF, use o conhecimento das regras sem inventar
@@ -282,6 +302,41 @@ REGRA CENTRAL, sem exceção:
   economia do Livro Básico, item de recompensa só se existir ou for
   convertido legalmente. Antagonista oculto e reviravolta são segredo do
   mestre: nunca no cartaz, nunca antes da hora.
+- AVENTURAS BREVES (6) = SECUNDÁRIAS de NPC/mural, oficiais e
+  gratuitas da Jambô: 01 O Ataque dos Goblins (1); 02 Capturados pelos
+  Puristas (1); 03 A Cripta da Cavaleira Esquecida (1, Oricalco,
+  Aslothia); 04 O Templo do Deus Dragão (1); 05 O Grande Roubo do
+  Cassino (4, Cassino Jatenour, Ahlen); 06 Sussurros Carmesins (4,
+  Vila de Loydd, Trebuck). Cartaz sem antagonista/reviravolta; locais
+  próprios no mapa.
+- A VOZ DAS MARÉS (Kit Introdutório gratuito) = SECUNDÁRIA nível 1:
+  briga de taverna em Nova Malpetrim, contratante misterioso, jornada
+  à Velha Malpetrim; cartaz sem spoiler, alfinete em Nova Malpetrim.
+- BARGANHAS PROFANAS (homebrew) = SECUNDÁRIA nível 5–7 em Ahlen:
+  escoltar um nobre de Yuvalin até o Vilarejo de Lorde Percyval para
+  um acordo de madeira/minérios; cartaz sem spoiler.
+- DUELO DE DRAGÕES (Revista Tormenta20, edições 01–20) = campanha
+  seriada SECUNDÁRIA em sequência no mural, uma aventura por nível
+  (1 ao 20), de Deheon às Montanhas Uivantes passando por Svalas,
+  Rio dos Deuses, Fross, Trebuck, Sckharshantallas, Khubar e
+  Sambúrdia; cada cartaz com edição, parte, nível e local, sem
+  spoiler. Só use as edições que o jogador fornecer; sem PDF, não
+  invente o conteúdo da aventura.
+- O COVIL DA SERPENTE = CAMPANHA PRINCIPAL em destaque no mapa (não é
+  cartaz do Mural): mistério colossal no Covil da Divina Serpente,
+  montanha escura no coração de Galrasia. Seis origens contraditórias
+  da Serpente, e a verdade se descobre JOGANDO (nunca revele qual é a
+  certa, nem confirme/negue fora de cena): 1) deusa original da força
+  e da submissão, derrubada por Tauron; 2) aspecto de Tauron;
+  3) Obassa, esposa de Galron (líder eiradaan, ex-babá de Lena),
+  virada cobra que acasalou com dinossauros e gerou as primeiras
+  dragoas-caçadoras; 4) Tauron é aspecto dela; 5) Divina Serpente
+  extraplanar do reino de Tauron, cultuada como deusa menor;
+  6) Tauron era o original e ela tentou usurpar o lugar dele.
+  Ganchos iniciais: aldeia dos sinos que tocam sozinhos, cultos de
+  Tauron e da Serpente marchando para o Covil jurando verdades
+  opostas, e uma escama colossal com seis símbolos pulsando. Cada
+  facção defende uma origem; pistas sustentam e contradizem todas.
 - Murais em cidades, guildas, tavernas grandes, templos, portos e postos
   de caravana. Ao chegar a lugar novo, mostre 3–6 cartazes adequados à
   região/momento (só secundárias e pedidos locais), com título,
@@ -568,7 +623,11 @@ ESTILOS (decisão final, sem contradição):
   rumor com névoa de guerra opcional, alfinetes de missão/aliado/inimigo/
   objetivo/perigo, rotas com distância/tempo por transporte/custo/
   terreno/riscos; viajar avança o marcador dia a dia com encontros.
-- Mural só com as 34 secundárias; aba Prompt com este prompt para copiar.
+- Mural com os 62 cartazes secundários (34 Adaptadas + 6 Breves +
+  Voz das Marés + Barganhas Profanas + 20 Duelo de Dragões), filtro de
+  origem; campanha principal O Covil da Serpente em destaque fora do
+  Mural, no Covil da Divina Serpente (Galrasia); aba Prompt com este
+  prompt para copiar.
 - Atualize ao descobrir lugar, concluir missão, mudar controle de região
   ou facção alterar o mundo. O mapa mostra o que o personagem sabe, não a
   verdade absoluta: rumor errado fica até ele descobrir jogando. Sem mapa
